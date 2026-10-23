@@ -1,0 +1,57 @@
+# Roboteq SBL2360T driver. Values marked MEASURE are placeholders: set them from the robot.
+roboteq_driver:
+  ros__parameters:
+    # udev symlink to the on-board RS232 port (see ~/config/99-agv-devices.rules)
+    serial_port: /dev/agv_motor_driver
+    baud: 115200                 # controller RSBR=0
+
+    # Command form: "go" = !G (1/1000 of MXRPM, the form the tested scripts use),
+    #               "speed" = !S (direct RPM, finer resolution; bench-test before using)
+    command_mode: go
+
+    # Channel mapping and polarity. From the tested scripts: channel 1 = right, channel 2 = left.
+    # Flip a *_sign to -1 if that wheel turns backwards (motor) or its counter falls while the
+    # wheel rolls forward (encoder).
+    left_channel: 2
+    right_channel: 1
+    left_motor_sign: 1
+    right_motor_sign: 1
+    left_encoder_sign: 1
+    right_encoder_sign: 1
+
+    # Geometry
+    wheel_radius: 0.10           # m (about 0.10; confirm with the straight-line test)
+    track_width: 0.50            # MEASURE: centre-to-centre of the two drive wheels, m
+    gear_ratio: 1.0              # MEASURE: motor shaft revs per wheel rev (1.0 = direct drive)
+    encoder_ppr: 1024            # controller EPPR; the node refuses to run if it differs
+
+    # Limits. The tested scripts capped commands at 400/1000 and normally ran at 200/1000.
+    max_motor_rpm: 600.0         # hard cap on the motor shaft (200/1000 of MXRPM 2865 = 573 rpm)
+    max_linear_vel: 0.5          # m/s
+    max_angular_vel: 1.0         # rad/s
+    # The controller's own ramp (MAC/MDEC = 25000 rpm/s) is effectively off, so these are the
+    # real acceleration limits.
+    linear_accel: 0.5            # m/s^2
+    linear_decel: 1.0
+    angular_accel: 1.0           # rad/s^2
+    angular_decel: 2.0
+    cmd_vel_timeout: 0.25        # s without cmd_vel -> stop at once
+    command_rate: 50.0           # Hz; also feeds the controller serial watchdog (RWD 1000 ms)
+
+    # Frames / outputs
+    odom_frame: odom
+    base_frame: base_link
+    publish_tf: true             # set false once an EKF publishes odom -> base_link
+    left_wheel_joint: left_wheel_joint
+    right_wheel_joint: right_wheel_joint
+    pose_covariance_diagonal: [0.001, 0.001, 1000000.0, 1000000.0, 1000000.0, 0.01]
+    twist_covariance_diagonal: [0.001, 1000000.0, 1000000.0, 1000000.0, 1000000.0, 0.01]
+    odom_glitch_speed: 10.0      # m/s; a counter jump implying more is rejected as corrupt
+    twist_window: 0.05           # s; odom twist is averaged over this span (0 = per-sample, noisy:
+                                 # 1 count per 10 ms is 1.5 cm/s). Pose is never smoothed.
+
+    # Telemetry
+    stream_interval_ms: 5        # Query History tick; ?C gets every second slot (~100 Hz)
+    force_poll: false
+    stamp_latency: 0.0           # s, extra constant subtracted from encoder sample stamps
+    telemetry_timeout: 0.5       # s without encoder data -> restart telemetry, then reconnect
