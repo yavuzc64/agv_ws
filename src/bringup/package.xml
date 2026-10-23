@@ -11,6 +11,7 @@
 
   <exec_depend>realsense2_camera</exec_depend>
   <exec_depend>roboteq_driver</exec_depend>
+  <exec_depend>udp_teleop</exec_depend>
   <exec_depend>realsense2_description</exec_depend>
   <exec_depend>rviz2</exec_depend>
 

@@ -1,0 +1,18 @@
+# Manual driving over UDP (signed packets, same protocol as the old robot_alici.py).
+udp_teleop:
+  ros__parameters:
+    udp_port: 5005
+    bind_address: 0.0.0.0
+    allow_ip: ""                 # e.g. "192.168.137.98" to accept only the operator's PC
+    key_path: ~/.agv_key         # shared HMAC secret, 600 permissions, never committed
+    rate: 50.0                   # Hz, cmd_vel publish rate (also while idle, as zero)
+    publish_idle_zero: true      # keep publishing zero when disarmed/link lost
+
+    # Per-wheel speeds at full stick. The old script ran 200/1000 normal, 400/1000 turbo.
+    normal_speed: 0.25           # m/s
+    boost_factor: 2.0
+    hard_limit: 0.5              # m/s absolute cap
+    turn_factor: 0.5             # turning softened at full throttle
+    arm_threshold: 50            # stick must read below this (of 1000) before driving
+    timeout: 0.25                # s without a valid packet -> stop at once
+    track_width: 0.50            # m; keep equal to roboteq_driver's track_width

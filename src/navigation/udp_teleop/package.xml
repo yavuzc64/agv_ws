@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>udp_teleop</name>
+  <version>0.1.0</version>
+  <description>
+    Manual driving of the AGV from another computer: receives signed UDP joystick packets
+    (the protocol of the old robot_alici.py) and publishes geometry_msgs/Twist on cmd_vel.
+  </description>
+  <maintainer email="yavuzcengiz.9304@gmail.com">agv</maintainer>
+  <license>Apache-2.0</license>
+
+  <depend>rclpy</depend>
+  <depend>geometry_msgs</depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
