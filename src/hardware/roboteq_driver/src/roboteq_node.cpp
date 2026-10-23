@@ -354,9 +354,9 @@ private:
     add("battery_v", num(st.battery_v));
     add("internal_v", num(st.internal_v));
     add("v5_v", num(st.v5_v, 2));
-    add("temp_controller_c", num(st.temps[0], 0));
-    add("temp_ch1_c", num(st.temps[1], 0));
-    add("temp_ch2_c", num(st.temps[2], 0));
+    add("temp_mcu_c", num(st.temps[0], 0));
+    add("temp_heatsink_1_c", num(st.temps[1], 0));
+    add("temp_heatsink_2_c", num(st.temps[2], 0));
     add("motor_amps_ch1", num(st.amps[0]));
     add("motor_amps_ch2", num(st.amps[1]));
     add("motor_rpm_ch1", num(st.rpm[0], 0));

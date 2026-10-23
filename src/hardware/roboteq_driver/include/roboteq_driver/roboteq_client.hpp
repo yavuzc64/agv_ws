@@ -74,7 +74,7 @@ struct Status
   double battery_v{NAN};
   double internal_v{NAN};
   double v5_v{NAN};
-  std::array<double, 3> temps{NAN, NAN, NAN};   // controller, channel 1, channel 2
+  std::array<double, 3> temps{NAN, NAN, NAN};   // MCU, then heatsink sensors; NaN if absent
   std::uint32_t fault_flags{0};
   std::array<std::uint32_t, 2> motor_flags{0, 0};
   bool have_flags{false};

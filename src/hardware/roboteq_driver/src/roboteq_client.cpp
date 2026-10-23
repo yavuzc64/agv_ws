@@ -281,6 +281,10 @@ void RoboteqClient::connectAndVerify()
     std::lock_guard<std::mutex> lk(write_mutex_);
     port_.open(cfg_.port, cfg_.baud);
   }
+  for (const auto & o : otherPortOpeners(cfg_.port)) {
+    log(LogLevel::Warn, "serial port is also open in pid " + std::to_string(o.first) + " (" +
+      o.second + "): two readers on one port steal each other's replies; stop it first");
+  }
   sleepFor(0.1);
   sendRaw("\r");                 // resynchronise the line parser
   sleepFor(0.03);
@@ -346,7 +350,8 @@ void RoboteqClient::startStream()
     sendRaw(std::string("?") + q + "\r");
     sleepFor(0.02);
   }
-  while (readOnce(30)) {}
+  const auto drain_end = steady_clock::now() + std::chrono::milliseconds(300);
+  while (!stop_ && steady_clock::now() < drain_end && readOnce(30)) {}
   suppress_counts_ = false;
   got_counts_ = false;
   sendRaw("# " + std::to_string(cfg_.stream_interval_ms) + "\r");
@@ -463,9 +468,11 @@ void RoboteqClient::handleLine(const std::string & line, std::int64_t t_line_end
       status_.internal_v = v[0] / 10.0;
       status_.battery_v = v[1] / 10.0;
       status_.v5_v = v[2] / 1000.0;
-    } else if (n == "T" && v.size() >= 3) {
-      status_.temps = {static_cast<double>(v[0]), static_cast<double>(v[1]),
-        static_cast<double>(v[2])};
+    } else if (n == "T" && !v.empty()) {
+      // Sensor 1 is the MCU, the rest are heatsink sensors. The SBL2360T reports two values.
+      for (std::size_t i = 0; i < status_.temps.size(); ++i) {
+        status_.temps[i] = i < v.size() ? static_cast<double>(v[i]) : NAN;
+      }
     } else if (n == "FF" && !v.empty()) {
       status_.fault_flags = static_cast<std::uint32_t>(v[0]);
       status_.have_flags = true;

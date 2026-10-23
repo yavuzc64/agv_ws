@@ -112,7 +112,7 @@ private:
     } else if (name == "V") {
       os << "V=135:246:4730";
     } else if (name == "T") {
-      os << "T=30:31:32";
+      os << "T=30:31";   // the real SBL2360T returns two values
     } else {
       return "";
     }

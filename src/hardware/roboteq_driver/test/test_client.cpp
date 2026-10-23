@@ -86,7 +86,9 @@ TEST(Client, ConnectsVerifiesConfigAndStreams)
   st = client.status();
   EXPECT_NEAR(st.battery_v, 24.6, 1e-9);
   EXPECT_NEAR(st.internal_v, 13.5, 1e-9);
+  EXPECT_NEAR(st.temps[0], 30.0, 1e-9);
   EXPECT_NEAR(st.temps[1], 31.0, 1e-9);
+  EXPECT_TRUE(std::isnan(st.temps[2]));
   EXPECT_EQ(st.bad_lines, 0u);
 
   client.stop();

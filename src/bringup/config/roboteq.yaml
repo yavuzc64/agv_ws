@@ -22,7 +22,7 @@ roboteq_driver:
     # Geometry
     wheel_radius: 0.10           # m (about 0.10; confirm with the straight-line test)
     track_width: 0.50            # MEASURE: centre-to-centre of the two drive wheels, m
-    gear_ratio: 1.0              # MEASURE: motor shaft revs per wheel rev (1.0 = direct drive)
+    gear_ratio: 15.0             # measured: 5160 deg motor = 345 deg wheel (14.96), i.e. 15:1
     encoder_ppr: 1024            # controller EPPR; the node refuses to run if it differs
 
     # Limits. The tested scripts capped commands at 400/1000 and normally ran at 200/1000.

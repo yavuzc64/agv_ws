@@ -7,7 +7,12 @@
 #include <termios.h>
 #include <unistd.h>
 
+#include <dirent.h>
+#include <limits.h>
+#include <stdlib.h>
+
 #include <cerrno>
+#include <fstream>
 #include <cstring>
 #include <stdexcept>
 
@@ -134,6 +139,42 @@ void SerialPort::write(const std::string & data)
 void SerialPort::flushInput()
 {
   if (fd_ >= 0) {tcflush(fd_, TCIFLUSH);}
+}
+
+std::vector<std::pair<int, std::string>> otherPortOpeners(const std::string & path)
+{
+  std::vector<std::pair<int, std::string>> out;
+  char real[PATH_MAX];
+  if (!::realpath(path.c_str(), real)) {return out;}
+  const std::string target(real);
+
+  DIR * proc = ::opendir("/proc");
+  if (!proc) {return out;}
+  while (const dirent * e = ::readdir(proc)) {
+    const int pid = std::atoi(e->d_name);
+    if (pid <= 0 || pid == ::getpid()) {continue;}
+    const std::string fd_dir = "/proc/" + std::string(e->d_name) + "/fd";
+    DIR * fds = ::opendir(fd_dir.c_str());
+    if (!fds) {continue;}
+    bool holds = false;
+    while (const dirent * f = ::readdir(fds)) {
+      char link[PATH_MAX];
+      const ssize_t n = ::readlink((fd_dir + "/" + f->d_name).c_str(), link, sizeof link - 1);
+      if (n > 0 && std::string(link, static_cast<std::size_t>(n)) == target) {
+        holds = true;
+        break;
+      }
+    }
+    ::closedir(fds);
+    if (holds) {
+      std::ifstream cmd("/proc/" + std::string(e->d_name) + "/cmdline", std::ios::binary);
+      std::string line((std::istreambuf_iterator<char>(cmd)), std::istreambuf_iterator<char>());
+      for (char & c : line) {if (c == '\0') {c = ' ';}}
+      out.emplace_back(pid, line);
+    }
+  }
+  ::closedir(proc);
+  return out;
 }
 
 }  // namespace roboteq_driver

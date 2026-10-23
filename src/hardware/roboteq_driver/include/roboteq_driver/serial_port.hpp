@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace roboteq_driver
 {
@@ -32,5 +34,9 @@ public:
 private:
   int fd_{-1};
 };
+
+/// Other processes (pid, command line) that currently hold `path` open. Best effort: processes
+/// of other users are invisible. Used to explain a link that mysteriously misbehaves.
+std::vector<std::pair<int, std::string>> otherPortOpeners(const std::string & path);
 
 }  // namespace roboteq_driver
