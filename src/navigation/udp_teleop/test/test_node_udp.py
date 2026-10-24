@@ -70,7 +70,7 @@ def test_arms_drives_and_stops_when_packets_stop(rig):
     for i in range(5, 25):                               # full forward at 50 Hz
         rig.send(seq + i, True, 1000, 0)
         time.sleep(0.02)
-    assert rig.last().linear.x == pytest.approx(0.25)
+    assert rig.last().linear.x == pytest.approx(0.40)
     assert rig.last().angular.z == pytest.approx(0.0)
     # stop sending: within the 0.25 s timeout the output must be zero, and stay zero
     assert wait_for(lambda: rig.last().linear.x == 0.0, 1.0)

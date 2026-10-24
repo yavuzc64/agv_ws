@@ -10,9 +10,9 @@ from dataclasses import dataclass
 
 @dataclass
 class Params:
-    normal_speed: float = 0.25      # m/s per wheel at full stick (old: 200/1000 of MXRPM)
+    normal_speed: float = 0.40      # m/s per wheel at full stick (old: 200/1000 of MXRPM, gear 15)
     boost_factor: float = 2.0       # full stick with the boost flag set
-    hard_limit: float = 0.5         # m/s per wheel, absolute cap (old HARD_LIMIT 400/1000)
+    hard_limit: float = 0.80        # m/s per wheel, absolute cap (old HARD_LIMIT 400/1000)
     turn_factor: float = 0.5        # how much turning is softened at full throttle
     arm_threshold: int = 50         # |throttle| and |turn| must be below this to arm
     timeout: float = 0.25           # s without a valid packet -> stop at once

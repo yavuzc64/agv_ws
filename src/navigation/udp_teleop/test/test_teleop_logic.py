@@ -30,8 +30,8 @@ def test_mix_matches_old_script(t, u, boost):
 
 def test_directions():
     p = Params()
-    assert wheel_speeds(1000, 0, False, p) == (0.25, 0.25)
-    assert wheel_speeds(-1000, 0, False, p) == (-0.25, -0.25)
+    assert wheel_speeds(1000, 0, False, p) == (0.40, 0.40)
+    assert wheel_speeds(-1000, 0, False, p) == (-0.40, -0.40)
     vl, vr = wheel_speeds(0, 1000, False, p)         # stick right: clockwise spin
     assert vl > 0 > vr
     v, w = to_twist(vl, vr, p.track_width)
@@ -46,16 +46,16 @@ def test_twist_roundtrip_is_independent_of_track_width_for_wheel_speeds():
 
 
 def test_boost_and_hard_limit():
-    p = Params(normal_speed=0.25, boost_factor=2.0, hard_limit=0.5)
-    assert wheel_speeds(1000, 0, True, p) == (0.5, 0.5)
+    p = Params(normal_speed=0.40, boost_factor=2.0, hard_limit=0.80)
+    assert wheel_speeds(1000, 0, True, p) == (0.80, 0.80)
     with pytest.raises(ValueError):
-        Teleop(Params(normal_speed=0.4, boost_factor=2.0, hard_limit=0.5))
+        Teleop(Params(normal_speed=0.40, boost_factor=2.0, hard_limit=0.60))
 
 
 def test_turn_is_softened_when_fast_and_nan_is_zero():
     p = Params()
     vl, vr = wheel_speeds(1000, 1000, False, p)
-    assert vl == pytest.approx(0.25) and vr == pytest.approx(0.125)
+    assert vl == pytest.approx(0.40) and vr == pytest.approx(0.20)
     assert wheel_speeds(float("nan"), float("nan"), False, p) == (0.0, 0.0)
 
 
@@ -72,7 +72,7 @@ def test_must_see_stick_at_rest_before_driving():
     assert tp.command(0.03)[2] == "READY"
     tp.on_packet(0.04, 3, True, False, 1000, 0)
     v, w, state = tp.command(0.05)
-    assert (v, state) == (pytest.approx(0.25), "DRIVE") and w == pytest.approx(0.0)
+    assert (v, state) == (pytest.approx(0.40), "DRIVE") and w == pytest.approx(0.0)
 
 
 def test_boost_state_and_disable_disarms():

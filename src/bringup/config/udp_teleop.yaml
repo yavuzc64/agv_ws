@@ -8,10 +8,11 @@ udp_teleop:
     rate: 50.0                   # Hz, cmd_vel publish rate (also while idle, as zero)
     publish_idle_zero: true      # keep publishing zero when disarmed/link lost
 
-    # Per-wheel speeds at full stick. The old script ran 200/1000 normal, 400/1000 turbo.
-    normal_speed: 0.25           # m/s
+    # Per-wheel speeds at full stick, as in the old script (200/1000 normal, 400/1000 turbo,
+    # gear 15, wheel r 0.10). manual_drive.launch.py overrides these from its launch arguments.
+    normal_speed: 0.40           # m/s
     boost_factor: 2.0
-    hard_limit: 0.5              # m/s absolute cap
+    hard_limit: 0.80             # m/s absolute cap
     turn_factor: 0.5             # turning softened at full throttle
     arm_threshold: 50            # stick must read below this (of 1000) before driving
     timeout: 0.25                # s without a valid packet -> stop at once

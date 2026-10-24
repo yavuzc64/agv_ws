@@ -37,10 +37,14 @@ Tekerlek hızları eski orandan hesaplandığı için `track_width` yanlış ols
 hızı değişmez; yalnızca yayınlanan `angular.z` ölçeği etkilenir. Yine de `roboteq_driver`'daki
 `track_width` ile aynı tutun.
 
-**Turbo notu:** `normal_speed × boost_factor` (0.5 m/s) sürücünün `max_motor_rpm` tavanını aşar.
-Şu an sürücü yaml'ında tavan 600 RPM (tekerlekte 0.25 m/s), yani turbo etkisiz kalır. Turbo
-istenirse `roboteq_driver` yaml'ında `max_motor_rpm` ≥ 1200 ve `max_linear_vel` ≥ 0.5 yapılmalıdır
-(kararı sen ver).
+**Hız ayarları launch'ta:** `ros2 launch bringup manual_drive.launch.py` hız argümanlarını tek yerden
+verir ve sürücünün tavanlarını (`max_linear_vel`, `max_angular_vel`, motor `max_motor_rpm`) bu hızdan
+türetir; sürücü ile teleop birbirinden farklı sınır taşıyamaz. Varsayılanlar eski betiğin gerçek
+sınırlarıdır: `normal_speed:=0.40` m/s (200/1000), `boost_factor:=2.0` yani turbo **0.80 m/s**
+(400/1000; 15:1 dişli, 0.10 m tekerlek). Örnek: `... normal_speed:=0.2` (turbo 0.4 m/s).
+İvme: `linear_accel`, `linear_decel`, `angular_accel`, `angular_decel` argümanları.
+Launch kullanılmadan çalıştırılırsa `udp_teleop.yaml` ve `roboteq.yaml` değerleri geçerlidir
+(sürücü yaml'ı 0.42 m/s'de tavanlıdır, turbo kırpılır).
 
 ## Test
 

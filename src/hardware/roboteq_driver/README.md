@@ -37,7 +37,7 @@ ros2 launch bringup roboteq.launch.py
 Parametreler [src/bringup/config/roboteq.yaml](../../bringup/config/roboteq.yaml) içinde.
 Başka bir dosya için: `ros2 launch bringup roboteq.launch.py params_file:=/yol/ozel.yaml`.
 
-Sürmek için (araç yere değiyorsa **önce etrafı boşaltın**; tavan 0.25 m/s):
+Sürmek için (araç yere değiyorsa **önce etrafı boşaltın**; varsayılan tavan 0.42 m/s):
 
 ```bash
 ros2 topic pub -r 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.1}}"
@@ -70,7 +70,7 @@ Odometri: `ros2 topic echo /odom`. Durum: `ros2 topic echo /diagnostics`.
 - Node ölürse controller'ın kendi watchdog'u (RWD, 1 sn) motorları durdurur. Normal kapanışta node
   stream'i durdurup sıfır komutu gönderir.
 - Hız tavanı iki yerde: `max_linear_vel`/`max_angular_vel` ve motor şaftında `max_motor_rpm`
-  (şu an 600 RPM, tekerlekte **0.25 m/s**). Her komut ayrıca sürücü katmanında `max_motor_rpm`'e
+  (yaml'da 600 RPM, tekerlekte **0.42 m/s**; `manual_drive.launch.py` bunu hız argümanından türetir). Her komut ayrıca sürücü katmanında `max_motor_rpm`'e
   kırpılır.
 - Acil durdurma: `ros2 service call /roboteq_driver/emergency_stop std_srvs/srv/Trigger`
   (`!EX`, güç katını keser). Kaldırmak: `.../clear_faults` (`!MG`). E-Stop kendiliğinden kalkmaz.

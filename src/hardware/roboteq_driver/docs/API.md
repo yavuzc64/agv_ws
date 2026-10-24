@@ -116,7 +116,7 @@ Hepsi **açılışta okunur**; çalışırken değiştirilemez. Varsayılan değ
 
 | Parametre | Varsayılan | Açıklama |
 |---|---|---|
-| `max_motor_rpm` | `600.0` | Motor şaftında mutlak tavan. Tekerlekte `600 / gear_ratio` RPM = **0.25 m/s**. Sürücü katmanı her komutu buna da kırpar. |
+| `max_motor_rpm` | `600.0` | Motor şaftında mutlak tavan. Tekerlekte `600 / gear_ratio` RPM = **0.42 m/s** (hız = RPM/gear × 2π·r/60). Sürücü katmanı her komutu buna da kırpar. |
 | `max_linear_vel` | `0.5` | m/s. Etkin tavan `min(bu, max_motor_rpm sınırı)`. |
 | `max_angular_vel` | `1.0` | rad/s. |
 | `linear_accel` / `linear_decel` | `0.5` / `1.0` | m/s². Controller'ın kendi rampası (`MAC/MDEC=25000`) fiilen kapalı, **asıl ivme sınırı budur**. |

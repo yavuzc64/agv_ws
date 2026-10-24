@@ -1,40 +1,96 @@
+"""Manual driving over UDP: roboteq_driver + udp_teleop with one set of speed arguments.
+
+The speed limits live here so that driver and teleop can never disagree: the driver's motor
+and velocity caps are derived from the top (boost) speed and the robot geometry in roboteq.yaml.
+
+    ros2 launch bringup manual_drive.launch.py
+    ros2 launch bringup manual_drive.launch.py normal_speed:=0.2 boost_factor:=2.0
+"""
+import math
 import os
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+
+
+def _launch_setup(context, *args, **kwargs):
+    roboteq_params = LaunchConfiguration("roboteq_params").perform(context)
+    teleop_params = LaunchConfiguration("teleop_params").perform(context)
+    normal = float(LaunchConfiguration("normal_speed").perform(context))
+    boost = float(LaunchConfiguration("boost_factor").perform(context))
+    lin_accel = float(LaunchConfiguration("linear_accel").perform(context))
+    lin_decel = float(LaunchConfiguration("linear_decel").perform(context))
+    ang_accel = float(LaunchConfiguration("angular_accel").perform(context))
+    ang_decel = float(LaunchConfiguration("angular_decel").perform(context))
+
+    with open(roboteq_params) as f:
+        geom = yaml.safe_load(f)["roboteq_driver"]["ros__parameters"]
+    radius = float(geom["wheel_radius"])
+    gear = float(geom["gear_ratio"])
+    track = float(geom["track_width"])
+
+    if normal <= 0 or boost < 1.0:
+        raise RuntimeError("normal_speed must be > 0 and boost_factor >= 1")
+    top = normal * boost                                    # m/s per wheel at full boost
+    # Motor shaft rpm at the top speed, 0.5 % headroom so the cap never trims the boost itself.
+    motor_rpm = top / (2.0 * math.pi * radius) * 60.0 * gear * 1.005
+
+    driver_overrides = {
+        "max_linear_vel": top,
+        "max_angular_vel": 2.0 * top / track,               # spinning in place at full stick
+        "max_motor_rpm": motor_rpm,
+        "linear_accel": lin_accel,
+        "linear_decel": lin_decel,
+        "angular_accel": ang_accel,
+        "angular_decel": ang_decel,
+    }
+    teleop_overrides = {
+        "normal_speed": normal,
+        "boost_factor": boost,
+        "hard_limit": top,
+        "track_width": track,
+    }
+    return [
+        Node(
+            package="roboteq_driver",
+            executable="roboteq_node",
+            name="roboteq_driver",
+            output="screen",
+            parameters=[roboteq_params, driver_overrides],
+        ),
+        Node(
+            package="udp_teleop",
+            executable="udp_teleop_node",
+            name="udp_teleop",
+            output="screen",
+            parameters=[teleop_params, teleop_overrides],
+        ),
+    ]
 
 
 def generate_launch_description():
     config = os.path.join(get_package_share_directory("bringup"), "config")
 
+    def arg(name, default, desc):
+        return DeclareLaunchArgument(name, default_value=str(default), description=desc)
+
     return LaunchDescription(
         [
-            DeclareLaunchArgument(
-                "roboteq_params",
-                default_value=os.path.join(config, "roboteq.yaml"),
-                description="Roboteq driver parameter file",
-            ),
-            DeclareLaunchArgument(
-                "teleop_params",
-                default_value=os.path.join(config, "udp_teleop.yaml"),
-                description="UDP teleop parameter file",
-            ),
-            Node(
-                package="roboteq_driver",
-                executable="roboteq_node",
-                name="roboteq_driver",
-                output="screen",
-                parameters=[LaunchConfiguration("roboteq_params")],
-            ),
-            Node(
-                package="udp_teleop",
-                executable="udp_teleop_node",
-                name="udp_teleop",
-                output="screen",
-                parameters=[LaunchConfiguration("teleop_params")],
-            ),
+            arg("roboteq_params", os.path.join(config, "roboteq.yaml"), "Roboteq driver parameters"),
+            arg("teleop_params", os.path.join(config, "udp_teleop.yaml"), "UDP teleop parameters"),
+            # 0.40 / x2 = 0.80 m/s are the limits of the old robot_alici.py (200 and 400 of 1000
+            # of MXRPM 2865 on a 15:1 gearbox and 0.10 m wheels).
+            arg("normal_speed", 0.40, "Per-wheel speed at full stick, m/s"),
+            arg("boost_factor", 2.0, "Full stick with boost held = normal_speed * this"),
+            # The old script's ramps were about 1.6 m/s^2 up and 6 m/s^2 down.
+            arg("linear_accel", 1.0, "Speed-up limit, m/s^2"),
+            arg("linear_decel", 2.0, "Slow-down limit, m/s^2"),
+            arg("angular_accel", 2.0, "Turn speed-up limit, rad/s^2"),
+            arg("angular_decel", 4.0, "Turn slow-down limit, rad/s^2"),
+            OpaqueFunction(function=_launch_setup),
         ]
     )
