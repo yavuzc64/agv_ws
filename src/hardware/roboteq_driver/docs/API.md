@@ -108,7 +108,7 @@ Hepsi **açılışta okunur**; çalışırken değiştirilemez. Varsayılan değ
 | `left_motor_sign` / `right_motor_sign` | `1` / `1` | İleri komutta tekerlek geri dönüyorsa `-1`. |
 | `left_encoder_sign` / `right_encoder_sign` | `1` / `1` | İleri giderken sayaç azalıyorsa `-1`. |
 | `wheel_radius` | `0.10` | m. Doğrulanmadı. |
-| `track_width` | `0.50` | m, tekerlek orta noktaları arası. **Placeholder, ölçülmedi.** |
+| `track_width` | `0.50` (yaml: `0.535`) | m, tekerlek orta noktaları arası. Ölçüldü: 53.5 cm. |
 | `gear_ratio` | yaml: `15.0` (kod: 1.0) | Motor devri / tekerlek devri. **Ölçüldü.** |
 | `encoder_ppr` | `1024` | Controller `EPPR` ile **aynı olmalı**, değilse `ConfigError`. Sayaç x4: 4096 × `gear_ratio` sayım/tekerlek devri. |
 

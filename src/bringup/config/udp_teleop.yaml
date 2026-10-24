@@ -15,4 +15,4 @@ udp_teleop:
     turn_factor: 0.5             # turning softened at full throttle
     arm_threshold: 50            # stick must read below this (of 1000) before driving
     timeout: 0.25                # s without a valid packet -> stop at once
-    track_width: 0.50            # m; keep equal to roboteq_driver's track_width
+    track_width: 0.535           # m; keep equal to roboteq_driver's track_width

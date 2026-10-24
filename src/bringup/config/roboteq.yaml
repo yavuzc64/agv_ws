@@ -21,7 +21,7 @@ roboteq_driver:
 
     # Geometry
     wheel_radius: 0.10           # m (about 0.10; confirm with the straight-line test)
-    track_width: 0.50            # MEASURE: centre-to-centre of the two drive wheels, m
+    track_width: 0.535           # measured 53.5 cm, centre-to-centre of the drive wheels (verify by spinning)
     gear_ratio: 15.0             # measured: 5160 deg motor = 345 deg wheel (14.96), i.e. 15:1
     encoder_ppr: 1024            # controller EPPR; the node refuses to run if it differs
 

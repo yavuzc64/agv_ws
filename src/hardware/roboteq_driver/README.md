@@ -19,7 +19,7 @@ Donanımda (tekerlekler havada) doğrulananlar:
 
 **Henüz doğrulanmadı** (zemine inince yapılacak):
 
-- `wheel_radius` (0.10 m "gibi") ve `track_width` (**0.50 m placeholder**, ölçülmedi).
+- `wheel_radius` (0.10 m "gibi") ve `track_width` (0.535 m ölçüldü, yerinde dönüşle doğrulanmadı).
   Odometrinin ölçeği ve dönüşü bunlara bağlı, doğrulanana kadar odometriye güvenmeyin.
 - Yük altında sürüş, yüksek hız ve odometrinin gerçek yolla karşılaştırması.
 
@@ -82,7 +82,7 @@ Odometri: `ros2 topic echo /odom`. Durum: `ros2 topic echo /diagnostics`.
 |---|---|---|
 | `gear_ratio` | **15.0, ölçüldü** | Havada, motor 14 tur döndürülüp tekerlek açısı okundu; sonra 20 tekerlek turu doğrulandı. |
 | `wheel_radius` | 0.10 m, doğrulanmadı | Yerde düz 5–10 m sür; `/odom` x mesafesi ile gerçek mesafeyi karşılaştır; `wheel_radius *= gerçek / odom`. |
-| `track_width` | **0.50 m, placeholder** | Orta noktalar arası şerit metre; sonra yerinde 10 tur döndür; `track_width *= odom_dönüşü / gerçek_dönüş`. |
+| `track_width` | **0.535 m, ölçüldü** (53.5 cm) | Orta noktalar arası şerit metre; sonra yerinde 10 tur döndür; `track_width *= odom_dönüşü / gerçek_dönüş`. |
 | `*_encoder_sign`, `*_motor_sign` | +1, örnek kodlarla uyumlu | İleri komutta ilgili sayaç düşüyorsa `-1` yap. |
 
 Ayrıntılı formül ve yöntem notları için [docs/API.md](docs/API.md#kalibrasyon).
