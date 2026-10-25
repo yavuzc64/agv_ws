@@ -3,7 +3,7 @@ urg_node:
   ros__parameters:
     ip_address: "192.168.1.13"   # lidarin sabit IP'si (kullanici verdi)
     ip_port: 10940                # Hokuyo Ethernet modellerinin varsayilan portu
-    laser_frame_id: laser_link    # description/config/mounts.yaml'daki lidar.frame ile ayni
+    # laser_frame_id launch'ta description/config/robot.yaml'daki lidar.frame'den verilir
     publish_intensity: false
     publish_multiecho: false
     calibrate_time: false         # true: acilista saat farkini olcer, birkac saniye geciktirir

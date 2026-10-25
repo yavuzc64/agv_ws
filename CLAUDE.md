@@ -17,4 +17,4 @@
 
 ## Current state
 - `odom_calibration` conforms to CONVENTIONS.md; `udp_teleop` and `roboteq_driver` do not yet (do not touch unless asked).
-- Unknown (ask when needed): Hokuyo IP, RealSense serial_no, sensor mount poses (`src/description/config/mounts.yaml`). `urg_node` is not installed.
+- Unknown (ask when needed): sensor mount poses (`src/description/config/robot.yaml`, OLCULECEK entries). Hokuyo IP is in `hokuyo.yaml`, RealSense serial_no in `realsense.yaml`; `urg_node` is installed but UAM-05LP-T301 support is unverified.

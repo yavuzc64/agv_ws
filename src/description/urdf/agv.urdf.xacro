@@ -1,52 +1,74 @@
 <?xml version="1.0"?>
 <!--
-  AGV robot tanimi. Kok link base_link'tir: roboteq_driver odom -> base_link yayinladigi icin
-  base_footprint base_link'in cocugudur. Olculer config/mounts.yaml'dan okunur.
+  AGV robot tanimi (iRob iCarry govdesi). Kok link base_link'tir (aks ortasi): roboteq_driver
+  odom -> base_link yayinladigi icin base_footprint base_link'in cocugudur (zemin, z = -wheel_radius).
+  Tum olculer ve sensor pozlari config/robot.yaml'dan okunur; burada sayi yoktur.
   camera_model: d435 (simdi) | d455 (planli). Kameranin optik cerceveleri realsense2_camera
-  dugumunden gelir (fabrika kalibrasyonu); burada yalnizca govde ve montaj tanimlanir.
+  dugumunden gelir (fabrika kalibrasyonu); burada yalnizca montaj noktasi tanimlanir.
+  Govde, tampon, kapak, kule ve far mesh'leri meshes/ altindadir; gorsel amaclidir.
 -->
 <robot name="agv" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="camera_model" default="d435"/>
-  <xacro:arg name="mounts_file" default="$(find description)/config/mounts.yaml"/>
+  <xacro:arg name="robot_file" default="$(find description)/config/robot.yaml"/>
 
-  <xacro:property name="mounts" value="${xacro.load_yaml('$(arg mounts_file)')}"/>
-  <xacro:property name="geo" value="${mounts['geometry']}"/>
-  <xacro:property name="lidar" value="${mounts['lidar']}"/>
-  <xacro:property name="cam" value="${mounts['camera']}"/>
+  <xacro:property name="robot" value="${xacro.load_yaml('$(arg robot_file)')}"/>
+  <xacro:property name="geo" value="${robot['geometry']}"/>
+  <xacro:property name="lidar" value="${robot['lidar']}"/>
+  <xacro:property name="cam" value="${robot['camera']}"/>
   <xacro:property name="camera_model" value="$(arg camera_model)"/>
 
   <xacro:include filename="$(find realsense2_description)/urdf/_${camera_model}.urdf.xacro"/>
 
-  <material name="body_grey">
-    <color rgba="0.6 0.6 0.6 1.0"/>
-  </material>
-  <material name="wheel_black">
-    <color rgba="0.1 0.1 0.1 1.0"/>
-  </material>
+  <!-- Olculerden turetilenler (zemine gore degerler base_link'e cevrilir: z - wheel_radius) -->
+  <xacro:property name="wheel_radius" value="${geo['wheel_radius']}"/>
+  <xacro:property name="body_L" value="${geo['body_length'] / 2}"/>
+  <xacro:property name="body_W" value="${geo['body_width'] / 2}"/>
+  <xacro:property name="body_base_z" value="${geo['ground_clearance'] - wheel_radius}"/>
+  <xacro:property name="body_top" value="${geo['ground_clearance'] + geo['body_height']}"/>
+  <xacro:property name="td0" value="${geo['tower_depth_bottom']}"/>
+  <xacro:property name="tower_x" value="${body_L - geo['tower_front_offset'] - td0 / 2}"/>
 
-  <link name="base_link"/>
+  <material name="body"><color rgba="0.75 0.15 0.12 1.0"/></material>
+  <material name="black"><color rgba="0.05 0.05 0.06 1.0"/></material>
+  <material name="wheel"><color rgba="0.25 0.25 0.27 1.0"/></material>
+  <material name="light"><color rgba="1.0 0.97 0.80 1.0"/></material>
 
-  <link name="base_footprint"/>
-  <joint name="base_footprint_joint" type="fixed">
-    <parent link="base_link"/>
-    <child link="base_footprint"/>
-    <origin xyz="0 0 ${-geo['wheel_radius']}" rpy="0 0 0"/>
-  </joint>
+  <!-- Sabit parca: mesh gorseli (istege bagli carpisma) base_link veya baska linke baglanir -->
+  <xacro:macro name="mesh_part" params="name parent xyz rpy mesh material collision:=false">
+    <link name="${name}">
+      <visual>
+        <geometry><mesh filename="package://description/meshes/${mesh}.stl"/></geometry>
+        <material name="${material}"/>
+      </visual>
+      <xacro:if value="${collision}">
+        <collision>
+          <geometry><mesh filename="package://description/meshes/${mesh}.stl"/></geometry>
+        </collision>
+      </xacro:if>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${name}"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+  </xacro:macro>
 
-  <link name="body_link">
-    <visual>
-      <origin xyz="0 0 ${geo['body_height'] / 2}" rpy="0 0 0"/>
-      <geometry>
-        <box size="${geo['body_length']} ${geo['body_width']} ${geo['body_height']}"/>
-      </geometry>
-      <material name="body_grey"/>
-    </visual>
-  </link>
-  <joint name="body_joint" type="fixed">
-    <parent link="base_link"/>
-    <child link="body_link"/>
-    <origin xyz="0 0 ${geo['body_bottom_z']}" rpy="0 0 0"/>
-  </joint>
+  <xacro:macro name="box_part" params="name parent xyz size material">
+    <link name="${name}">
+      <visual>
+        <geometry><box size="${size}"/></geometry>
+        <material name="${material}"/>
+      </visual>
+      <collision>
+        <geometry><box size="${size}"/></geometry>
+      </collision>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${name}"/>
+      <origin xyz="${xyz}" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
 
   <!-- Joint adlari roboteq.yaml'daki left_wheel_joint / right_wheel_joint ile ayni olmalidir. -->
   <xacro:macro name="wheel" params="side y_sign">
@@ -54,10 +76,16 @@
       <visual>
         <origin xyz="0 0 0" rpy="${pi / 2} 0 0"/>
         <geometry>
-          <cylinder radius="${geo['wheel_radius']}" length="${geo['wheel_width']}"/>
+          <cylinder radius="${wheel_radius}" length="${geo['wheel_width']}"/>
         </geometry>
-        <material name="wheel_black"/>
+        <material name="wheel"/>
       </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="${pi / 2} 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${geo['wheel_width']}"/>
+        </geometry>
+      </collision>
     </link>
     <joint name="${side}_wheel_joint" type="continuous">
       <parent link="base_link"/>
@@ -66,9 +94,81 @@
       <axis xyz="0 1 0"/>
     </joint>
   </xacro:macro>
+
+  <!-- ================= ANA CATI ================= -->
+  <link name="base_link"/>
+  <link name="base_footprint"/>
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="base_footprint"/>
+    <origin xyz="0 0 ${-wheel_radius}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ================= GOVDE, TAMPON, KAPAK (ayni sekizgen cevre) ================= -->
+  <xacro:mesh_part name="body_link" parent="base_link" xyz="0 0 ${body_base_z}" rpy="0 0 0"
+                   mesh="base_octagon" material="body" collision="true"/>
+  <xacro:mesh_part name="bumper_link" parent="base_link" xyz="0 0 ${body_base_z}" rpy="0 0 0"
+                   mesh="bumper" material="black" collision="true"/>
+  <xacro:mesh_part name="cover_link" parent="base_link" xyz="0 0 ${body_base_z}" rpy="0 0 0"
+                   mesh="cover" material="black"/>
+
+  <!-- ================= TEKERLEKLER ================= -->
   <xacro:wheel side="left" y_sign="1"/>
   <xacro:wheel side="right" y_sign="-1"/>
 
+  <!-- ================= FARLAR (4 pah yuzunde dik ucgen, yalnizca gorsel) =================
+       Yerel +x = pah yuzunun dis normali; a ve b mesh'leri birbirinin aynasidir. -->
+  <xacro:property name="cham_dx" value="${body_L - geo['side_edge_length'] / 2}"/>
+  <xacro:property name="cham_dy" value="${body_W - geo['front_edge_length'] / 2}"/>
+  <xacro:property name="light_x" value="${(geo['side_edge_length'] / 2 + body_L) / 2}"/>
+  <xacro:property name="light_y" value="${(geo['front_edge_length'] / 2 + body_W) / 2}"/>
+  <xacro:property name="light_z"
+                  value="${body_top - 0.03 - geo['light_height'] / 2 - wheel_radius}"/>
+  <xacro:property name="light_yaw" value="${atan2(cham_dx, cham_dy)}"/>
+  <xacro:mesh_part name="light_fl_link" parent="base_link" xyz="${ light_x} ${ light_y} ${light_z}"
+                   rpy="0 0 ${ light_yaw}" mesh="light_triangle_a" material="light"/>
+  <xacro:mesh_part name="light_fr_link" parent="base_link" xyz="${ light_x} ${-light_y} ${light_z}"
+                   rpy="0 0 ${-light_yaw}" mesh="light_triangle_b" material="light"/>
+  <xacro:mesh_part name="light_rl_link" parent="base_link" xyz="${-light_x} ${ light_y} ${light_z}"
+                   rpy="0 0 ${ pi - light_yaw}" mesh="light_triangle_b" material="light"/>
+  <xacro:mesh_part name="light_rr_link" parent="base_link" xyz="${-light_x} ${-light_y} ${light_z}"
+                   rpy="0 0 ${-(pi - light_yaw)}" mesh="light_triangle_a" material="light"/>
+
+  <!-- ================= KULE (onde, yukari daralir; orijin kule tabani) ================= -->
+  <xacro:mesh_part name="tower_link" parent="base_link"
+                   xyz="${tower_x} 0 ${body_top - wheel_radius}" rpy="0 0 0"
+                   mesh="tower" material="black" collision="true"/>
+
+  <!-- Acil durdurma butonu: kulenin sol yan (pah) yuzunde, yalnizca gorsel -->
+  <xacro:property name="t_es" value="${geo['estop_height'] / geo['tower_height']}"/>
+  <xacro:property name="es_fw"
+                  value="${geo['tower_front_bottom'] + (geo['tower_front_top'] - geo['tower_front_bottom']) * t_es}"/>
+  <xacro:property name="es_bw"
+                  value="${geo['tower_back_bottom'] + (geo['tower_back_top'] - geo['tower_back_bottom']) * t_es}"/>
+  <link name="estop_link">
+    <visual>
+      <geometry><sphere radius="${geo['estop_radius']}"/></geometry>
+      <material name="body"/>
+    </visual>
+  </link>
+  <joint name="estop_link_joint" type="fixed">
+    <parent link="tower_link"/>
+    <child link="estop_link"/>
+    <origin xyz="0 ${(es_fw + es_bw) / 4 + 0.005} ${geo['estop_height']}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ================= RAFLAR (kulenin arkasinda) ================= -->
+  <xacro:property name="shelf_x" value="${tower_x - td0 / 2 - geo['shelf_length'] / 2}"/>
+  <xacro:property name="shelf_size"
+                  value="${geo['shelf_length']} ${geo['shelf_width']} ${geo['shelf_thickness']}"/>
+  <xacro:box_part name="shelf1_link" parent="base_link"
+                  xyz="${shelf_x} 0 ${geo['shelf_heights'][0] - wheel_radius}"
+                  size="${shelf_size}" material="body"/>
+  <xacro:box_part name="shelf2_link" parent="base_link"
+                  xyz="${shelf_x} 0 ${geo['shelf_heights'][1] - wheel_radius}"
+                  size="${shelf_size}" material="body"/>
+
+  <!-- ================= SENSORLER (poslar robot.yaml'dan; kalibrasyonla incelir) ================= -->
   <link name="${lidar['frame']}"/>
   <joint name="lidar_joint" type="fixed">
     <parent link="base_link"/>

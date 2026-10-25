@@ -1,10 +1,10 @@
 # RealSense ayarlari, realsense2_camera rs_launch.py config_file bicimi (duz anahtarlar).
 # Simdi D435 takili; D455i'ye geciste device_type, serial_no ve IMU satirlari degisir,
 # description tarafinda camera_model:=d455 verilir.
-camera_name: camera               # description/config/mounts.yaml'daki camera.name ile ayni
+# camera_name launch'ta description/config/robot.yaml'daki camera.name'den verilir
 camera_namespace: camera          # topic'ler: /camera/camera/...
 device_type: d435                 # D455i'de: d455
-# serial_no: "<seri_no>"           # SORULACAK: kameranin seri numarasi; tek kamerada gerekmez
+serial_no: "_913522070985"      # rs-enumerate-devices -s ile okundu (D435); basindaki _ sayisal seri no icin gerekli
 
 enable_color: true
 enable_depth: true

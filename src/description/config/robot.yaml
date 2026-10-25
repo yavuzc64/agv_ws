@@ -1,0 +1,50 @@
+# Robot geometrisi ve sensor montaj konumlari; URDF, surucu ve launch'larin TEK kaynagi.
+# Tum konumlar base_link'e goredir: x ileri, y sol, z yukari [m]; aci roll/pitch/yaw [rad].
+# base_link: iki tahrik tekerleginin aks ortasi (zeminden wheel_radius yukarida).
+# "OLCULECEK" degerler yer tutucudur, tahmin degildir. "iCarry modeli" degerler kullanicinin
+# verdigi iCarry tanimindan alindi (govde mesh'leri bu olculerle uretildi, degisirse mesh'ler de
+# yeniden uretilmeli).
+
+geometry:
+  wheel_radius: 0.10        # zemin testiyle dogrulanacak; roboteq_driver bunu buradan alir
+  track_width: 0.535        # olculdu, donusle dogrulanmadi; roboteq_driver ve udp_teleop buradan alir
+  wheel_width: 0.057        # olculdu (5.7 cm); yalnizca gorsel
+  ground_clearance: 0.05    # iCarry modeli; govde alt yuzeyinin zemine gore yuksekligi
+  body_length: 0.60         # iCarry modeli; sekizgen govdenin boyu (x)
+  body_width: 0.60          # iCarry modeli; sekizgen govdenin eni (y)
+  front_edge_length: 0.285  # iCarry modeli; govdenin on/arka duz kenari
+  side_edge_length: 0.36    # iCarry modeli; govdenin yan duz kenari
+  body_height: 0.33         # iCarry modeli
+  tower_height: 1.04        # iCarry modeli; govde ust yuzunden itibaren
+  tower_front_offset: 0.03  # OLCULECEK; kulenin on kenara uzakligi (iCarry modeli tahmini)
+  tower_depth_bottom: 0.06  # iCarry modeli; kule kesit derinligi, alt
+  tower_depth_top: 0.055    # iCarry modeli; ust
+  tower_front_bottom: 0.23  # iCarry modeli; alt on yuz genisligi
+  tower_back_bottom: 0.19   # iCarry modeli; alt arka yuz genisligi
+  tower_front_top: 0.15     # iCarry modeli; ust on yuz genisligi
+  tower_back_top: 0.09      # iCarry modeli; ust arka yuz genisligi
+  light_height: 0.03        # iCarry modeli; far ucgeninin dik kenari
+  estop_height: 0.62        # iCarry modeli; kule tabanindan acil durdurma butonuna
+  estop_radius: 0.03        # OLCULECEK; yalnizca gorsel
+  shelf_heights: [0.55, 0.90]  # zeminden; raflarin yuksekligi sonradan ayarlanabilir
+  shelf_length: 0.46        # raf boyu (x)
+  shelf_width: 0.64         # raf eni (y)
+  shelf_thickness: 0.01
+
+lidar:                      # Hokuyo UAM-05LP-T301; link adi tek burada tanimlidir (hokuyo launch'i buradan alir)
+  frame: laser_link
+  x: 0.25                   # olculdu
+  y: 0.0                    # OLCULECEK
+  z: 0.0                    # OLCULECEK
+  roll: 3.141592653589793   # olculdu: sensor kismi asagi bakacak sekilde ters monte (x ekseni etrafinda 180 derece)
+  pitch: 0.0
+  yaw: 0.0                  # OLCULECEK
+
+camera:                     # RealSense montaj vidasi (camera_bottom_screw_frame) konumu
+  name: camera              # kamera launch'i buradan alir
+  x: 0.39                   # olculdu
+  y: 0.02                   # olculdu (sol)
+  z: 0.90                   # olculdu; base_link'e gore oldugu teyit edilecek
+  roll: 0.0
+  pitch: 0.0                # OLCULECEK; asagi bakis pozitif
+  yaw: 0.0

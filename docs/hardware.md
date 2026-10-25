@@ -7,8 +7,8 @@
 | Birim | Bağlantı (özet) | Paket (README) | Montaj konumu (TF) |
 |---|---|---|---|
 | Enkoder | Roboteq SBL2360T üzerinden okunur | `src/hardware/roboteq_driver/` | tekerlek eklemleri, `src/description/` |
-| Hokuyo lidar | Ethernet, access point üzerinden, sabit IP | `src/hardware/hokuyo_bringup/` | `src/description/config/mounts.yaml` |
-| RealSense D435 (şimdi), D455i (planlı) | USB 3.x'e doğrudan; IMU yalnızca D455i'de (harici IMU yok) | `src/hardware/realsense_bringup/` | `src/description/config/mounts.yaml` |
+| Hokuyo UAM-05LP-T301 lidar | Ethernet, access point üzerinden, sabit IP | `src/hardware/hokuyo_bringup/` | `src/description/config/robot.yaml` |
+| RealSense D435 (şimdi, seri no 913522070985), D455i (planlı) | USB 3.x'e doğrudan; IMU yalnızca D455i'de (harici IMU yok) | `src/hardware/realsense_bringup/` | `src/description/config/robot.yaml` |
 
 Yeni sensör eklenince bu tabloyu güncelle. Yerleşim kuralı: `CONVENTIONS.md` Bölüm 9.
 

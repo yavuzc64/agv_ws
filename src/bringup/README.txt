@@ -19,7 +19,7 @@ DOSYALAR
 
 KISITLAR
   Sürücü ve teleop arasındaki hız sınırları yalnızca manual_drive.launch.py'den verilmeli.
-  wheel_radius/track_width description/config/mounts.yaml ile aynı tutulmalı.
+  wheel_radius/track_width yalnızca description/config/robot.yaml'da durur; launch'lar sürücüye ve teleop'a iletir.
   Sensöre özgü ayar burada değil, kendi paketinde durur (CONVENTIONS §9).
 
 AYRINTI

@@ -22,4 +22,4 @@ KISITLAR
   USB 3.x portuna takılmalı; USB 2'de yüksek profiller açılmaz.
   Kamera seri numarasıyla seçilir (serial_no), udev symlink gerekmez.
   D435'te IMU yok; D455i'nin IMU'su planlı tek IMU kaynağıdır.
-  camera_link konumu description/config/mounts.yaml'da tanımlanır.
+  camera_link konumu description/config/robot.yaml'da tanımlanır.

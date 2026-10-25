@@ -17,6 +17,8 @@
 Kullanim:
     ros2 launch hokuyo_bringup hokuyo.launch.py
     ros2 launch hokuyo_bringup hokuyo.launch.py params_file:=/yol/ozel.yaml
+
+Cerceve adi (laser_frame_id) description/config/robot.yaml'daki lidar.frame'den alinir.
 """
 import os
 
@@ -25,16 +27,21 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+import yaml
 
 
 def generate_launch_description() -> LaunchDescription:
-    """Urg_node dugumunu config/hokuyo.yaml parametreleriyle kurar.
+    """Urg_node dugumunu config/hokuyo.yaml parametreleri ve robot.yaml cerceve adiyla kurar.
 
     Returns:
         Launch tanimi.
     """
     default_params = os.path.join(
         get_package_share_directory('hokuyo_bringup'), 'config', 'hokuyo.yaml')
+    robot_file = os.path.join(
+        get_package_share_directory('description'), 'config', 'robot.yaml')
+    with open(robot_file) as f:
+        laser_frame = yaml.safe_load(f)['lidar']['frame']
     return LaunchDescription([
         DeclareLaunchArgument(
             'params_file', default_value=default_params, description='urg_node parametre dosyasi'),
@@ -43,6 +50,6 @@ def generate_launch_description() -> LaunchDescription:
             executable='urg_node_driver',
             name='urg_node',
             output='screen',
-            parameters=[LaunchConfiguration('params_file')],
+            parameters=[LaunchConfiguration('params_file'), {'laser_frame_id': laser_frame}],
         ),
     ])

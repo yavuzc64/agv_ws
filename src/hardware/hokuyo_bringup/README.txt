@@ -21,4 +21,4 @@ TESTLER
 KISITLAR
   Ağ: Weidmüller modem/access point. Tarama kopuyorsa ilk şüpheli ağ gecikmesi ve paket kaybı.
   Hokuyo güvenlik sınıfı sensör sayılmaz.
-  laser_link konumu description/config/mounts.yaml'da tanımlanır.
+  laser_link konumu description/config/robot.yaml'da tanımlanır.

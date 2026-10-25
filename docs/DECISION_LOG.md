@@ -53,8 +53,8 @@ Kaynaklar `archive/` altında (git'te takipsiz): `Roboteq Controllers User Manua
   (ileride `twist_mux` da orada). Kullanıcı `hardware`'ı reddetti.
 - `src/bringup`: `config/roboteq.yaml`, `config/udp_teleop.yaml`, `launch/roboteq.launch.py`,
   `launch/manual_drive.launch.py`. `bringup` aslında tek bir paket (`src/bringup/package.xml`).
-- `src/localization/odom_calibration`: zemin test senaryoları (Python, ament_python). `localization`
-  katmanı ("odometry packages"); sürücüye yalnızca ROS arayüzü üzerinden bağlıdır (bkz. K6).
+- `src/calibration/odom_calibration`: zemin test senaryoları (Python, ament_python). `calibration`
+  katmanı (K8; önce `localization` altındaydı); sürücüye yalnızca ROS arayüzü üzerinden bağlıdır (bkz. K6).
 - Roboteq için `third_party/` ve ek apt paketi **gerekmedi** (protokol düz ASCII; seri saf POSIX termios).
 
 ### K3. Sürücü tasarımı (`roboteq_driver`)
@@ -137,7 +137,7 @@ Kaynaklar `archive/` altında (git'te takipsiz): `Roboteq Controllers User Manua
   `src/hardware/hokuyo_bringup` (urg_node), `src/hardware/realsense_bringup` (realsense2_camera).
   `src/sensors/` yerine `hardware` seçildi: enkoderle (roboteq_driver) aynı katman, ENVIRONMENT_RULES
   değişmez; füzyon/EKF ileride `src/localization/` altında ayrı paket olacak.
-- URDF ve sensör montaj konumları ayrı `src/description` paketinde (`config/mounts.yaml`), statik
+- URDF ve sensör montaj konumları ayrı `src/description` paketinde (`config/robot.yaml`), statik
   TF'in tek kaynağı. Kamera şimdi D435, sonra D455i: `camera_model` argümanıyla seçilir.
 - Her pakette ≤30 satır `README.txt`; ayrıntı paket içi `docs/*.md`. Eski README.md'ler içerikleri
   değiştirilmeden `docs/KULLANIM.md` / `docs/YAPI.md` olarak taşındı. Kurallar: CONVENTIONS §7 ve §9.
@@ -205,13 +205,13 @@ Kaynaklar `archive/` altında (git'te takipsiz): `Roboteq Controllers User Manua
 | `ec9d3ad` | (`Arrangement`) Sensör paket iskeletleri, README.txt ve doküman kuralları (bkz. K7) |
 
 Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonrasında commit'lendi.
-`GROUND_TESTS.md` artık `src/localization/odom_calibration/docs/` altında,
+`GROUND_TESTS.md` artık `src/calibration/odom_calibration/docs/` altında,
 `NEXT_SESSION_PROMPT.md` `archive/` altında.
 
 ## 7. Açık işler (öncelik sırasıyla)
 
 1. ~~Zemin testi senaryolarını kod olarak yaz~~ **yapıldı:** `odom_calibration` (saha talimatı
-   `src/localization/odom_calibration/docs/KULLANIM.md`). Sahada ilk koşu ve `--latency` ayarı bekleniyor.
+   `src/calibration/odom_calibration/docs/KULLANIM.md`). Sahada ilk koşu ve `--latency` ayarı bekleniyor.
 2. Zemin testleri (25 m²) ve kalibrasyon: `wheel_radius`, sol/sağ yarıçap, `track_width`.
    Sürücüde şu an **tek** `wheel_radius` var; sol/sağ fark çıkarsa `wheel_radius_left/right` eklenmeli.
 3. Robotu 192.168.1.14 yapma (kullanıcı) ve gerçek ağ üzerinden UDP testi (şimdiye dek yalnızca loopback).
@@ -223,3 +223,15 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
 8. UMBmark formülleri: işaret kuralı ölçümlerle birlikte teyit edilecek (yanlış yazma riski).
 9. Odometri zaman damgası gecikmesi gerçek seri hatta ölçülmedi (sahte: 2–15 ms).
 10. Encoder darbe hızı (2 m/s'de ~49 kHz) controller limitine karşı doğrulanmadı.
+
+### K8. TF, tek config ve kalibrasyon katmanı (`Sensor-Check` branch'i, 2026-10-25)
+- Tek kaynak `src/description/config/robot.yaml` (eski `mounts.yaml`): geometri, gövde ölçüleri,
+  sensör pozları, çerçeve adları. `wheel_radius`/`track_width` roboteq.yaml ve udp_teleop.yaml'dan
+  kalktı; `bringup` launch'ları sürücüye ve teleop'a iletir. `laser_frame_id` ve `camera_name`
+  hokuyo/realsense launch'larında robot.yaml'dan verilir.
+- TF: `odom -> base_link` (aks merkezi, sürücü yayınlar), `base_footprint` sabit çocuk (z = -wheel_radius).
+  iCarry gövdesi (mesh'ler) `agv.urdf.xacro`'ya birleştirildi.
+- Yeni üst katman `src/calibration/`: `odom_calibration` buraya taşındı; sensör ortak kalibrasyonu
+  (`sensor_calibration`, lidar-kamera) planlı. `localization` EKF gelince açılır.
+- Hokuyo UAM-05LP-T301: `urg_node` uyumluluğu doğrulanmadı; `urg_node2` UAM-05LP'yi destekliyor.
+- RealSense D435 seri no: 913522070985 (`realsense.yaml`).

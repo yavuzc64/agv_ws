@@ -203,7 +203,7 @@ Sensor surucusunu kendimiz yazmiyorsak (resmi apt surucusu varsa) kod yazilmaz, 
 | Ne | Nerede | Ornek |
 |---|---|---|
 | Sensore ozgu ayar ve launch (IP, profil, fps, filtre) | `src/hardware/<sensor>_bringup/` | `hokuyo_bringup/config/hokuyo.yaml` |
-| Montaj konumu (statik TF), robot geometrisi | `src/description/config/mounts.yaml` + `urdf/` | `lidar.x`, `camera.pitch` |
+| Montaj konumu (statik TF), robot geometrisi | `src/description/config/robot.yaml` + `urdf/` | `lidar.x`, `camera.pitch` |
 | Hangi sensorlerin birlikte acilacagi, sistem launch'lari | `src/bringup/launch/` | ileride `sensors.launch.py` |
 
 - Kendi surucumuzu yazdigimiz donanim `src/hardware/<ad>_driver` olur (ornek `roboteq_driver`; enkoder burada yayinlanir).

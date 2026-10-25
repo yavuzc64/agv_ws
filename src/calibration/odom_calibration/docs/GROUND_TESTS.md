@@ -65,7 +65,7 @@ bu programla koşulur. Program her koşuda sırayla şunları yapar:
 5. Fiziksel ölçümleri sorar ve kalibrasyon önerisini hesaplar.
 
 Saha talimatı (adım adım, internetsiz):
-[`src/localization/odom_calibration/docs/KULLANIM.md`](KULLANIM.md).
+[`src/calibration/odom_calibration/docs/KULLANIM.md`](KULLANIM.md).
 
 ```bash
 cd ~/agv_ws && source /opt/ros/jazzy/setup.bash && source install/setup.bash

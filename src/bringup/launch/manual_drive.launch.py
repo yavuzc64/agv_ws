@@ -29,9 +29,13 @@ def _launch_setup(context, *args, **kwargs):
 
     with open(roboteq_params) as f:
         geom = yaml.safe_load(f)["roboteq_driver"]["ros__parameters"]
-    radius = float(geom["wheel_radius"])
     gear = float(geom["gear_ratio"])
-    track = float(geom["track_width"])
+    # wheel_radius and track_width have one source: description/config/robot.yaml.
+    robot_file = os.path.join(get_package_share_directory("description"), "config", "robot.yaml")
+    with open(robot_file) as f:
+        robot_geometry = yaml.safe_load(f)["geometry"]
+    radius = float(robot_geometry["wheel_radius"])
+    track = float(robot_geometry["track_width"])
 
     if normal <= 0 or boost < 1.0:
         raise RuntimeError("normal_speed must be > 0 and boost_factor >= 1")
@@ -40,6 +44,8 @@ def _launch_setup(context, *args, **kwargs):
     motor_rpm = top / (2.0 * math.pi * radius) * 60.0 * gear * 1.005
 
     driver_overrides = {
+        "wheel_radius": radius,
+        "track_width": track,
         "max_linear_vel": top,
         "max_angular_vel": 2.0 * top / track,               # spinning in place at full stick
         "max_motor_rpm": motor_rpm,

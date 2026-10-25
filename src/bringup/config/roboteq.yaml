@@ -19,9 +19,7 @@ roboteq_driver:
     left_encoder_sign: 1
     right_encoder_sign: 1
 
-    # Geometry
-    wheel_radius: 0.10           # m (about 0.10; confirm with the straight-line test)
-    track_width: 0.535           # measured 53.5 cm, centre-to-centre of the drive wheels (verify by spinning)
+    # Geometry: wheel_radius and track_width come from description/config/robot.yaml (set by the launch files)
     gear_ratio: 15.0             # measured: 5160 deg motor = 345 deg wheel (14.96), i.e. 15:1
     encoder_ppr: 1024            # controller EPPR; the node refuses to run if it differs
 

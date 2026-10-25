@@ -23,7 +23,9 @@ All operations must strictly respect this directory layout:
 │   │   ├── bringup/               # System launch files, high-level configs
 │   │   ├── description/           # URDF/xacro, sensor mounting poses (static TF)
 │   │   ├── navigation/            # Nav2 configurations and nodes (e.g. udp_teleop)
-│   │   ├── localization/          # EKF, SLAM, odometry, sensor fusion packages
+│   │   ├── localization/          # EKF, SLAM, odometry, sensor fusion packages (*)
+│   │   ├── calibration/           # Wheel odometry and sensor extrinsic calibration tools
+│   │   │   └── odom_calibration/  # Ground tests for wheel_radius / track_width
 │   │   ├── hardware/              # Hardware interfaces, drivers, bridges
 │   │   │   ├── roboteq_driver/    # Own driver: motors + encoders
 │   │   │   ├── hokuyo_bringup/    # Config/launch for an apt driver (urg_node)
