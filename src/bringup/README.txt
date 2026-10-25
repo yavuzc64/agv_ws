@@ -1,0 +1,26 @@
+bringup
+
+BLUF: Sistem launch dosyaları ve üst düzey ayarlar; kod içermez. Şu an elle sürüş ve sürücü
+launch'larını taşır; sensörlerin birlikte açılacağı launch'lar da buraya gelecek.
+
+HIZLI BAŞLANGIÇ
+  ros2 launch bringup manual_drive.launch.py      # roboteq_driver + udp_teleop
+  ros2 launch bringup roboteq.launch.py           # yalnızca sürücü (params_file:=...)
+  ros2 launch bringup realsense_rviz.launch.py    # eski kamera + RViz denemesi
+
+DOSYALAR
+  launch/manual_drive.launch.py   hız argümanları (normal_speed, boost_factor, ivmeler)
+                                  burada; sürücü tavanlarını bunlardan türetir
+  launch/roboteq.launch.py        roboteq_driver, config/roboteq.yaml ile
+  launch/realsense_rviz.launch.py eski; realsense_bringup + description'a devredilecek
+  config/roboteq.yaml             sürücü: port, kanal, geometri, limitler, telemetri
+  config/udp_teleop.yaml          teleop: UDP, anahtar yolu, hızlar
+  rviz/realsense.rviz             eski kamera görünümü (yeni: description/rviz/agv.rviz)
+
+KISITLAR
+  Sürücü ve teleop arasındaki hız sınırları yalnızca manual_drive.launch.py'den verilmeli.
+  wheel_radius/track_width description/config/mounts.yaml ile aynı tutulmalı.
+  Sensöre özgü ayar burada değil, kendi paketinde durur (CONVENTIONS §9).
+
+AYRINTI
+  Sürücü: hardware/roboteq_driver/README.txt, teleop: navigation/udp_teleop/README.txt

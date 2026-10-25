@@ -75,7 +75,7 @@ Kaynaklar `archive/` altında (git'te takipsiz): `Roboteq Controllers User Manua
 - ROS arayüzü: `cmd_vel` (Twist, **Stamped değil**), `odom`, `joint_states`, `battery_state`,
   `/diagnostics`, servisler `reset_odometry`, `emergency_stop`, `clear_faults`. TF `odom→base_link`
   `publish_tf` ile (EKF gelince `false` yapılmalı).
-- Tam arayüz: `src/hardware/roboteq_driver/docs/API.md` ve `README.md`.
+- Tam arayüz: `src/hardware/roboteq_driver/docs/API.md` ve `docs/KULLANIM.md` (eski README).
 
 ### K4. `udp_teleop` tasarımı
 - Eski `robot_alici.py` davranışları korundu: HMAC, tekrar/eski `seq` reddi (bekçiyi beslemez),
@@ -131,6 +131,18 @@ Kaynaklar `archive/` altında (git'te takipsiz): `Roboteq Controllers User Manua
 - T2 ve T3/T6 ileri-geri dönüşümlü (araç yerine döner). T5 köşeleri odometriyle (elle hizalama yok).
   T8: `cut`, `estop` (+ `clear_faults` sonrası 3 sn izleme), `manual` (donanım e-stop / sürücü kill için
   kayıt; güvenlik izleyicisi yalnızca uzaklık/süreyi uygular). T9 için ayrı senaryo yok (T3/T5 tekrarı).
+
+### K7. Sensör ve doküman yerleşimi (`Arrangement` branch'i, 2026-10-25)
+- Hazır apt sürücüsü olan sensörler için kod yazılmaz, ayar paketi açılır:
+  `src/hardware/hokuyo_bringup` (urg_node), `src/hardware/realsense_bringup` (realsense2_camera).
+  `src/sensors/` yerine `hardware` seçildi: enkoderle (roboteq_driver) aynı katman, ENVIRONMENT_RULES
+  değişmez; füzyon/EKF ileride `src/localization/` altında ayrı paket olacak.
+- URDF ve sensör montaj konumları ayrı `src/description` paketinde (`config/mounts.yaml`), statik
+  TF'in tek kaynağı. Kamera şimdi D435, sonra D455i: `camera_model` argümanıyla seçilir.
+- Her pakette ≤30 satır `README.txt`; ayrıntı paket içi `docs/*.md`. Eski README.md'ler içerikleri
+  değiştirilmeden `docs/KULLANIM.md` / `docs/YAPI.md` olarak taşındı. Kurallar: CONVENTIONS §7 ve §9.
+- `ament_pep257` Google docstring kuralıyla (`--convention google`) çalıştırılır; varsayılan "ament"
+  kuralı CONVENTIONS §4'ün istediği `Args:`/`Returns:` bölümlerini hata sayıyor.
 
 ## 3. Gerçek donanımda bulunan ve düzeltilen sorunlar
 
@@ -189,11 +201,12 @@ Kaynaklar `archive/` altında (git'te takipsiz): `Roboteq Controllers User Manua
 | `74637d2` | `track_width` = 0.535 |
 | `ad934b5` | Hız limitleri launch'a taşındı, hız rakamları düzeltildi |
 
-**Commit'lenmemiş:** `src/localization/odom_calibration/` (yeni paket),
-`src/hardware/roboteq_driver/docs/GROUND_TESTS.md` (zemin testi planı, CLI komutlarıyla),
-`.gitignore` (`test_logs/`), `docs/DECISION_LOG.md` ve `docs/NEXT_SESSION_PROMPT.md` (bu dosyalar),
-`src/bringup/launch/manual_drive.launch.py` üzerinde **kullanıcı tarafından yapılmış, bende içeriği
-bilinmeyen değişiklik** (commit'e katma, önce `git diff` ile bak), `archive/` (takipsiz, 10 MB PDF içerir).
+| `6ced6a6` | `odom_calibration` paketi (zemin testleri kodu) |
+| `ec9d3ad` | (`Arrangement`) Sensör paket iskeletleri, README.txt ve doküman kuralları (bkz. K7) |
+
+Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonrasında commit'lendi.
+`GROUND_TESTS.md` artık `src/localization/odom_calibration/docs/` altında,
+`NEXT_SESSION_PROMPT.md` `archive/` altında.
 
 ## 7. Açık işler (öncelik sırasıyla)
 

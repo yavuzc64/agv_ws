@@ -1,7 +1,7 @@
 # roboteq_driver API referansı
 
 Kapsam: `roboteq_node` (ROS 2 arayüzü) ve ROS'suz C++ çekirdeği. Genel bilgi, kurulum ve güvenlik
-için [../README.md](../README.md).
+için [KULLANIM.md](KULLANIM.md).
 
 Node adı **`roboteq_driver`**, namespace yok. Aşağıdaki topic adları bu yüzden mutlaktır;
 başka bir namespace/isim için launch'ta remap kullanın.

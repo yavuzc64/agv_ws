@@ -3,7 +3,7 @@
 Bu talimat sahada, **internetsiz** çalışmak için yazıldı. Gereken her şey robot bilgisayarında:
 program yalnızca ROS 2 ve Python'un kendisini kullanır, hiçbir şey indirmez. İstersen çıktısını al.
 
-Ne ölçüleceğinin ayrıntılı gerekçesi: `src/hardware/roboteq_driver/docs/GROUND_TESTS.md`.
+Ne ölçüleceğinin ayrıntılı gerekçesi: [GROUND_TESTS.md](GROUND_TESTS.md).
 
 ---
 

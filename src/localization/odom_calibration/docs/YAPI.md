@@ -5,8 +5,8 @@ koşucu aracı hedef mesafeye ya da açıya sürer ve kendisi durdurur. Her koş
 kaydeder, operatörden fiziksel ölçümleri ister ve kalibrasyon önerisini hesaplar. İnternetsiz
 çalışır: yalnızca standart kütüphane ve rclpy kullanır.
 
-- **Sahada kullanım:** [docs/KULLANIM.md](docs/KULLANIM.md)
-- Test planı ve gerekçeler: [../../hardware/roboteq_driver/docs/GROUND_TESTS.md](../../hardware/roboteq_driver/docs/GROUND_TESTS.md)
+- **Sahada kullanım:** [docs/KULLANIM.md](KULLANIM.md)
+- Test planı ve gerekçeler: [GROUND_TESTS.md](GROUND_TESTS.md)
 
 ```bash
 ros2 run odom_calibration odom_calibration t3          # T1..T8, measure, summary

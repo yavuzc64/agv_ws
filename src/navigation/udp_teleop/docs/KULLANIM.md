@@ -2,14 +2,14 @@
 
 Başka bir bilgisayardan UDP ile elle sürüş. Eski `robot_alici.py`'nin ROS 2 karşılığı: imzalı joystick
 paketlerini alır, `/cmd_vel` (`geometry_msgs/Twist`) yayınlar. Seri porta **dokunmaz**; hareketi
-[roboteq_driver](../../hardware/roboteq_driver/README.md) uygular (rampa, hız tavanı, hata yönetimi orada).
+[roboteq_driver](../../../hardware/roboteq_driver/docs/KULLANIM.md) uygular (rampa, hız tavanı, hata yönetimi orada).
 
 ```bash
 ros2 launch bringup manual_drive.launch.py     # roboteq_driver + udp_teleop birlikte
 ros2 run udp_teleop udp_teleop_node --ros-args --params-file src/bringup/config/udp_teleop.yaml
 ```
 
-Parametreler: [src/bringup/config/udp_teleop.yaml](../../bringup/config/udp_teleop.yaml).
+Parametreler: [src/bringup/config/udp_teleop.yaml](../../../bringup/config/udp_teleop.yaml).
 
 ## Protokol ve güvenlik
 

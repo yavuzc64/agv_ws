@@ -6,7 +6,7 @@ AGV'nin ana tahrik sürücüsü **Roboteq SBL2360T** için ROS 2 (Jazzy) sürüc
 - enkoderlerden zaman damgalı diferansiyel **odometri** üretir,
 - hata bayraklarını, voltajı, akımı ve sıcaklığı `diagnostics` olarak yayınlar.
 
-Arayüzün tamamı (topic, servis, parametre, birim, kural) için: **[docs/API.md](docs/API.md)**.
+Arayüzün tamamı (topic, servis, parametre, birim, kural) için: **[docs/API.md](API.md)**.
 
 ## Durum
 
@@ -34,7 +34,7 @@ source install/setup.bash
 ros2 launch bringup roboteq.launch.py
 ```
 
-Parametreler [src/bringup/config/roboteq.yaml](../../bringup/config/roboteq.yaml) içinde.
+Parametreler [src/bringup/config/roboteq.yaml](../../../bringup/config/roboteq.yaml) içinde.
 Başka bir dosya için: `ros2 launch bringup roboteq.launch.py params_file:=/yol/ozel.yaml`.
 
 Sürmek için (araç yere değiyorsa **önce etrafı boşaltın**; varsayılan tavan 0.42 m/s):
@@ -85,7 +85,7 @@ Odometri: `ros2 topic echo /odom`. Durum: `ros2 topic echo /diagnostics`.
 | `track_width` | **0.535 m, ölçüldü** (53.5 cm) | Orta noktalar arası şerit metre; sonra yerinde 10 tur döndür; `track_width *= odom_dönüşü / gerçek_dönüş`. |
 | `*_encoder_sign`, `*_motor_sign` | +1, örnek kodlarla uyumlu | İleri komutta ilgili sayaç düşüyorsa `-1` yap. |
 
-Ayrıntılı formül ve yöntem notları için [docs/API.md](docs/API.md#kalibrasyon).
+Ayrıntılı formül ve yöntem notları için [docs/API.md](API.md#kalibrasyon).
 
 ## Sorun giderme
 
@@ -126,6 +126,7 @@ include/roboteq_driver/   serial_port, protocol, roboteq_client, diff_drive  (RO
 src/                      çekirdeğin .cpp'leri + roboteq_node.cpp (ROS katmanı)
 test/                     gtest + sahte controller (fake_roboteq.hpp)
 docs/API.md               arayüz referansı
+docs/KULLANIM.md          bu dosya (kullanım, güvenlik, kalibrasyon, sorun giderme)
 ```
 
 Çekirdek (`roboteq_driver::roboteq_driver_core`) ROS'a bağımlı değildir; başka bir paketten
