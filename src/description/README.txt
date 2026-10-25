@@ -16,6 +16,7 @@ ARAYÜZ
 
 DOSYALAR
   urdf/agv.urdf.xacro    gövde, tekerlekler, laser_link, kamera montajı
+  urdf/icarry.urdf.xacro iCarry gövde modeli (meshes/*.stl); launch henüz agv'yi kullanıyor
   config/mounts.yaml     ölçüler: değişiklik yalnızca burada yapılır
   rviz/agv.rviz          robot, TF, /scan, kamera nokta bulutu ve görüntüsü
 

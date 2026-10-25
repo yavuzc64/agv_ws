@@ -1,7 +1,7 @@
 # Hokuyo lidar, urg_node. Ethernet ile access point uzerinden sabit IP; udev symlink gerekmez.
 urg_node:
   ros__parameters:
-    ip_address: ""                # SORULACAK: lidarin sabit IP'si (bos birakilirsa dugum baglanamaz)
+    ip_address: "192.168.1.13"   # lidarin sabit IP'si (kullanici verdi)
     ip_port: 10940                # Hokuyo Ethernet modellerinin varsayilan portu
     laser_frame_id: laser_link    # description/config/mounts.yaml'daki lidar.frame ile ayni
     publish_intensity: false

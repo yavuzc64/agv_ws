@@ -3,7 +3,7 @@
 <package format="3">
   <name>description</name>
   <version>0.1.0</version>
-  <description>AGV robot description: URDF/xacro, sensor mounting poses (the single source of the static TF tree) and an RViz view.</description>
+  <description>AGV robot description: URDF/xacro, iCarry body meshes, sensor mounting poses (the single source of the static TF tree) and an RViz view.</description>
   <maintainer email="yavuzcengiz.9304@gmail.com">agv</maintainer>
   <license>Apache-2.0</license>
 
