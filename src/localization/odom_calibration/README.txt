@@ -16,7 +16,8 @@ ARAYÜZ
 
 TESTLER
   colcon test --packages-select odom_calibration && colcon test-result --verbose
-  Testler ROS_DOMAIN_ID=92 ve localhost üzerinde çalışır, gerçek sürücüyle karışmaz.
+  test/unit (ROS'suz, lint dahil) ve test/integration (sahte robotla, ~90 sn) klasörleri var.
+  Entegrasyon testleri ROS_DOMAIN_ID=92 ve localhost üzerinde çalışır, gerçek sürücüyle karışmaz.
 
 KISITLAR
   Güvenlik abort'ları (diagnostics ERROR, link, odom zaman aşımı, uzaklık, süre, Ctrl+C) docs'ta.

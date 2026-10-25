@@ -36,9 +36,21 @@ ekrana yazılır.
 colcon test --packages-select odom_calibration && colcon test-result --verbose
 ```
 
-75 test:
-- saf matematik, segment ve güvenlik mantığı, senaryolar, öneriler;
-- sahte robota karşı koşucu: hedefe varma, gerçek yarıçap ve iz genişliğinin geri bulunması, her abort koşulu, Ctrl+C ve sıfır komutla çıkış, ikinci `cmd_vel` yayıncısının reddi, T8;
-- uçtan uca CLI oturumu.
+Testler `test/` altında iki klasöre ayrılır; yalnızca birini çalıştırmak için:
+
+```bash
+python3 -m pytest test/unit          # ROS gerekmez, saniyeler sürer
+python3 -m pytest test/integration   # sahte robotla, yaklaşık 90 sn (ROS ortamı kaynaklanmış olmalı)
+```
+
+`test/unit/` (54 test + 3 lint):
+- `test_calib_math.py`: saf formüller;
+- `test_motion_safety.py`: segment denetleyicisi, sürücü sınırları, durdurma koşulları;
+- `test_scenarios_prompts.py`: T1-T8 senaryoları, ölçüm formları, öneriler, kayıt ve özet raporu;
+- `test_copyright.py`, `test_flake8.py`, `test_pep257.py`: `ament_lint` denetimleri (pep257 Google kuralıyla).
+
+`test/integration/` (21 test, `test_runner_sim.py`): sahte robota karşı koşucu: hedefe varma, gerçek
+yarıçap ve iz genişliğinin geri bulunması, her abort koşulu, Ctrl+C ve sıfır komutla çıkış, ikinci
+`cmd_vel` yayıncısının reddi, T8 ve uçtan uca CLI oturumu.
 
 Testler `ROS_DOMAIN_ID=92` ve localhost üzerinde çalışır; aynı makinedeki gerçek sürücüyle karışmaz.
