@@ -16,8 +16,9 @@ All operations must strictly respect this directory layout:
 ├── .venv/                         # Isolated Python virtual environments
 │   └── agv_env/                   # System-site-packages enabled venv
 ├── agv_ws/                        # Core ROS 2 Workspace
-│   ├── CONVENTIONS.md             # Code/doc rules (the only .md files at the root,
-│   ├── ENVIRONMENT_RULES.md       #  together with this one)
+│   ├── CLAUDE.md                  # Agent entry point (the only .md files at the root,
+│   ├── CONVENTIONS.md             #  together with the two rule files)
+│   ├── ENVIRONMENT_RULES.md
 │   ├── src/                       # Colcon source packages only (no loose docs)
 │   │   ├── bringup/               # System launch files, high-level configs
 │   │   ├── description/           # URDF/xacro, sensor mounting poses (static TF)

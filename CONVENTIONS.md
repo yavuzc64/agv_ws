@@ -94,7 +94,7 @@ WheelSpeeds DiffDrive::toWheelSpeeds(double linear_mps, double angular_rad_s) co
 2. Ilk satir tek cumledir ve noktayla biter; ardindan bos satir, sonra ayrintilar. [S7]
 3. Tum fonksiyonlarda tip ipucu (type hint) vardir; docstring'e tip tekrar yazilmaz.
 4. Satir ici `#` yorumu yalnizca "neden" icindir (gerekce, varsayim); "ne yaptigini" anlatan yorum yazilmaz.
-5. Bicim PEP 8; `ament_flake8` ve `ament_pep257` gecmelidir. [S5, S8]
+5. Bicim PEP 8; `ament_flake8` ve `ament_pep257` gecmelidir. [S5, S8] `ament_pep257` varsayilan ayarinda Google stili docstring'i hata sayar; bu yuzden her pakette `test/test_pep257.py` icinde `--convention google` ile calistirilir (yeni paketlerde uygulandi, eski paketlerde Asama 3'te uygulanacak). Baska bir ignore/select ayari ekleme; gerekirse once sor.
 
 Ornek:
 
@@ -165,7 +165,7 @@ AYRINTI
 
 ### 7.2 Dokuman yerlesimi
 
-- Kok dizinde yalnizca `CONVENTIONS.md` ve `ENVIRONMENT_RULES.md` durur.
+- Kok dizinde yalnizca `CONVENTIONS.md`, `ENVIRONMENT_RULES.md` ve `CLAUDE.md` (agent girisi) durur.
 - Bir pakete ait ayrintili anlatim yalnizca gercekten gerekiyorsa o paketin `docs/` klasorunde `.md` olarak yazilir; bicim serbesttir. `README.txt` bu dosyalara `AYRINTI` bolumunde isaret eder.
 - Paketle ilgisi olmayan guncel dokumanlar (karar gunlugu, donanim yonlendiricisi) `docs/` altindadir.
 - Eskimis dokumanlar, eski betikler ve uretici kaynaklari `archive/` altina tasinir; silinmez.
@@ -187,7 +187,7 @@ colcon test && colcon test-result --verbose
 ```
 
 ```bash
-# 4) README.txt satir siniri (her dosya en fazla 30 satir) ve kokte yalnizca iki .md
+# 4) README.txt satir siniri (her dosya en fazla 30 satir) ve kokte yalnizca uc .md
 find src -name README.txt -exec wc -l {} +
 ls *.md
 ```

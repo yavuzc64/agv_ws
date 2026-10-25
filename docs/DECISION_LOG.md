@@ -169,7 +169,7 @@ Kaynaklar `archive/` altında (git'te takipsiz): `Roboteq Controllers User Manua
   (kapalı çevrim sıfıra kilitli + dişli).
 - **Sahte controller ile:** tüm sürücü testleri (33 gtest), UDP zinciri (UDP → `cmd_vel` → sürücü →
   sahte controller), arming, zaman aşımı, replay, turbo 0.80 m/s, normal 1.0/turbo 2.0 launch.
-- **Testler:** `roboteq_driver` 33, `udp_teleop` 95, `odom_calibration` 75; hepsi geçiyor (`colcon test`).
+- **Testler:** `roboteq_driver` 33, `udp_teleop` 95, `odom_calibration` 78 (3 lint dahil); hepsi geçiyor (`colcon test`).
 - **`odom_calibration` uçtan uca [SAHTE]:** gerçek `roboteq_node` + `fake_roboteq` (ayrı ROS domain'inde)
   ile T1, T2, T3 (ileri/geri), T4, T7, T8 cut/estop çalıştı; T8 cut odom durma 4.9 cm / 0.31 sn (0.3 m/s);
   0.5 m/s `--allow-fast`'sız reddedildi. **Gerçek motorla hiç koşulmadı.**
