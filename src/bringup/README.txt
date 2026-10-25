@@ -6,12 +6,14 @@ launch'larını taşır; sensörlerin birlikte açılacağı launch'lar da buray
 HIZLI BAŞLANGIÇ
   ros2 launch bringup manual_drive.launch.py      # roboteq_driver + udp_teleop
   ros2 launch bringup roboteq.launch.py           # yalnızca sürücü (params_file:=...)
+  ros2 launch bringup teleop_rviz.launch.py       # elle sürüş + robot modeli + RViz (sensors:=true)
   ros2 launch bringup realsense_rviz.launch.py    # eski kamera + RViz denemesi
 
 DOSYALAR
   launch/manual_drive.launch.py   hız argümanları (normal_speed, boost_factor, ivmeler)
                                   burada; sürücü tavanlarını bunlardan türetir
   launch/roboteq.launch.py        roboteq_driver, config/roboteq.yaml ile
+  launch/teleop_rviz.launch.py    manual_drive + description (RViz) + isteğe bağlı sensörler
   launch/realsense_rviz.launch.py eski; realsense_bringup + description'a devredilecek
   config/roboteq.yaml             sürücü: port, kanal, geometri, limitler, telemetri
   config/udp_teleop.yaml          teleop: UDP, anahtar yolu, hızlar
