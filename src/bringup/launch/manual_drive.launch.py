@@ -84,8 +84,8 @@ def generate_launch_description():
             arg("teleop_params", os.path.join(config, "udp_teleop.yaml"), "UDP teleop parameters"),
             # 0.40 / x2 = 0.80 m/s are the limits of the old robot_alici.py (200 and 400 of 1000
             # of MXRPM 2865 on a 15:1 gearbox and 0.10 m wheels).
-            arg("normal_speed", 0.40, "Per-wheel speed at full stick, m/s"),
-            arg("boost_factor", 2.0, "Full stick with boost held = normal_speed * this"),
+            arg("normal_speed", 0.50, "Per-wheel speed at full stick, m/s"),
+            arg("boost_factor", 3.0, "Full stick with boost held = normal_speed * this"),
             # The old script's ramps were about 1.6 m/s^2 up and 6 m/s^2 down.
             arg("linear_accel", 1.0, "Speed-up limit, m/s^2"),
             arg("linear_decel", 2.0, "Slow-down limit, m/s^2"),
