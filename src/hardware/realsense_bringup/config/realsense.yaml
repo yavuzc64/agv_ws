@@ -1,0 +1,20 @@
+# RealSense ayarlari, realsense2_camera rs_launch.py config_file bicimi (duz anahtarlar).
+# Simdi D435 takili; D455i'ye geciste device_type, serial_no ve IMU satirlari degisir,
+# description tarafinda camera_model:=d455 verilir.
+camera_name: camera               # description/config/mounts.yaml'daki camera.name ile ayni
+camera_namespace: camera          # topic'ler: /camera/camera/...
+device_type: d435                 # D455i'de: d455
+# serial_no: "<seri_no>"           # SORULACAK: kameranin seri numarasi; tek kamerada gerekmez
+
+enable_color: true
+enable_depth: true
+rgb_camera.color_profile: 640,480,30     # genislik,yukseklik,fps
+depth_module.depth_profile: 640,480,30   # USB 2'de de calisan guvenli profil
+align_depth.enable: true          # derinligi renk cercevesine hizalar
+pointcloud.enable: true
+
+enable_gyro: false                # D435'te IMU yok; D455i'de true
+enable_accel: false               # D435'te IMU yok; D455i'de true
+unite_imu_method: 0               # D455i'de 2 (gyro ve accel tek /imu topic'inde)
+
+publish_tf: true                  # camera_link altindaki optik cerceveler fabrika kalibrasyonundan

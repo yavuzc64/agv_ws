@@ -1,0 +1,11 @@
+# Hokuyo lidar, urg_node. Ethernet ile access point uzerinden sabit IP; udev symlink gerekmez.
+urg_node:
+  ros__parameters:
+    ip_address: ""                # SORULACAK: lidarin sabit IP'si (bos birakilirsa dugum baglanamaz)
+    ip_port: 10940                # Hokuyo Ethernet modellerinin varsayilan portu
+    laser_frame_id: laser_link    # description/config/mounts.yaml'daki lidar.frame ile ayni
+    publish_intensity: false
+    publish_multiecho: false
+    calibrate_time: false         # true: acilista saat farkini olcer, birkac saniye geciktirir
+    angle_min: -2.356             # rad; -135 derece, modelin tam acisi (model belli olunca daralt)
+    angle_max: 2.356              # rad; +135 derece

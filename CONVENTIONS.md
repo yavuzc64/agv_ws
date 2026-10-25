@@ -1,6 +1,6 @@
 # Calisma alani kurallari (agent icin)
 
-**BLUF:** `~/agv_ws/src` altinda kod, test, yorum ve README yazarken bu dosyaya uy. Bir kural uygulanamiyorsa veya kurallar cakisiyorsa dur ve kullaniciya sor; kurali kendi basina yorumlama. Donanim degeri gerekirse `hardware.md` yonlendirici dosyasindan ilgili sensor README'sine git; orada yoksa tahmin etme, parametre yap ve sor.
+**BLUF:** `~/agv_ws/src` altinda kod, test, yorum ve README yazarken bu dosyaya uy. Bir kural uygulanamiyorsa veya kurallar cakisiyorsa dur ve kullaniciya sor; kurali kendi basina yorumlama. Donanim degeri gerekirse `docs/hardware.md` yonlendirici dosyasindan ilgili sensor README'sine git; orada yoksa tahmin etme, parametre yap ve sor.
 
 Kaynak numaralari `[S1]` gibi gosterilir, liste en sondadir. Kaynagi olmayan kurallar projenin kendi kararidir.
 
@@ -136,31 +136,40 @@ Govdede yorum yalnizca hesap ve algoritmalarda yazildigi icin okunabilirlik buyu
 
 ---
 
-## 7. README (her pakette zorunlu)
+## 7. README ve dokumanlar
 
-Her paketin kokunde `README.md` vardir ve BLUF duzeninde yazilir: sonuc ve amac ilk cumlede, ayrintilar sonra. Ana nokta basta verilir, aktif cati kullanilir; arka plan, kanit ve cekinceler okuyucu sonucu bildikten sonra gelir. [S10] BLUF ozet degil, durumun veya kararin kendisidir; en fazla 3 cumle. Dil Turkcedir, Turkce karakterler serbesttir.
+### 7.1 README.txt (her pakette zorunlu)
 
-```markdown
-# <paket_adi>
+Her paketin kokunde **en fazla 30 satirlik** duz metin `README.txt` vardir ve BLUF duzeninde yazilir: sonuc ve amac ilk cumlede, ayrintilar sonra. Ana nokta basta verilir, aktif cati kullanilir; arka plan, kanit ve cekinceler okuyucu sonucu bildikten sonra gelir. [S10] BLUF ozet degil, durumun veya kararin kendisidir; en fazla 3 cumle. Dil Turkcedir, Turkce karakterler serbesttir. Bolum basliklari buyuk harfle yazilir; icerigi olmayan bolum yazilmaz.
 
-**BLUF:** <Paket ne yapar, kim kullanir, durumu ve en onemli kisit. En fazla 3 cumle.>
+```text
+<paket_adi>
 
-## Hizli baslangic
-<Derleme ve calistirma komutlari.>
+BLUF: <Paket ne yapar, kim kullanir, durumu ve en onemli kisit. En fazla 3 cumle.>
 
-## Arayuz
-| Ad | Tur (topic/servis/action/parametre) | Tip | Yon | Birim | Aciklama |
-|---|---|---|---|---|---|
+HIZLI BASLANGIC
+  <Calistirma komutlari.>
 
-## Testler
-<Hangi testler var, nasil calistirilir, donanim testleri nasil acilir.>
+ARAYUZ
+  <ad>   <tur/tip>   <yon, birim, kisa aciklama>
 
-## Tasarim notlari ve kisitlar
-<Neden boyle yapildi, bilinen sorunlar, varsayimlar.>
+TESTLER
+  <Nasil calistirilir, donanim testleri nasil acilir.>
 
-## Bagimliliklar
-<Diger paketler ve harici kutuphaneler.>
+KISITLAR
+  <Bilinen sorunlar, varsayimlar, bagimliliklar.>
+
+AYRINTI
+  docs/<DOSYA>.md   <ne anlatir>
 ```
+
+### 7.2 Dokuman yerlesimi
+
+- Kok dizinde yalnizca `CONVENTIONS.md` ve `ENVIRONMENT_RULES.md` durur.
+- Bir pakete ait ayrintili anlatim yalnizca gercekten gerekiyorsa o paketin `docs/` klasorunde `.md` olarak yazilir; bicim serbesttir. `README.txt` bu dosyalara `AYRINTI` bolumunde isaret eder.
+- Paketle ilgisi olmayan guncel dokumanlar (karar gunlugu, donanim yonlendiricisi) `docs/` altindadir.
+- Eskimis dokumanlar, eski betikler ve uretici kaynaklari `archive/` altina tasinir; silinmez.
+- `src/` altinda paket disinda dokuman durmaz (colcon katman klasorleri yalnizca paket tasir).
 
 ---
 
@@ -177,11 +186,33 @@ grep -rnE '(^|[^:"])//' --include='*.cpp' --include='*.hpp' src/ | grep -v 'TODO
 colcon test && colcon test-result --verbose
 ```
 
-Liste: yeni paketin README'si var mi, Python paketinde Bolum 1 Madde 4'teki zorunlu dosyalar duruyor mu, her fonksiyonun ustunde yorum/docstring var mi.
+```bash
+# 4) README.txt satir siniri (her dosya en fazla 30 satir) ve kokte yalnizca iki .md
+find src -name README.txt -exec wc -l {} +
+ls *.md
+```
+
+Liste: yeni paketin `README.txt`'si var mi, Python paketinde Bolum 1 Madde 4'teki zorunlu dosyalar duruyor mu, her fonksiyonun ustunde yorum/docstring var mi, yeni sensor `docs/hardware.md` tablosuna eklendi mi.
 
 ---
 
-## 9. Kaynaklar
+## 9. Sensor yerlesimi
+
+Sensor surucusunu kendimiz yazmiyorsak (resmi apt surucusu varsa) kod yazilmaz, ayar paketi acilir. Bir sensorun bilgisi uc yerde, her biri tek yerde durur:
+
+| Ne | Nerede | Ornek |
+|---|---|---|
+| Sensore ozgu ayar ve launch (IP, profil, fps, filtre) | `src/hardware/<sensor>_bringup/` | `hokuyo_bringup/config/hokuyo.yaml` |
+| Montaj konumu (statik TF), robot geometrisi | `src/description/config/mounts.yaml` + `urdf/` | `lidar.x`, `camera.pitch` |
+| Hangi sensorlerin birlikte acilacagi, sistem launch'lari | `src/bringup/launch/` | ileride `sensors.launch.py` |
+
+- Kendi surucumuzu yazdigimiz donanim `src/hardware/<ad>_driver` olur (ornek `roboteq_driver`; enkoder burada yayinlanir).
+- Sensor fuzyonu ve odometri (EKF vb.) sensor paketine girmez; `src/localization/` altinda kendi paketindedir. Katman yonu: `hardware` (ham veri) -> `localization` -> `navigation`.
+- Cerceve adlari iki yerde gecerse (ornek `laser_link`) her iki dosyada yorumla birbirine isaret edilir.
+
+---
+
+## 10. Kaynaklar
 
 - **S1** REP 144, ROS paket adlandirma: https://reps.openrobotics.org/rep-0144/
 - **S2** ROS 2 paket gelistirme rehberi (`setup.py`/`setup.cfg` zorunlulugu, karma pakette kullanilmamasi): https://docs.ros.org/en/iron/How-To-Guides/Developing-a-ROS-2-Package.html ve Python ogreticisi (`setup.cfg`'nin `lib` altina kurulum nedeni): https://github.com/ros2/ros2_documentation/blob/iron/source/Tutorials/Beginner-Client-Libraries/Writing-A-Simple-Py-Publisher-And-Subscriber.rst

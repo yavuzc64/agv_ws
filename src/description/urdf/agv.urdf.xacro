@@ -1,0 +1,85 @@
+<?xml version="1.0"?>
+<!--
+  AGV robot tanimi. Kok link base_link'tir: roboteq_driver odom -> base_link yayinladigi icin
+  base_footprint base_link'in cocugudur. Olculer config/mounts.yaml'dan okunur.
+  camera_model: d435 (simdi) | d455 (planli). Kameranin optik cerceveleri realsense2_camera
+  dugumunden gelir (fabrika kalibrasyonu); burada yalnizca govde ve montaj tanimlanir.
+-->
+<robot name="agv" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="camera_model" default="d435"/>
+  <xacro:arg name="mounts_file" default="$(find description)/config/mounts.yaml"/>
+
+  <xacro:property name="mounts" value="${xacro.load_yaml('$(arg mounts_file)')}"/>
+  <xacro:property name="geo" value="${mounts['geometry']}"/>
+  <xacro:property name="lidar" value="${mounts['lidar']}"/>
+  <xacro:property name="cam" value="${mounts['camera']}"/>
+  <xacro:property name="camera_model" value="$(arg camera_model)"/>
+
+  <xacro:include filename="$(find realsense2_description)/urdf/_${camera_model}.urdf.xacro"/>
+
+  <material name="body_grey">
+    <color rgba="0.6 0.6 0.6 1.0"/>
+  </material>
+  <material name="wheel_black">
+    <color rgba="0.1 0.1 0.1 1.0"/>
+  </material>
+
+  <link name="base_link"/>
+
+  <link name="base_footprint"/>
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="base_footprint"/>
+    <origin xyz="0 0 ${-geo['wheel_radius']}" rpy="0 0 0"/>
+  </joint>
+
+  <link name="body_link">
+    <visual>
+      <origin xyz="0 0 ${geo['body_height'] / 2}" rpy="0 0 0"/>
+      <geometry>
+        <box size="${geo['body_length']} ${geo['body_width']} ${geo['body_height']}"/>
+      </geometry>
+      <material name="body_grey"/>
+    </visual>
+  </link>
+  <joint name="body_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="body_link"/>
+    <origin xyz="0 0 ${geo['body_bottom_z']}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Joint adlari roboteq.yaml'daki left_wheel_joint / right_wheel_joint ile ayni olmalidir. -->
+  <xacro:macro name="wheel" params="side y_sign">
+    <link name="${side}_wheel_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="${pi / 2} 0 0"/>
+        <geometry>
+          <cylinder radius="${geo['wheel_radius']}" length="${geo['wheel_width']}"/>
+        </geometry>
+        <material name="wheel_black"/>
+      </visual>
+    </link>
+    <joint name="${side}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${side}_wheel_link"/>
+      <origin xyz="0 ${y_sign * geo['track_width'] / 2} 0" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+    </joint>
+  </xacro:macro>
+  <xacro:wheel side="left" y_sign="1"/>
+  <xacro:wheel side="right" y_sign="-1"/>
+
+  <link name="${lidar['frame']}"/>
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="${lidar['frame']}"/>
+    <origin xyz="${lidar['x']} ${lidar['y']} ${lidar['z']}"
+      rpy="${lidar['roll']} ${lidar['pitch']} ${lidar['yaw']}"/>
+  </joint>
+
+  <xacro:call macro="sensor_${camera_model}" parent="base_link" name="${cam['name']}"
+    use_nominal_extrinsics="false">
+    <origin xyz="${cam['x']} ${cam['y']} ${cam['z']}"
+      rpy="${cam['roll']} ${cam['pitch']} ${cam['yaw']}"/>
+  </xacro:call>
+</robot>

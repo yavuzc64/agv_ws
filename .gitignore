@@ -12,3 +12,4 @@ __pycache__/
 
 # Field test logs (rosbag recordings are large and machine specific)
 test_logs/
+.pytest_cache/

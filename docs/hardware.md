@@ -1,0 +1,21 @@
+# Donanım (yönlendirici)
+
+**BLUF:** Her sensörün ayrıntısı kendi paketinin README'sindedir; bu dosya yalnızca nereye bakılacağını gösterir ve paketi olmayan donanımın kısa özetini taşır. Bir değer ilgili README'de yoksa tahmin etme, parametre olarak ayarla ve kullanıcıya sor.
+
+## Sensörler
+
+| Birim | Bağlantı (özet) | Paket (README) | Montaj konumu (TF) |
+|---|---|---|---|
+| Enkoder | Roboteq SBL2360T üzerinden okunur | `src/hardware/roboteq_driver/` | tekerlek eklemleri, `src/description/` |
+| Hokuyo lidar | Ethernet, access point üzerinden, sabit IP | `src/hardware/hokuyo_bringup/` | `src/description/config/mounts.yaml` |
+| RealSense D435 (şimdi), D455i (planlı) | USB 3.x'e doğrudan; IMU yalnızca D455i'de (harici IMU yok) | `src/hardware/realsense_bringup/` | `src/description/config/mounts.yaml` |
+
+Yeni sensör eklenince bu tabloyu güncelle. Yerleşim kuralı: `CONVENTIONS.md` Bölüm 9.
+
+## Sensör dışı donanım (paketi olmayanlar)
+
+- **Araç:** iRob iCarry, yaklaşık 60x60 cm taban, raflı, diferansiyel sürüş (pivot dönüş). Donanım azami hızı 1.5 m/s; yazılım hız limitleri ayrıca belirlenecek. İz genişliği 0.535 m (şerit metreyle ölçüldü, dönüşle doğrulanmadı); tekerlek yarıçapı yaklaşık 0.10 m (doğrulanmadı).
+- **Bilgisayar:** Cincoze DI-1000-i5, Ubuntu 24.04, ROS 2 Jazzy (ros-base), 8 GB RAM, 250 GB SSD.
+- **Motor sürücü:** Roboteq SBL2360T, RS-232 ile PC'nin COM portuna bağlı. Ayrıntı: `src/hardware/roboteq_driver/`.
+- **Ağ:** Weidmüller endüstriyel modem; PC ve Hokuyo access point üzerinden sabit IP ile haberleşir. Lidar tabanlı özelliklerde sorun çıkarsa ilk şüpheli ağ gecikmesi ve paket kaybıdır.
+- **Güvenlik:** Acil durdurma ve batarya robot yazılımından bağımsızdır. Hokuyo güvenlik sınıfı sensör sayılmaz.

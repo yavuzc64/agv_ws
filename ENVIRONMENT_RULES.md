@@ -16,26 +16,38 @@ All operations must strictly respect this directory layout:
 ├── .venv/                         # Isolated Python virtual environments
 │   └── agv_env/                   # System-site-packages enabled venv
 ├── agv_ws/                        # Core ROS 2 Workspace
-│   ├── src/                       # Colcon source packages only
-│   │   ├── bringup/               # Launch, URDF, high-level configs
-│   │   ├── navigation/            # Nav2 configurations and nodes
-│   │   ├── localization/          # EKF, SLAM, odometry packages
+│   ├── CONVENTIONS.md             # Code/doc rules (the only .md files at the root,
+│   ├── ENVIRONMENT_RULES.md       #  together with this one)
+│   ├── src/                       # Colcon source packages only (no loose docs)
+│   │   ├── bringup/               # System launch files, high-level configs
+│   │   ├── description/           # URDF/xacro, sensor mounting poses (static TF)
+│   │   ├── navigation/            # Nav2 configurations and nodes (e.g. udp_teleop)
+│   │   ├── localization/          # EKF, SLAM, odometry, sensor fusion packages
 │   │   ├── hardware/              # Hardware interfaces, drivers, bridges
-│   │   └── interfaces/            # Custom msgs, srvs, actions
-│   ├── third_party/               # Non-ROS vendor C++ SDKs (relocatable)
+│   │   │   ├── roboteq_driver/    # Own driver: motors + encoders
+│   │   │   ├── hokuyo_bringup/    # Config/launch for an apt driver (urg_node)
+│   │   │   └── realsense_bringup/ # Config/launch for an apt driver (realsense2_camera)
+│   │   └── interfaces/            # Custom msgs, srvs, actions (*)
+│   ├── third_party/               # Non-ROS vendor C++ SDKs (relocatable) (*)
 │   │   ├── include/               # Header files (.h, .hpp)
 │   │   ├── lib/                   # Prebuilt shared/static libraries (.so, .a)
 │   │   └── src/                   # Raw vendor source code to compile internally
-│   ├── maps/                      # Static map assets (.yaml, .pgm)
-│   ├── scripts/                   # Setup, export, deployment scripts
+│   ├── maps/                      # Static map assets (.yaml, .pgm) (*)
+│   ├── scripts/                   # Setup, export, deployment scripts (*)
 │   │   ├── setup_deps.sh          # Installs host-level apt prerequisites
 │   │   └── requirements.txt       # Tracked PyPI dependencies
+│   ├── docs/                      # Project-wide docs not tied to one package
+│   ├── archive/                   # Superseded docs, old scripts, vendor manuals
+│   ├── test_logs/                 # Field test recordings, ignored in VCS
 │   ├── build/                     # Ignored in VCS
 │   ├── install/                   # Ignored in VCS
 │   └── log/                       # Ignored in VCS
 └── config/                        # Host OS level configuration backups
     └── 99-agv-devices.rules       # Persistent udev rules for serial/USB sensors
 ```
+
+(*) Created only when first needed; do not add empty placeholder directories.
+Where each piece of a sensor lives (driver/config package, mounting pose, system launch) is defined in `CONVENTIONS.md`, section 9.
 
 ---
 
@@ -104,6 +116,10 @@ Ubuntu 24.04 strictly enforces **PEP 668** (`EXTERNALLY-MANAGED`).
   ```bash
   sudo udevadm control --reload-rules && sudo udevadm trigger
   ```
+- Devices that are not serial ports need no symlink, but must still be identified by a stable
+  attribute, never by enumeration order:
+  - Ethernet sensors (Hokuyo lidar): fixed IP address in the sensor package's YAML.
+  - RealSense cameras: `serial_no` parameter (required once more than one camera is attached).
 
 ---
 
