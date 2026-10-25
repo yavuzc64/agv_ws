@@ -1,0 +1,212 @@
+# AGV `control` branch: karar günlüğü
+
+Bu dosya, `control` branch'inde Roboteq sürücüsü, elle sürüş ve zemin testi hazırlığı boyunca alınan
+kararları, **neden** alındıklarını, ölçülen/doğrulanan gerçekleri ve açık işleri tek yerde toplar.
+Yeni bir oturum (insan ya da yapay zekâ) işe başlamadan önce bunu ve `ENVIRONMENT_RULES.md`'yi okumalı.
+Tarih: 2026-10-24. Branch: `control`. Ana branch: `main`.
+
+> Durum etiketleri: **[ÖLÇÜLDÜ]** gerçek donanımda ölçüldü, **[SAHTE]** yalnızca sahte controller ile
+> denendi, **[VARSAYIM]** doğrulanmadı.
+
+---
+
+## 1. Proje ve donanım gerçekleri
+
+| Konu | Değer | Durum |
+|---|---|---|
+| Araç | 2 tekerlekli diferansiyel AGV | Kullanıcı bildirdi |
+| Ana sürücü | Roboteq **SBL2360T**, kapalı çevrim hız (`MMOD=1`) | [ÖLÇÜLDÜ] controller'dan okundu |
+| Haberleşme | PC'nin **onboard RS232** portu, `ttyS3` (COM4), 115200 baud | [ÖLÇÜLDÜ] |
+| Port adı | udev symlink `/dev/agv_motor_driver` → `ttyS3`, kural `~/config/99-agv-devices.rules` (`/etc/udev/rules.d/` içine kuruldu) | [ÖLÇÜLDÜ] |
+| Enkoder | `EPPR=1024` (x4 = 4096 sayım/motor devri), her iki kanalda geri besleme (`EMOD` 18/34) | [ÖLÇÜLDÜ] |
+| Kanal eşlemesi | **ch1 = sağ, ch2 = sol**, işaretler +1 (eski kodlardan; ileri komutta iki sayaç pozitif arttı) | [ÖLÇÜLDÜ] |
+| Controller ayarları | `MXRPM=2865`, `RWD=1000` ms, `MAC/MDEC=25000` RPM/s (rampa fiilen yok), `CPRI` yalnızca seri, `ALIM=200` A | `.cpr` dosyasından |
+| Dişli oranı | **15:1** (5160° motor = 345° tekerlek; sonra 20 tekerlek turu: enkoder 20.03, gözle 20+10–15°) | [ÖLÇÜLDÜ] |
+| Tekerlek yarıçapı | 0.10 m "gibi" | [VARSAYIM] zeminde doğrulanacak |
+| İz genişliği (`track_width`) | **0.535 m** (kullanıcı şerit metreyle ölçtü) | ölçüldü, **dönüşle doğrulanmadı** |
+| Batarya | ~27.8–27.9 V | [ÖLÇÜLDÜ] |
+| `?T` | iki değer döndürür (MCU + bir ısı emici), 3 değil | [ÖLÇÜLDÜ] |
+| `?A` | amper x10 | kılavuz + [ÖLÇÜLDÜ] |
+| Robotun ağı | şu an `10.42.0.225/24` (DHCP, `enp1s0`); kullanıcı **192.168.1.14** istiyor | kullanıcı ayarlayacak |
+| IMU | RealSense IMU'su planlı, henüz entegre değil | planlı |
+| Navigasyon (Nav2) | bu branch'te **kapsam dışı**, kesinleşmedi | kullanıcı kararı |
+
+Kaynaklar `archive/` altında (git'te takipsiz): `Roboteq Controllers User Manual v3.0c.pdf`,
+`motor_cok_onemli_congfiguration.cpr`, `roboteq_telemetry.py` (test edilmiş sürüş + enkoder),
+`robot_alici.py` (eski UDP alıcı). Kullanıcı bu kaynaklara güvenilebileceğini söyledi.
+
+## 2. Mimari kararlar
+
+### K1. Tek node (B yolu), ros2_control + diff_drive_controller **kullanılmadı**
+- Neden: bu branch'te Nav2 yok; zaman damgası ve Roboteq'ya özel güvenlik (hata bayrakları, watchdog,
+  yapılandırma doğrulama) tek node'da daha rahat; ros2_control'ün periyodik güncelleme döngüsü
+  stream'in örnekleme hızıyla hizalama sorunu çıkarır (Δpozisyon/controller_dt aliasing).
+- Dezavantajı kabul edildi: ros2_control standardı ve sim eşdeğerliği yok.
+- Geri dönüş ucuz: kod **katmanlı** (ROS'suz çekirdek + ince node). Gerekirse çekirdek üstüne
+  `SystemInterface` sarmalayıcı yazılır.
+- Kullanıcı başta B'yi tercih etti, A şiddetle önerilmedikçe B dedi; ben A'yı şiddetle önermedim.
+
+### K2. Paket yerleşimi (`ENVIRONMENT_RULES.md`'ye uygun)
+- `src/hardware/roboteq_driver`: C++ sürücü (aygıta bağlanır, `hardware` buna ait).
+- `src/navigation/udp_teleop`: Python elle sürüş node'u. **`hardware`'a girmez**, çünkü aygıt
+  sürücüsü değil, `cmd_vel` kaynağı; `navigation` ("Nav2 configurations and nodes") en uygun katman
+  (ileride `twist_mux` da orada). Kullanıcı `hardware`'ı reddetti.
+- `src/bringup`: `config/roboteq.yaml`, `config/udp_teleop.yaml`, `launch/roboteq.launch.py`,
+  `launch/manual_drive.launch.py`. `bringup` aslında tek bir paket (`src/bringup/package.xml`).
+- `src/localization/odom_calibration`: zemin test senaryoları (Python, ament_python). `localization`
+  katmanı ("odometry packages"); sürücüye yalnızca ROS arayüzü üzerinden bağlıdır (bkz. K6).
+- Roboteq için `third_party/` ve ek apt paketi **gerekmedi** (protokol düz ASCII; seri saf POSIX termios).
+
+### K3. Sürücü tasarımı (`roboteq_driver`)
+- Çalışan thread bağlanır, **konfigürasyonu doğrular** (`MMOD=1`, `EPPR`=parametre, `MXRPM>0`),
+  yanlışsa `ConfigError` ve **sürmeyi reddeder**. Kalıcı konfigürasyona yazmaz (`^ECHOF 1` yalnızca RAM).
+- Telemetri: Query History stream'i, 16 girişli tamponda `?C` her ikinci yuva (~100 Hz), diğerleri
+  ~12–37 Hz. Stream gelmezse poll yedeği. Mutlak `?C` kullanılır (`?CR` değil: kayıp satır kalıcı kayma yapar).
+- Odometri: iki kanal aynı `?C` satırında, aynı anda kilitli. **Zaman damgası** satırın hat süresi
+  ve tampondaki sırası düşülerek tahmin edilir. Pozisyon yay modeliyle entegre, düzleştirilmez.
+  Twist `twist_window` (50 ms) ortalamasıyla (tek örnekte 1 sayım = 1.5 cm/s gürültü, hız aralığı
+  0.289–0.358 → 0.2975–0.3028 m/s düştü).
+- Güvenlik: komut her 20 ms gider (sıfır dahil; RWD'yi besler); `cmd_vel` yoksa/0.25 sn'den eskiyse/
+  bağlantı yok/herhangi bir hata bayrağı varsa **anında sıfır**; her komut `max_motor_rpm`'e kırpılır;
+  E-Stop (`!EX`) yalnızca `clear_faults` (`!MG`) servisiyle kalkar; kapanışta `#` + 3x sıfır komut.
+- Komut biçimi: varsayılan `!G` (test edilmiş betiklerin kullandığı). `!S` (`command_mode: speed`)
+  var, **gerçek donanımda denenmedi**.
+- İvme sınırı node'da (controller rampası fiilen kapalı): `linear_accel/decel`, `angular_accel/decel`.
+- ROS arayüzü: `cmd_vel` (Twist, **Stamped değil**), `odom`, `joint_states`, `battery_state`,
+  `/diagnostics`, servisler `reset_odometry`, `emergency_stop`, `clear_faults`. TF `odom→base_link`
+  `publish_tf` ile (EKF gelince `false` yapılmalı).
+- Tam arayüz: `src/hardware/roboteq_driver/docs/API.md` ve `README.md`.
+
+### K4. `udp_teleop` tasarımı
+- Eski `robot_alici.py` davranışları korundu: HMAC, tekrar/eski `seq` reddi (bekçiyi beslemez),
+  **silahlanma** (kol önce nötrde görülmeli), 0.25 sn paket yoksa anında sıfır, kare eğrisi,
+  hızlıyken dönüş yumuşatma, turbo. Eski formülle birebir eşleşme testle doğrulandı (95 test).
+- Protokol dosyası (`agvproto.py`) paketin **içine kopyalandı** (`/home/agv/agv_udp/`'ya bağımlılık
+  yok); `KEY_PATH` `os.path.expanduser("~/.agv_key")` yapıldı. **Anahtar repoya girmez.**
+- Pozitif dönüş kolu = **sağa** (saat yönü) → `angular.z < 0`.
+- Boştayken 50 Hz sıfır `cmd_vel` yayınlar (`publish_idle_zero`). Nav2 gelince `twist_mux` gerekir.
+- Tekerlek hızları eski orandan hesaplanır, `track_width` sadece `(v,w)` dönüşümünü etkiler.
+- Alıcı `0.0.0.0:5005` dinler, `allow_ip` boş (imza yeterli). **Robotun IP'si ağ ayarıdır**, yazılım
+  belirlemez; kullanıcı robotu 192.168.1.14 yapacak, verici onu hedefleyecek.
+
+### K5. Hız ve limit kararları
+- **Düzeltilen hata:** "600 RPM motor tavanı = 0.25 m/s" yanlıştı. Doğrusu **0.42 m/s**
+  (600/15 = 40 tekerlek RPM). Eski betiğin gerçek sınırları: normal (200/1000 ≈ 573 RPM) **0.40 m/s**,
+  turbo üst sınırı (400/1000 = 1146 RPM) **0.80 m/s**. Dokümanlar ve `udp_teleop` varsayılanları
+  düzeltildi. Havada yapılan testler etkilenmedi (komut hızı doğrudan ölçüldü).
+- Hız ayarları **launch'ta**: `manual_drive.launch.py` argümanları `normal_speed` (0.40),
+  `boost_factor` (2.0), `linear_accel/decel` (1.0/2.0), `angular_accel/decel` (2.0/4.0).
+  Sürücünün `max_linear_vel`, `max_angular_vel`, `max_motor_rpm` (+%0.5 pay) bu hızdan ve
+  `roboteq.yaml` geometrisinden **türetilir**, böylece sürücü ile teleop çelişemez.
+- Kullanıcı normal 1.0, turbo 2.0 m/s istedi (`normal_speed:=1.0 boost_factor:=2.0`). Yazılım bunu
+  kabul eder [SAHTE: odom 0.999/1.999 m/s]. **Ama:** 2.0 m/s = `!G 1000` = `MXRPM`, yani kapalı
+  çevrimin payı sıfır; motor yükte 2865 RPM'e ulaşır mı bilinmiyor; bu hızlar eski betiğin 2.5 katı ve
+  **yerde hiç denenmedi** (havada en yüksek 0.35 m/s). Turbo yerinde dönüş 7.5 rad/s. Ani sıfır
+  komutla durma (`MDEC` 25000 RPM/s) ~0.1 sn: sert. Kullanıcıya **aşamalı çıkış** önerildi
+  (`normal_speed` 0.6 → 0.8 → 1.0; her aşamada `motor_rpm_ch*`, `LoopError`, `AmpLimit`, akım izle).
+- `roboteq.yaml` tek başına (launch'sız) 600 RPM = 0.42 m/s'de tavanlı; turbo ancak `manual_drive`
+  launch'ıyla açılır.
+
+### K6. `odom_calibration` tasarımı (zemin testleri kodu)
+- **Odometri geri beslemeli koşucu:** hedef mesafe/açıya `/odom` ile gider, sıfır komutu
+  `v²/(2·decel) + v·latency` kadar erken verir (`latency` varsayılan 0.1 sn, `--latency`), durunca
+  dinlenme bekler. Zaman bazlı `drive` yerine: tekrarlar aynı yerde biter. Sahte controller'da araç
+  hedefin ~2.5 cm gerisinde duruyor (tutarlı); kalibrasyon için önemli olan ölçülen gerçek mesafedir.
+- `cmd_vel` 20 Hz. Abort'lar (anında sıfır): diagnostics ERROR/fault, `LoopError`/`Stall`
+  (`AmpLimit` yalnızca kaydedilir), link `Running` değil, odom 0.5 sn, diagnostics 3 sn, başlangıçtan
+  4.5 m, süre sınırı (plandan hesaplanır), komut var hareket yok (3 sn), Ctrl+C. `finally` sıfır.
+  Ctrl+C için `rclpy.init(signal_handler_options=NO)`: rclpy'nin SIGINT işleyicisi context'i kapatıp
+  son sıfır komutu engellerdi.
+- **Ön kontrol:** sürücü/diagnostics var, link `Running`, fault yok, `/cmd_vel`'de **başka yayıncı yok**
+  (`udp_teleop` boştayken sıfır yayınlar, çakışırdı), servisler var. Hız > 0.45 m/s `--allow-fast`
+  ister; sürücü sınırını aşan komut (sessizce kırpılacağı için) reddedilir. Sınırlar ve geometri
+  çalışan sürücünün parametrelerinden (`get_parameters`) okunur.
+- Pozlar koşunun başlangıç çerçevesinde (reset sonrası ilk örnek), yaw sarmalanmadan biriktirilir.
+- `calib_math.py` saf: yarıçap = ölçülen mesafe / joint açısı, ölçek, `track = track·odom/gerçek`,
+  yön ↔ sol/sağ mesafe (`ψ = (d_R − d_L)/b`, sağ fazla → sola), poz hatası. **UMBmark yazılmadı.**
+- Operatör metinleri Türkçe (saha kullanımı), kod İngilizce. Kayıt `test_logs/<tarih>/<test>_<n>.csv/.json`,
+  `results.jsonl` koşu başına tek satır (`measure` ile sonradan ölçüm girilince satır güncellenir).
+- `fake_robot`: sürücünün ROS arayüzünü taklit eder, nominal ve "gerçek" geometri ayrı (testlerde
+  önerilerin gerçeği geri bulduğu doğrulanır); sahada motorsuz prova için de kullanılır.
+- T2 ve T3/T6 ileri-geri dönüşümlü (araç yerine döner). T5 köşeleri odometriyle (elle hizalama yok).
+  T8: `cut`, `estop` (+ `clear_faults` sonrası 3 sn izleme), `manual` (donanım e-stop / sürücü kill için
+  kayıt; güvenlik izleyicisi yalnızca uzaklık/süreyi uygular). T9 için ayrı senaryo yok (T3/T5 tekrarı).
+
+## 3. Gerçek donanımda bulunan ve düzeltilen sorunlar
+
+1. **Port çakışması.** `agv-alici.service` (açılışta `robot_alici.py`, UDP 5005) `ttyS3`'ü tutuyordu;
+   iki okuyucu birbirinin cevabını çaldı, bağlantı `Connecting`'te takıldı. Süreç durduruldu.
+   Servis dosyası `/home/agv/agv_udp/` içinde; `robot_alici.py` oradan archive'e **taşınmış**, servis
+   dosyayı bulamayıp çöküyordu. Şu an **`disabled`, `inactive`**. Kalıcı kapatma `sudo systemctl
+   disable --now agv-alici.service` (kullanıcı yaptı/yapacak; ben `sudo` kullanamam).
+   Node artık portu başka süreç tutuyorsa **PID ve komut satırıyla uyarır** (`otherPortOpeners`).
+2. **Stream tespiti hatası.** Elle yazılan `?C` sorgularının cevabı "stream çalışıyor" sayılıyordu
+   (eski Python kodunda da aynı zayıflık). Düzeltildi: kurulum cevapları bastırılıp boşaltılıyor.
+3. **Sınırsız boşaltma döngüsü** (kapanışı kilitleyebilirdi): 300 ms ile sınırlandı, `stop` kontrol eder.
+4. **`?T` ayrıştırma**: 3 yerine gelen değer sayısına göre.
+5. **Dışarıdan bağlanma**: kütüphane `Threads::Threads` bulunamadığı için başka pakete bağlanamıyordu,
+   `ament_export_dependencies(Threads)` ile düzeltildi ve dışarıdan bağlanma **derlenerek doğrulandı**.
+6. **`udp_teleop` SIGTERM traceback'i**: `ExternalShutdownException` yakalanıyor.
+7. **Anahtar yolu**: yaml'daki `~/.agv_key` artık `expanduser` ile genişliyor.
+
+## 4. Doğrulananlar
+
+- **Gerçek donanımda (tekerlekler havada):** bağlantı, konfigürasyon doğrulaması, stream (~100 Hz),
+  odom 50 Hz, sıcaklık/voltaj/akım telemetrisi, hareket ve durma, sağ/sol sayaç uyumu
+  (20.034 / 20.033 tur), dişli oranı. Elle çevirme denendi: tekerlek elle çevrilemeyecek kadar sert
+  (kapalı çevrim sıfıra kilitli + dişli).
+- **Sahte controller ile:** tüm sürücü testleri (33 gtest), UDP zinciri (UDP → `cmd_vel` → sürücü →
+  sahte controller), arming, zaman aşımı, replay, turbo 0.80 m/s, normal 1.0/turbo 2.0 launch.
+- **Testler:** `roboteq_driver` 33, `udp_teleop` 95, `odom_calibration` 75; hepsi geçiyor (`colcon test`).
+- **`odom_calibration` uçtan uca [SAHTE]:** gerçek `roboteq_node` + `fake_roboteq` (ayrı ROS domain'inde)
+  ile T1, T2, T3 (ileri/geri), T4, T7, T8 cut/estop çalıştı; T8 cut odom durma 4.9 cm / 0.31 sn (0.3 m/s);
+  0.5 m/s `--allow-fast`'sız reddedildi. **Gerçek motorla hiç koşulmadı.**
+
+## 5. Çalışma tercihleri (kullanıcıdan)
+
+- **Commit mesajlarında ortak yazar (`Co-Authored-By`) satırı olmayacak.** ("kendini ekleme")
+- **Motoru çalıştırmadan önce açıkça haber ver ve onay iste**; e-stop'un elinin altında olduğunu teyit et.
+  Her yeni motor testi için ayrı onay.
+- İş **15 dakikadan uzun** sürecekse önce söyle/yapma (kullanıcı süre sınırı koydu).
+- Dokümanlar Türkçe; kod ve commit mesajları İngilizce.
+- `ENVIRONMENT_RULES.md`'ye sıkı uy: sabit seri port yok (udev symlink), bağımlılıkları apt ile ve
+  `package.xml`'e yaz, `third_party/` yalnızca vendor SDK, mutlak yol yok, `colcon build --symlink-install
+  --cmake-args -DCMAKE_BUILD_TYPE=Release` ile temiz derle.
+- `sudo` kullanamam (parola ister); gerektiğinde komutu kullanıcıya ver.
+- **Sürece bulaşmamak:** `pkill -f`/`pgrep -f` kendi komut satırımla eşleşip kabuğu öldürdü (iki kez).
+  Süreçleri `$!` PID'siyle ya da `ps | awk` ile tam yol eşleştirerek durdur.
+- Kullanıcı "yön testlerine gerek yok" dedi (örnek kodlarla aynı eşleme); sol tekerleğin fiziksel
+  yönü gözlenmedi ama sayaç tutarlı.
+
+## 6. Commit geçmişi (`control`)
+
+| Hash | Konu |
+|---|---|
+| `de2db1c` | `roboteq_driver` node'u eklendi |
+| `e61e46a` | Gerçek controller'da bulunan hatalar düzeltildi, dişli oranı 15.0 |
+| `835e1bf` | README + API.md, çekirdek kütüphane export düzeltmesi |
+| `f887098` | `udp_teleop` (`src/navigation`) |
+| `74637d2` | `track_width` = 0.535 |
+| `ad934b5` | Hız limitleri launch'a taşındı, hız rakamları düzeltildi |
+
+**Commit'lenmemiş:** `src/localization/odom_calibration/` (yeni paket),
+`src/hardware/roboteq_driver/docs/GROUND_TESTS.md` (zemin testi planı, CLI komutlarıyla),
+`.gitignore` (`test_logs/`), `docs/DECISION_LOG.md` ve `docs/NEXT_SESSION_PROMPT.md` (bu dosyalar),
+`src/bringup/launch/manual_drive.launch.py` üzerinde **kullanıcı tarafından yapılmış, bende içeriği
+bilinmeyen değişiklik** (commit'e katma, önce `git diff` ile bak), `archive/` (takipsiz, 10 MB PDF içerir).
+
+## 7. Açık işler (öncelik sırasıyla)
+
+1. ~~Zemin testi senaryolarını kod olarak yaz~~ **yapıldı:** `odom_calibration` (saha talimatı
+   `src/localization/odom_calibration/docs/KULLANIM.md`). Sahada ilk koşu ve `--latency` ayarı bekleniyor.
+2. Zemin testleri (25 m²) ve kalibrasyon: `wheel_radius`, sol/sağ yarıçap, `track_width`.
+   Sürücüde şu an **tek** `wheel_radius` var; sol/sağ fark çıkarsa `wheel_radius_left/right` eklenmeli.
+3. Robotu 192.168.1.14 yapma (kullanıcı) ve gerçek ağ üzerinden UDP testi (şimdiye dek yalnızca loopback).
+4. Elle sürüşün gerçek motorla ilk testi, hız aşamaları, turbo hedef hıza ulaşıyor mu.
+5. `agv-alici.service`'i kalıcı devre dışı bırakma (kullanıcıda).
+6. Sert durma (2 m/s'de ~0.1 sn): link kopunca anında sıfır, kol bırakılınca rampalı durma ayrımı
+   düşünülmedi, kullanıcıya önerildi, karar bekleniyor.
+7. EKF (robot_localization) ve RealSense IMU entegrasyonu; `publish_tf: false`, kovaryanslar ölçüme göre.
+8. UMBmark formülleri: işaret kuralı ölçümlerle birlikte teyit edilecek (yanlış yazma riski).
+9. Odometri zaman damgası gecikmesi gerçek seri hatta ölçülmedi (sahte: 2–15 ms).
+10. Encoder darbe hızı (2 m/s'de ~49 kHz) controller limitine karşı doğrulanmadı.

@@ -9,3 +9,6 @@ __pycache__/
 *~
 .vscode/
 .idea/
+
+# Field test logs (rosbag recordings are large and machine specific)
+test_logs/
