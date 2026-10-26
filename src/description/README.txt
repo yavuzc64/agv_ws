@@ -2,7 +2,8 @@ description
 
 BLUF: AGV'nin URDF tanımı ve sensör montaj konumları; statik TF ağacının tek kaynağı.
 Durum: iskelet. Sensör konumları ve gövde ölçüleri ölçülmedi (robot.yaml'da OLCULECEK).
-Kök çerçeve base_link (roboteq_driver odom -> base_link yayınlar); base_footprint onun çocuğu.
+Kök çerçeve base_footprint (roboteq_driver odom -> base_footprint yayınlar); base_link onun
+wheel_radius yukarısındaki çocuğu (aks ortası), gövde ve sensörler base_link'e bağlı.
 
 HIZLI BAŞLANGIÇ
   ros2 launch description description.launch.py                  # robot_state_publisher

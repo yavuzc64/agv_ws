@@ -1,8 +1,9 @@
 <?xml version="1.0"?>
 <!--
-  AGV robot tanimi (iRob iCarry govdesi). Kok link base_link'tir (aks ortasi): roboteq_driver
-  odom -> base_link yayinladigi icin base_footprint base_link'in cocugudur (zemin, z = -wheel_radius).
-  Tum olculer ve sensor pozlari config/robot.yaml'dan okunur; burada sayi yoktur.
+  AGV robot tanimi (iRob iCarry govdesi). REP 105 duzeni: kok link base_footprint'tir (aks ortasinin
+  zemindeki izdusumu); roboteq_driver (ileride EKF) odom -> base_footprint yayinlar. base_link aks
+  ortasidir ve base_footprint'in wheel_radius yukarisindaki sabit cocugudur; govde ve sensorler
+  base_link'e baglidir. Tum olculer ve sensor pozlari config/robot.yaml'dan okunur; burada sayi yoktur.
   camera_model: d435 (simdi) | d455 (planli). Kameranin optik cerceveleri realsense2_camera
   dugumunden gelir (fabrika kalibrasyonu); burada yalnizca montaj noktasi tanimlanir.
   Govde, tampon, kapak, kule ve far mesh'leri meshes/ altindadir; gorsel amaclidir.
@@ -96,12 +97,12 @@
   </xacro:macro>
 
   <!-- ================= ANA CATI ================= -->
-  <link name="base_link"/>
   <link name="base_footprint"/>
-  <joint name="base_footprint_joint" type="fixed">
-    <parent link="base_link"/>
-    <child link="base_footprint"/>
-    <origin xyz="0 0 ${-wheel_radius}" rpy="0 0 0"/>
+  <link name="base_link"/>
+  <joint name="base_link_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${wheel_radius}" rpy="0 0 0"/>
   </joint>
 
   <!-- ================= GOVDE, TAMPON, KAPAK (ayni sekizgen cevre) ================= -->

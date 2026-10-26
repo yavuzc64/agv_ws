@@ -286,20 +286,26 @@ class RunnerNode(Node):
         """Surucu calismiyorsa ya da baska biri komut veriyorsa hata firlatir.
 
         Args:
-            timeout: Odom ve diagnostics bekleme suresi [s].
+            timeout: Odom, joint_states ve diagnostics bekleme suresi [s].
 
         Raises:
             PreflightError: Veri yok, baglanti Running degil, hata var, ikinci cmd_vel
                 yayincisi var ya da servisler hazir degil.
         """
         end = time.monotonic() + timeout
-        while time.monotonic() < end and (self.odom is None or self.diag is None):
+        while time.monotonic() < end and (
+                self.odom is None or self.diag is None or self.joint is None):
             rclpy.spin_once(self, timeout_sec=0.05)
         if self.odom is None:
             raise PreflightError('no /odom received: is the driver running '
                                  '(ros2 launch bringup roboteq.launch.py)?')
         if self.diag is None:
             raise PreflightError('no /diagnostics received from the driver')
+        if self.joint is None:
+            # Yaricap ve iz genisligi onerileri teker acisindan hesaplanir; veri yoksa
+            # kosu bos sonuc uretir.
+            raise PreflightError('no /joint_states received: the driver must publish '
+                                 'wheel angles for the calibration math')
         link = self.diag.get('link', '')
         if link != 'Running':
             raise PreflightError(f"controller link is '{link}', not Running")

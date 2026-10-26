@@ -73,8 +73,8 @@ Kaynaklar `archive/` altında (git'te takipsiz): `Roboteq Controllers User Manua
   var, **gerçek donanımda denenmedi**.
 - İvme sınırı node'da (controller rampası fiilen kapalı): `linear_accel/decel`, `angular_accel/decel`.
 - ROS arayüzü: `cmd_vel` (Twist, **Stamped değil**), `odom`, `joint_states`, `battery_state`,
-  `/diagnostics`, servisler `reset_odometry`, `emergency_stop`, `clear_faults`. TF `odom→base_link`
-  `publish_tf` ile (EKF gelince `false` yapılmalı).
+  `/diagnostics`, servisler `reset_odometry`, `emergency_stop`, `clear_faults`. TF `odom→base_frame`
+  `publish_tf` ile (EKF gelince `false` yapılmalı). Çerçeve K9'dan beri `base_footprint`.
 - Tam arayüz: `src/hardware/roboteq_driver/docs/API.md` ve `docs/KULLANIM.md` (eski README).
 
 ### K4. `udp_teleop` tasarımı
@@ -230,8 +230,26 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
   kalktı; `bringup` launch'ları sürücüye ve teleop'a iletir. `laser_frame_id` ve `camera_name`
   hokuyo/realsense launch'larında robot.yaml'dan verilir.
 - TF: `odom -> base_link` (aks merkezi, sürücü yayınlar), `base_footprint` sabit çocuk (z = -wheel_radius).
+  **K9 ile değişti:** kök artık `base_footprint`.
   iCarry gövdesi (mesh'ler) `agv.urdf.xacro`'ya birleştirildi.
 - Yeni üst katman `src/calibration/`: `odom_calibration` buraya taşındı; sensör ortak kalibrasyonu
   (`sensor_calibration`, lidar-kamera) planlı. `localization` EKF gelince açılır.
 - Hokuyo UAM-05LP-T301: `urg_node` uyumluluğu doğrulanmadı; `urg_node2` UAM-05LP'yi destekliyor.
 - RealSense D435 seri no: 913522070985 (`realsense.yaml`).
+
+### K9. TF kökü `base_footprint`, yayıncı dağılımı (2026-10-26)
+- Ağaç REP 105 düzenine çevrildi: `odom -> base_footprint -> base_link`. `base_footprint` aks ortasının
+  zemindeki izdüşümü, `base_link` onun `wheel_radius` yukarısı (aks ortası). Neden: Nav2 ve
+  robot_localization 2B robot çerçevesi olarak `base_footprint` bekler; eski düzende `odom` z = 0
+  aks ortasına denk geldiği için RViz'de robot zemine `wheel_radius` kadar gömülüyordu.
+  `robot.yaml`'daki tüm konumlar yine `base_link`'e göredir, ölçü değişmedi.
+- Sürücü kodu değişmedi: `base_frame` parametresi `bringup/config/roboteq.yaml`'da `base_footprint`.
+  Sürücünün koddaki varsayılanı hâlâ `base_link` (paket CONVENTIONS'a uyarlanınca düzeltilecek).
+- Her TF bağlantısının tek yayıncısı var, ağacın tek yayıncısı olması gerekmez:
+  `odom -> base_footprint` sürücü (EKF gelince EKF, sürücüde `publish_tf: false`);
+  URDF'teki sabit ve tekerlek eklemleri `robot_state_publisher` (sürücünün `/joint_states`'i ile);
+  `camera_link` altındaki optik çerçeveler `realsense2_camera` (URDF'te `use_nominal_extrinsics=false`,
+  çakışma yok); `urg_node` TF yayınlamaz; `map -> odom` ileride SLAM/AMCL.
+- Sürücüde TF ve `joint_states` yayınını kapatan commit'lenmemiş değişiklik geri alındı: ağacı koparıyor
+  ve `odom_calibration`'ı teker açısından mahrum bırakıyordu (yarıçap/iz önerileri boş çıkıyordu).
+  `odom_calibration` ön kontrolü artık `/joint_states` gelmezse koşuyu başlatmaz.

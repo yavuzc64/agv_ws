@@ -38,8 +38,8 @@ roboteq_driver:
 
     # Frames / outputs
     odom_frame: odom
-    base_frame: base_link
-    publish_tf: true             # set false once an EKF publishes odom -> base_link
+    base_frame: base_footprint   # TF root (REP 105); base_link is its child in description/urdf
+    publish_tf: true             # set false once an EKF publishes odom -> base_footprint
     left_wheel_joint: left_wheel_joint
     right_wheel_joint: right_wheel_joint
     pose_covariance_diagonal: [0.001, 0.001, 1000000.0, 1000000.0, 1000000.0, 0.01]

@@ -187,7 +187,7 @@ class FakeRobot(Node):
         stamp = self.get_clock().now().to_msg()
         o = Odometry()
         o.header.stamp = stamp
-        o.header.frame_id, o.child_frame_id = 'odom', 'base_link'
+        o.header.frame_id, o.child_frame_id = 'odom', 'base_footprint'
         o.pose.pose.position.x, o.pose.pose.position.y = self.od_x, self.od_y
         o.pose.pose.orientation.z = math.sin(self.od_yaw / 2.0)
         o.pose.pose.orientation.w = math.cos(self.od_yaw / 2.0)

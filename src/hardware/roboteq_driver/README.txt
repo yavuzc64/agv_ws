@@ -10,7 +10,7 @@ HIZLI BAŞLANGIÇ
 
 ARAYÜZ (tamamı docs/API.md)
   /cmd_vel        geometry_msgs/Twist          girdi; 0.25 sn gelmezse araç anında durur
-  /odom, /tf      nav_msgs/Odometry, odom->base_link   çıktı, 50 Hz
+  /odom, /tf      nav_msgs/Odometry, odom->base_frame  çıktı, 50 Hz
   /joint_states   sensor_msgs/JointState       çıktı, tekerlek açıları
   /diagnostics    diagnostic_msgs              çıktı, hata bayrakları, voltaj, akım, sıcaklık
   ~/emergency_stop, ~/clear_faults   std_srvs/Trigger   E-Stop kendiliğinden kalkmaz
