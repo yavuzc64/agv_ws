@@ -16,7 +16,10 @@
 
 Kullanim:
     ros2 launch description description.launch.py
-    ros2 launch description description.launch.py rviz:=true
+    ros2 launch description description.launch.py rviz:=true fixed_frame:=base_link
+
+fixed_frame: RViz sabit cercevesi. Surucu/EKF yokken odom cercevesi olmadigi icin
+base_link verilir.
 """
 import os
 
@@ -51,6 +54,8 @@ def generate_launch_description() -> LaunchDescription:
             'robot_file', default_value=os.path.join(share, 'config', 'robot.yaml'),
             description='Geometri ve sensor montaj dosyasi'),
         DeclareLaunchArgument('rviz', default_value='false', description='RViz acilsin mi'),
+        DeclareLaunchArgument(
+            'fixed_frame', default_value='odom', description='RViz sabit cercevesi'),
         Node(
             package='robot_state_publisher',
             executable='robot_state_publisher',
@@ -60,7 +65,10 @@ def generate_launch_description() -> LaunchDescription:
         Node(
             package='rviz2',
             executable='rviz2',
-            arguments=['-d', os.path.join(share, 'rviz', 'agv.rviz')],
+            arguments=[
+                '-d', os.path.join(share, 'rviz', 'agv.rviz'),
+                '-f', LaunchConfiguration('fixed_frame'),
+            ],
             condition=IfCondition(LaunchConfiguration('rviz')),
             output='screen',
         ),

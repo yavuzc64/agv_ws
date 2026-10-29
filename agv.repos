@@ -1,0 +1,5 @@
+repositories:
+  localization/rf2o_laser_odometry:
+    type: git
+    url: https://github.com/MAPIRlab/rf2o_laser_odometry
+    version: ros2

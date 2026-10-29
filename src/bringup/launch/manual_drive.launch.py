@@ -29,6 +29,7 @@ def _launch_setup(context, *args, **kwargs):
     lin_decel = float(LaunchConfiguration("linear_decel").perform(context))
     ang_accel = float(LaunchConfiguration("angular_accel").perform(context))
     ang_decel = float(LaunchConfiguration("angular_decel").perform(context))
+    odom_tf = LaunchConfiguration("odom_tf").perform(context).lower() in ("true", "1")
 
     with open(roboteq_params) as f:
         geom = yaml.safe_load(f)["roboteq_driver"]["ros__parameters"]
@@ -56,6 +57,7 @@ def _launch_setup(context, *args, **kwargs):
         "linear_decel": lin_decel,
         "angular_accel": ang_accel,
         "angular_decel": ang_decel,
+        "publish_tf": odom_tf,
     }
     teleop_overrides = {
         "normal_speed": normal,
@@ -107,6 +109,8 @@ def generate_launch_description():
             arg("roboteq_params", os.path.join(config, "roboteq.yaml"), "Roboteq driver parameters"),
             arg("teleop_params", os.path.join(config, "udp_teleop.yaml"), "UDP teleop parameters"),
             arg("gamepad", "false", "Also read the gamepad attached to this PC (gamepad_udp_sender)"),
+            # The EKF (localization package) publishes odom -> base_link; two publishers would fight.
+            arg("odom_tf", "true", "Driver publishes odom -> base_link (set false when the EKF runs)"),
             arg("gamepad_params", os.path.join(config, "gamepad_udp_sender.yaml"),
                 "Gamepad sender parameters"),
             # 0.40 / x2 = 0.80 m/s are the limits of the old robot_alici.py (200 and 400 of 1000

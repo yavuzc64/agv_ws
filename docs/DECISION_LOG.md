@@ -28,7 +28,7 @@ Tarih: 2026-10-24. Branch: `control`. Ana branch: `main`.
 | `?T` | iki değer döndürür (MCU + bir ısı emici), 3 değil | [ÖLÇÜLDÜ] |
 | `?A` | amper x10 | kılavuz + [ÖLÇÜLDÜ] |
 | Robotun ağı | şu an `10.42.0.225/24` (DHCP, `enp1s0`); kullanıcı **192.168.1.14** istiyor | kullanıcı ayarlayacak |
-| IMU | D455'in IMU'su; `realsense.yaml`'da açık, EKF girdisi planlı | sahada denenmedi |
+| IMU | D455'in IMU'su; EKF girdisi olarak yapılandırıldı (K9) | sahada denenmedi |
 | Navigasyon (Nav2) | bu branch'te **kapsam dışı**, kesinleşmedi | kullanıcı kararı |
 
 Kaynaklar `archive/` altında (git'te takipsiz): `Roboteq Controllers User Manual v3.0c.pdf`,
@@ -219,7 +219,7 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
 5. `agv-alici.service`'i kalıcı devre dışı bırakma (kullanıcıda).
 6. Sert durma (2 m/s'de ~0.1 sn): link kopunca anında sıfır, kol bırakılınca rampalı durma ayrımı
    düşünülmedi, kullanıcıya önerildi, karar bekleniyor.
-7. EKF (robot_localization) ve RealSense IMU entegrasyonu; `publish_tf: false`, kovaryanslar ölçüme göre.
+7. ~~EKF ve RealSense IMU entegrasyonu~~ **yazıldı (K9)**, sahada denenmedi; kovaryanslar ölçüme göre ayarlanacak.
 8. UMBmark formülleri: işaret kuralı ölçümlerle birlikte teyit edilecek (yanlış yazma riski).
 9. Odometri zaman damgası gecikmesi gerçek seri hatta ölçülmedi (sahte: 2–15 ms).
 10. Encoder darbe hızı (2 m/s'de ~49 kHz) controller limitine karşı doğrulanmadı.
@@ -236,8 +236,31 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
 - Hokuyo UAM-05LP-T301: `urg_node` uyumluluğu doğrulanmadı; `urg_node2` UAM-05LP'yi destekliyor.
 - RealSense D435 seri no 913522070985 idi; D435 kullanımdan kalktı (K9), D455 seri no bilinmiyor.
 
-### K9. D455 geçişi (`Sensor-Check` branch'i, 2026-10-30)
+### K9. Konum kestirimi ve D455 geçişi (`Sensor-Check` branch'i, 2026-10-30)
 - **Kamera yalnızca D455'tir** (IMU'lu). D435 her yerden kaldırıldı: `camera_model` argümanı yok,
   URDF doğrudan `sensor_d455` makrosunu kullanır, `realsense.yaml` `device_type: d455`, gyro/accel açık,
   `unite_imu_method: 2`. **D455 seri no bilinmiyor** (`serial_no` boş = takılı tek kamera). Montaj
   değerleri (`robot.yaml` camera) D435 için ölçülmüştü; D455 vidası için teyit edilecek.
+- **TF hedefi:** `map -> odom -> base_link`. `odom -> base_link` EKF'den (robot_localization), `map -> odom`
+  slam_toolbox'tan gelir. Sürücünün TF'i artık kapatılır: `bringup` `odom_tf:=false`
+  (`teleop_rviz localization:=true` bunu kendisi verir). Sürücü varsayılanı `publish_tf: true` kaldı.
+- **EKF girdileri yalnızca hız:** tekerlek `/odom` (vx, wz), rf2o `/odom_rf2o_cov` (vx, wz), D455 gyro (wz).
+  Mutlak poz verilmez; odom çerçevesi tanım gereği kayar, mutlak düzeltmeyi `map -> odom` yapar.
+  İvmeölçer kullanılmıyor (gürültü, kütle çekimi ve eğim sorunu).
+- **Lidar iki yerde:** (1) rf2o taramadan hız üretir ve EKF'ye girer; (2) slam_toolbox taramayla harita
+  ve `map -> odom` üretir. Yani lidar iki ayrı yoldan konuma katılır.
+- **rf2o kaynaktan:** Jazzy apt'inde yok (`rf2o_laser_odometry`, `laser_scan_matcher` yok). MAPIRlab
+  `ros2` dalı `src/localization/rf2o_laser_odometry` altına klonlandı (commit `b38c68e`), `agv.repos`'ta
+  kayıtlı, `.gitignore`'da (gömülü git deposu olmasın). **Lisansı GPL-3.0**, proje Apache-2.0; ayrı bir
+  çalışan düğüm olarak kullanılıyor, bağlanmıyor. Yayınlama/dağıtım öncesi lisans uyumu değerlendirilmeli.
+- **`odom_covariance_relay`** (ament_python) gerekti: rf2o kovaryansı sıfır yazar, robot_localization sıfırı
+  1e-9 yapıp kaynağa mutlak güvenir. Düğüm sabit (parametre) kovaryans ekler. Değerler yer tutucu.
+- **Sentetik doğrulama (donanımsız, ROS_DOMAIN_ID=94/95):** ters monte lidar (`roll = pi`) ile üretilmiş
+  sahte `/scan`da rf2o ileri hareket için vx=+0.20 (gerçek 0.20), sola dönüş için wz=+0.28 (gerçek 0.30)
+  verdi; dönüş sırasında taban x konumu sabit kaldı (3B poz birleşimi doğru). wz ~%6 düşük çıktı.
+  **Gerçek lidarla denenmedi.**
+- **Kurulmadı / denenmedi:** `robot_localization` ve `slam_toolbox` bu makinede kurulu değil (sudo
+  kullanıcıda); EKF ve slam launch'ı çalıştırılamadı, yalnızca yapılandırma dosyaları ve launch ayrıştırması
+  doğrulandı. IMU'nun `camera_imu_optical_frame` TF'i yalnızca kamera çalışırken vardır.
+- RViz (`agv.rviz`): `Map`, `EKF Odometry` (açık), `Wheel Odometry` ve `rf2o` (kapalı) eklendi;
+  `description.launch.py` `fixed_frame:=` argümanıyla sabit çerçeveyi değiştirir (varsayılan `odom`).

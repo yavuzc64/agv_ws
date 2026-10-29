@@ -7,15 +7,15 @@ HIZLI BAŞLANGIÇ
   ros2 launch bringup manual_drive.launch.py      # roboteq_driver + udp_teleop
   ros2 launch bringup manual_drive.launch.py gamepad:=true   # + robota bağlı PS4 kolu
   ros2 launch bringup roboteq.launch.py           # yalnızca sürücü (params_file:=...)
-  ros2 launch bringup teleop_rviz.launch.py       # elle sürüş + robot modeli + RViz (sensors:=true)
-  ros2 launch bringup realsense_rviz.launch.py    # eski kamera + RViz denemesi
+  ros2 launch bringup teleop_rviz.launch.py       # sürüş + model + RViz (sensors:=true localization:=true)
 
 DOSYALAR
   launch/manual_drive.launch.py   hız argümanları (normal_speed, boost_factor, ivmeler)
                                   burada; sürücü tavanlarını bunlardan türetir
   launch/roboteq.launch.py        roboteq_driver, config/roboteq.yaml ile
-  launch/teleop_rviz.launch.py    manual_drive + description (RViz) + isteğe bağlı sensörler
-  launch/realsense_rviz.launch.py eski; realsense_bringup + description'a devredilecek
+  launch/teleop_rviz.launch.py    manual_drive + description (RViz) + isteğe bağlı sensör/localization;
+                                  localization açıkken sürücüye odom_tf:=false verir (EKF yayınlar)
+  launch/realsense_rviz.launch.py eski kamera + RViz denemesi; realsense_bringup + description'a devredilecek
   config/roboteq.yaml             sürücü: port, kanal, geometri, limitler, telemetri
   config/udp_teleop.yaml          teleop: UDP, anahtar yolu, hızlar
   config/gamepad_udp_sender.yaml  robottaki kol: tuşlar, bağlantı bekçisi, ışık renkleri

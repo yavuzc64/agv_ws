@@ -1,0 +1,49 @@
+# robot_localization EKF: odom -> base_link. Uc hiz kaynagi birlesir:
+#   odom0  tekerlek odometrisi (roboteq_driver /odom)       vx, wz
+#   odom1  lidar odometrisi (rf2o -> /odom_rf2o_cov)        vx, wz
+#   imu0   RealSense D455 jiroskobu                          wz
+# Mutlak poz verilmez: odom cercevesi tanimi geregi zamanla kayar, mutlak duzeltmeyi map -> odom
+# (slam_toolbox) yapar. Giris vektoru sirasi: x y z | roll pitch yaw | vx vy vz | wx wy wz | ax ay az.
+ekf_filter_node:
+  ros__parameters:
+    frequency: 30.0              # [Hz] cikis hizi; en hizli girisin (tekerlek ~100 Hz) altinda
+    sensor_timeout: 0.2          # [s] bu sureden uzun veri gelmezse o kaynak tahminde atlanir
+    two_d_mode: true             # duzlemde gezen AGV: z, roll, pitch ve hizlari sifira zorlar
+    publish_tf: true             # odom -> base_link'i bu dugum yayinlar (surucude publish_tf false)
+    permit_corrected_publication: false
+
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: odom            # filtre odom cercevesinde calisir; map -> odom'u slam_toolbox yayinlar
+
+    odom0: /odom
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  false, false,
+                   false, false, true,
+                   false, false, false]
+    odom0_queue_size: 10
+    odom0_differential: false
+
+    odom1: /odom_rf2o_cov
+    odom1_config: [false, false, false,
+                   false, false, false,
+                   true,  false, false,
+                   false, false, true,
+                   false, false, false]
+    odom1_queue_size: 10
+    odom1_differential: false
+
+    imu0: /camera/camera/imu     # cerceve camera_imu_optical_frame; TF base_link'e realsense2_camera verir
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_queue_size: 20
+    imu0_differential: false
+    imu0_remove_gravitational_acceleration: false   # ivme kullanilmadigi icin etkisiz
+
+    # process_noise_covariance varsayilan birakildi; saha verisiyle ayarlanacak.
+    use_control: false

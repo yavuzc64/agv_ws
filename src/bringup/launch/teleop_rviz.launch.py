@@ -2,10 +2,12 @@
 
 Kumandadan (UDP) surerken robotu odom cercevesinde RViz'de gosterir. Hiz argumanlari
 (normal_speed, boost_factor, ivmeler) manual_drive.launch.py'ninkilerdir ve burada da
-gecerlidir. sensors:=true lidar ve kamerayi da acar.
+gecerlidir. sensors:=true lidar ve kamerayi da acar. localization:=true EKF, rf2o ve
+slam_toolbox'i acar (odom -> base_link'i surucu degil EKF yayinlar); bunun icin sensors:=true
+de verilmelidir, yoksa rf2o ve IMU girisleri bos kalir.
 
     ros2 launch bringup teleop_rviz.launch.py
-    ros2 launch bringup teleop_rviz.launch.py sensors:=true normal_speed:=0.3
+    ros2 launch bringup teleop_rviz.launch.py sensors:=true localization:=true
 """
 import os
 
@@ -14,7 +16,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 
 
 def _include(package: str, launch_file: str, arguments=None, condition=None):
@@ -34,8 +36,22 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument(
                 "sensors", default_value="false", description="Lidar ve kamera da acilsin mi"
             ),
-            _include("bringup", "manual_drive.launch.py"),
+            DeclareLaunchArgument(
+                "localization",
+                default_value="false",
+                description="EKF + rf2o + slam_toolbox acilsin mi (odom -> base_link'i EKF yayinlar)",
+            ),
+            _include(
+                "bringup",
+                "manual_drive.launch.py",
+                {"odom_tf": PythonExpression(["'false' if '", LaunchConfiguration("localization"), "' == 'true' else 'true'"])},
+            ),
             _include("description", "description.launch.py", {"rviz": "true"}),
+            _include(
+                "localization",
+                "localization.launch.py",
+                condition=IfCondition(LaunchConfiguration("localization")),
+            ),
             _include(
                 "hokuyo_bringup",
                 "hokuyo.launch.py",
