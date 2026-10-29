@@ -12,6 +12,7 @@
   <exec_depend>realsense2_camera</exec_depend>
   <exec_depend>roboteq_driver</exec_depend>
   <exec_depend>udp_teleop</exec_depend>
+  <exec_depend>gamepad_udp_sender</exec_depend>
   <exec_depend>realsense2_description</exec_depend>
   <exec_depend>description</exec_depend>
   <exec_depend>hokuyo_bringup</exec_depend>

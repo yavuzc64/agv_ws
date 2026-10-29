@@ -1,0 +1,26 @@
+# Gamepad on the robot PC -> signed UDP packets to udp_teleop (same protocol as laptop_gonderici.py).
+# Started by manual_drive.launch.py gamepad:=true. Code names are evdev names (evtest shows them).
+gamepad_udp_sender:
+  ros__parameters:
+    target_host: 127.0.0.1       # udp_teleop on the same PC
+    target_port: 5005            # udp_teleop udp_port
+    key_path: ~/.agv_key         # shared HMAC secret, 600 permissions, never committed
+    rate: 50.0                   # Hz, packets per second (udp_teleop stops after 0.25 s without one)
+    device_name: Wireless Controller   # exact kernel name of the DS4 (bluetoothctl/evtest)
+    reconnect_period: 0.5        # s, search interval while no gamepad is connected
+    # The motion sensor reports at about 760 frames/s with gaps of at most 8 ms even when the
+    # gamepad lies still, so 0.2 s of silence is a lost link; the kernel's Bluetooth timeout
+    # would take seconds.
+    link_timeout: 0.2            # s
+    enable_button: BTN_TR        # R1: toggles driving, always starts disabled
+    stop_button: BTN_START       # Options: disables driving
+    throttle_axis: ABS_Y         # left stick Y, up is forward
+    turn_axis: ABS_RX            # right stick X, right is a right turn
+    boost_axis: ABS_Z            # L2: boost while pressed past boost_threshold
+    deadzone: 0.12               # stick fraction ignored around the centre (as laptop_gonderici.py)
+    boost_threshold: 0.5         # trigger fraction that switches boost on
+    rumble_ms: 150               # ms, short rumble when driving is switched on or off; 0 = off
+    color_disabled: [255, 0, 0]  # light bar RGB while driving is off
+    color_enabled: [0, 255, 0]   # light bar RGB while driving is on
+    color_boost: [160, 0, 255]   # light bar RGB while boost is held
+    color_exit: [0, 0, 64]       # light bar RGB after the node exits

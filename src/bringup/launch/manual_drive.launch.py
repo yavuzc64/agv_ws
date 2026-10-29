@@ -5,6 +5,7 @@ and velocity caps are derived from the top (boost) speed and the robot geometry 
 
     ros2 launch bringup manual_drive.launch.py
     ros2 launch bringup manual_drive.launch.py normal_speed:=0.2 boost_factor:=2.0
+    ros2 launch bringup manual_drive.launch.py gamepad:=true     # gamepad on the robot PC
 """
 import math
 import os
@@ -20,6 +21,8 @@ from launch_ros.actions import Node
 def _launch_setup(context, *args, **kwargs):
     roboteq_params = LaunchConfiguration("roboteq_params").perform(context)
     teleop_params = LaunchConfiguration("teleop_params").perform(context)
+    gamepad = LaunchConfiguration("gamepad").perform(context).lower() in ("true", "1")
+    gamepad_params = LaunchConfiguration("gamepad_params").perform(context)
     normal = float(LaunchConfiguration("normal_speed").perform(context))
     boost = float(LaunchConfiguration("boost_factor").perform(context))
     lin_accel = float(LaunchConfiguration("linear_accel").perform(context))
@@ -60,7 +63,11 @@ def _launch_setup(context, *args, **kwargs):
         "hard_limit": top,
         "track_width": track,
     }
-    return [
+    if gamepad:
+        # The gamepad sender runs on this PC; packets from any other computer (an old laptop
+        # sender left running) must not mix in.
+        teleop_overrides["allow_ip"] = "127.0.0.1"
+    nodes = [
         Node(
             package="roboteq_driver",
             executable="roboteq_node",
@@ -76,6 +83,17 @@ def _launch_setup(context, *args, **kwargs):
             parameters=[teleop_params, teleop_overrides],
         ),
     ]
+    if gamepad:
+        nodes.append(
+            Node(
+                package="gamepad_udp_sender",
+                executable="gamepad_udp_sender",
+                name="gamepad_udp_sender",
+                output="screen",
+                parameters=[gamepad_params],
+            )
+        )
+    return nodes
 
 
 def generate_launch_description():
@@ -88,6 +106,9 @@ def generate_launch_description():
         [
             arg("roboteq_params", os.path.join(config, "roboteq.yaml"), "Roboteq driver parameters"),
             arg("teleop_params", os.path.join(config, "udp_teleop.yaml"), "UDP teleop parameters"),
+            arg("gamepad", "false", "Also read the gamepad attached to this PC (gamepad_udp_sender)"),
+            arg("gamepad_params", os.path.join(config, "gamepad_udp_sender.yaml"),
+                "Gamepad sender parameters"),
             # 0.40 / x2 = 0.80 m/s are the limits of the old robot_alici.py (200 and 400 of 1000
             # of MXRPM 2865 on a 15:1 gearbox and 0.10 m wheels).
             arg("normal_speed", 0.50, "Per-wheel speed at full stick, m/s"),

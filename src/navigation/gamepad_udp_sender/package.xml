@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>gamepad_udp_sender</name>
+  <version>0.1.0</version>
+  <description>
+    Reads a gamepad attached to the robot PC over Bluetooth (evdev)
+    and sends the signed UDP packets of udp_teleop, with the controls of the old
+    laptop_gonderici.py. Shows the drive state on the light bar and detects a lost link
+    from the motion sensor stream.
+  </description>
+  <maintainer email="yavuzcengiz.9304@gmail.com">agv</maintainer>
+  <license>Apache-2.0</license>
+
+  <depend>rclpy</depend>
+  <depend>rcl_interfaces</depend>
+  <depend>udp_teleop</depend>
+  <depend>python3-evdev</depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
