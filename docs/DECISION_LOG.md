@@ -28,7 +28,7 @@ Tarih: 2026-10-24. Branch: `control`. Ana branch: `main`.
 | `?T` | iki değer döndürür (MCU + bir ısı emici), 3 değil | [ÖLÇÜLDÜ] |
 | `?A` | amper x10 | kılavuz + [ÖLÇÜLDÜ] |
 | Robotun ağı | şu an `10.42.0.225/24` (DHCP, `enp1s0`); kullanıcı **192.168.1.14** istiyor | kullanıcı ayarlayacak |
-| IMU | RealSense IMU'su planlı, henüz entegre değil | planlı |
+| IMU | D455'in IMU'su; `realsense.yaml`'da açık, EKF girdisi planlı | sahada denenmedi |
 | Navigasyon (Nav2) | bu branch'te **kapsam dışı**, kesinleşmedi | kullanıcı kararı |
 
 Kaynaklar `archive/` altında (git'te takipsiz): `Roboteq Controllers User Manual v3.0c.pdf`,
@@ -138,7 +138,7 @@ Kaynaklar `archive/` altında (git'te takipsiz): `Roboteq Controllers User Manua
   `src/sensors/` yerine `hardware` seçildi: enkoderle (roboteq_driver) aynı katman, ENVIRONMENT_RULES
   değişmez; füzyon/EKF ileride `src/localization/` altında ayrı paket olacak.
 - URDF ve sensör montaj konumları ayrı `src/description` paketinde (`config/robot.yaml`), statik
-  TF'in tek kaynağı. Kamera şimdi D435, sonra D455i: `camera_model` argümanıyla seçilir.
+  TF'in tek kaynağı. (Kamera sonradan yalnızca D455 oldu; `camera_model` argümanı kalktı, bkz. K9.)
 - Her pakette ≤30 satır `README.txt`; ayrıntı paket içi `docs/*.md`. Eski README.md'ler içerikleri
   değiştirilmeden `docs/KULLANIM.md` / `docs/YAPI.md` olarak taşındı. Kurallar: CONVENTIONS §7 ve §9.
 - `ament_pep257` Google docstring kuralıyla (`--convention google`) çalıştırılır; varsayılan "ament"
@@ -234,4 +234,10 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
 - Yeni üst katman `src/calibration/`: `odom_calibration` buraya taşındı; sensör ortak kalibrasyonu
   (`sensor_calibration`, lidar-kamera) planlı. `localization` EKF gelince açılır.
 - Hokuyo UAM-05LP-T301: `urg_node` uyumluluğu doğrulanmadı; `urg_node2` UAM-05LP'yi destekliyor.
-- RealSense D435 seri no: 913522070985 (`realsense.yaml`).
+- RealSense D435 seri no 913522070985 idi; D435 kullanımdan kalktı (K9), D455 seri no bilinmiyor.
+
+### K9. D455 geçişi (`Sensor-Check` branch'i, 2026-10-30)
+- **Kamera yalnızca D455'tir** (IMU'lu). D435 her yerden kaldırıldı: `camera_model` argümanı yok,
+  URDF doğrudan `sensor_d455` makrosunu kullanır, `realsense.yaml` `device_type: d455`, gyro/accel açık,
+  `unite_imu_method: 2`. **D455 seri no bilinmiyor** (`serial_no` boş = takılı tek kamera). Montaj
+  değerleri (`robot.yaml` camera) D435 için ölçülmüştü; D455 vidası için teyit edilecek.

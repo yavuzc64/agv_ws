@@ -2,16 +2,15 @@ description
 
 BLUF: AGV'nin URDF tanımı ve sensör montaj konumları; statik TF ağacının tek kaynağı.
 Durum: iskelet. Sensör konumları ve gövde ölçüleri ölçülmedi (robot.yaml'da OLCULECEK).
-Kök çerçeve base_link (roboteq_driver odom -> base_link yayınlar); base_footprint onun çocuğu.
+Kök çerçeve base_link (roboteq_driver odom -> base_link yayınlar); base_footprint onun çocuğu. Kamera D455.
 
 HIZLI BAŞLANGIÇ
   ros2 launch description description.launch.py                  # robot_state_publisher
-  ros2 launch description description.launch.py rviz:=true camera_model:=d455
+  ros2 launch description description.launch.py rviz:=true
 
 ARAYÜZ
   /robot_description, /tf_static          yayın (robot_state_publisher)
   /joint_states                           girdi, roboteq_driver'dan (tekerlek açıları)
-  arg camera_model  d435 | d455           RealSense makrosu (realsense2_description)
   arg robot_file    config/robot.yaml     geometri ve sensör konumları [m, rad]
 
 DOSYALAR

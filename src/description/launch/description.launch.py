@@ -16,7 +16,7 @@
 
 Kullanim:
     ros2 launch description description.launch.py
-    ros2 launch description description.launch.py camera_model:=d455 rviz:=true
+    ros2 launch description description.launch.py rviz:=true
 """
 import os
 
@@ -42,14 +42,11 @@ def generate_launch_description() -> LaunchDescription:
     robot_description = ParameterValue(
         Command([
             'xacro ', os.path.join(share, 'urdf', 'agv.urdf.xacro'),
-            ' camera_model:=', LaunchConfiguration('camera_model'),
             ' robot_file:=', LaunchConfiguration('robot_file'),
         ]),
         value_type=str,
     )
     return LaunchDescription([
-        DeclareLaunchArgument(
-            'camera_model', default_value='d435', description='RealSense modeli: d435 | d455'),
         DeclareLaunchArgument(
             'robot_file', default_value=os.path.join(share, 'config', 'robot.yaml'),
             description='Geometri ve sensor montaj dosyasi'),

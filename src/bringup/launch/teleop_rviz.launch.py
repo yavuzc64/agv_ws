@@ -32,17 +32,10 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription(
         [
             DeclareLaunchArgument(
-                "camera_model", default_value="d435", description="RealSense modeli: d435 | d455"
-            ),
-            DeclareLaunchArgument(
                 "sensors", default_value="false", description="Lidar ve kamera da acilsin mi"
             ),
             _include("bringup", "manual_drive.launch.py"),
-            _include(
-                "description",
-                "description.launch.py",
-                {"rviz": "true", "camera_model": LaunchConfiguration("camera_model")},
-            ),
+            _include("description", "description.launch.py", {"rviz": "true"}),
             _include(
                 "hokuyo_bringup",
                 "hokuyo.launch.py",

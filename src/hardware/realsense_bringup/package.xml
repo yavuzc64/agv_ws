@@ -3,7 +3,7 @@
 <package format="3">
   <name>realsense_bringup</name>
   <version>0.1.0</version>
-  <description>Configuration and launch for the Intel RealSense depth camera (D435 now, D455i planned) via realsense2_camera.</description>
+  <description>Configuration and launch for the Intel RealSense depth camera (D455, with IMU) via realsense2_camera.</description>
   <maintainer email="yavuzcengiz.9304@gmail.com">agv</maintainer>
   <license>Apache-2.0</license>
 

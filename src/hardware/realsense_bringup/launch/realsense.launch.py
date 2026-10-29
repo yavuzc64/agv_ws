@@ -14,8 +14,7 @@
 
 """RealSense kamerayi realsense2_camera'nin rs_launch.py'si ile baslatir.
 
-Ayarlarin tamami config/realsense.yaml'dadir; D435'ten D455i'ye geciste yalnizca o dosya
-degisir. Kullanim:
+Ayarlarin tamami config/realsense.yaml'dadir. Kullanim:
     ros2 launch realsense_bringup realsense.launch.py
     ros2 launch realsense_bringup realsense.launch.py config_file:=/yol/ozel.yaml
 
