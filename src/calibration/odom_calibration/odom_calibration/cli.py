@@ -338,7 +338,7 @@ def run_session(specs: List[scenarios.RunSpec], args: argparse.Namespace, node: 
             return 3
         say(f'  Tamam. Kaydedildi: {name}.csv / {name}.json')
         if not args.no_prompt:
-            record['physical'] = prompts.ask_form(spec.measure, input_fn, say)
+            record['physical'] = prompts.ask_form(spec.measure, input_fn, say, meta)
             record['suggestion'] = calibration.suggest(spec.measure, meta, summary,
                                                        record['physical'], params)
             runlog.write_json(os.path.join(directory, name + '.json'), runlog.clean(record))
@@ -361,7 +361,7 @@ def cmd_measure(args: argparse.Namespace, input_fn: Callable[[str], str] = input
         say(f'Bulunamadi: {path}')
         return 2
     record = runlog.read_json(path)
-    record['physical'] = prompts.ask_form(record['measure'], input_fn, say)
+    record['physical'] = prompts.ask_form(record['measure'], input_fn, say, record['meta'])
     record['suggestion'] = calibration.suggest(record['measure'], record['meta'],
                                                record['summary'], record['physical'],
                                                record['params'])

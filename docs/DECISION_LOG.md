@@ -259,3 +259,19 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
   doğrulandı. IMU'nun `camera_imu_optical_frame` TF'i yalnızca kamera çalışırken vardır.
 - RViz (`agv.rviz`): `Map`, `EKF Odometry` (açık) ve `Wheel Odometry` (kapalı) eklendi;
   `description.launch.py` `fixed_frame:=` argümanıyla sabit çerçeveyi değiştirir (varsayılan `odom`).
+
+### K10. Kalibrasyon ölçümü: yere göre ve açı ölçersiz (`Odometry` branch'i, 2026-10-30)
+- **Referans yerdir, araç değil.** Operatör yerdeki başlangıç çizgilerine (y = `A_sol`–`A_sağ` çizgisi, x = orta
+  noktadan gönyeyle çizilen dik) göre bitiş işaretlerinin koordinatını ölçer; `odom − ölçülen` farkını program
+  alır (`pose_error_in_start_frame`, değişmedi). İşaret = tekerlek dış yüzü, mil hizası, dikey izdüşüm (kullanıcı
+  yöntemi, doğru bulundu; koşul: aynı nokta, aynı mil çizgisi, dikey izdüşüm).
+- **Eldeki aletler:** lazer metre, şerit, 90° gönye, kalem; açı ölçer yok. Derece girişi yerine alanlarda `?`
+  yazılır; `marks.py` `B_sol`/`B_sağ` (x, y) değerlerinden orta nokta, yön (`atan2(-dx, dy)`), merkez kayması ve
+  kalan açıyı hesaplar. Düz koşuda `x` `d_left`/`d_right`'tan türetilir.
+- **Kendi kendine kontrol:** araç katı olduğundan `|B_sol B_sağ|` baştaki `|A_sol A_sağ|`'a eşit çıkmalı;
+  `MAX_TRACK_MISMATCH_M` = 5 mm (şerit ±2 mm'nin ~2 katı, **tahmin**, alet doğruluğu teyit edilmedi) aşılırsa
+  `DIKKAT`. Girilen koordinatlar `physical.mark_*` olarak JSON'a yazılır.
+- **`residual_deg` işaretli:** dönüş yönünde artı, tam turun gerisinde eksi (`rotation_from_turns` zaten doğru
+  işliyordu; yalnızca "0-360" metni yanlıştı). Tam tur en yakın tam tura yuvarlanır.
+- **Dondurulanlar:** T1-T8 senaryoları, `FORMS` anahtarları ve alan sayısı, öneri/UMBmark formülleri, mevcut
+  testler (yalnızca yeni `test_marks.py` eklendi). Sahada denenmedi [SAHTE: yalnızca sentetik pozlarla test].

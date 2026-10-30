@@ -33,7 +33,7 @@ yüklü araçta bozulur (lastik ezilir, yarıçap küçülür). Farklı yük iç
 - [ ] Batarya dolu; `ros2 topic echo /battery_state --once` voltajı not et (aşağıdaki kayıt formu).
 - [ ] Lastik basıncı/durumu iki tekerlekte aynı (ölçüp yaz). Zemin cinsi yazılı.
 - [ ] Yük ve ağırlık dengesi yazılı.
-- [ ] Zeminde işaretleme malzemesi: tebeşir/bant, şerit metre (≥ 5 m), iki mil ya da çubuk, açı ölçer ya da telefon uygulaması, telefonla video.
+- [ ] Zeminde işaretleme malzemesi: tebeşir/bant, şerit metre (≥ 5 m), iki mil ya da çubuk, lazer mesafe ölçer, 90° gönye, telefonla video.
 - [ ] Alanın köşeleri ve başlangıç çizgisi bantla işaretli (bkz. Bölüm 2).
 
 **Ortak kural.** Testler **sürücü tek başına** çalışırken yapılır, `manual_drive` ile değil, çünkü
@@ -110,11 +110,11 @@ Elle komut süreye bağlıdır, tekrarlanabilir değildir; kayıt için `ros2 ba
 Odometriyi gerçekle karşılaştırmanın en temiz yolu **tekerlek temas noktalarını işaretlemek**:
 
 1. Aracı başlangıç konumunda durdur. Her tekerleğin yere değdiği noktanın **hizasını** zemine işaretle
-   (çubuk/çekül ya da tekerleğin ortasına dik inen bir cetvelle): `A_sol`, `A_sağ`.
+   (gönye/çekül ile dikey izdüşüm; tekerleğin dış yüzü, mil hizası): `A_sol`, `A_sağ`. Bunları birleştiren çizgi y ekseni, orta noktadan gönyeyle çizilen dik x eksenidir (başlangıç çizgileri).
 2. Test sonunda araç durunca aynısını yap: `B_sol`, `B_sağ`.
 3. Ölç: `|A_sol B_sol|`, `|A_sağ B_sağ|` (her tekerleğin gittiği **mesafe**, düz testte kiriş = yol),
    `|A_sol A_sağ|` ve `|B_sol B_sağ|` (iz genişliği kontrolü, ≈ 0.535 olmalı).
-4. Aracın bitiş **yönü**: `B_sol → B_sağ` doğrusunun, `A_sol → A_sağ` doğrusuna göre açısı.
+4. Aracın bitiş **yönü** ve konumu: `B_sol` ve `B_sağ`'ın başlangıç çizgilerine göre `x`, `y` koordinatları (gönye ile dik indirilir, lazer/şerit). Yön, `B_sol → B_sağ` vektöründen hesaplanır; açı ölçer gerekmez (saha manueli, Bölüm 6, `?` girişi). Fark referansı yerdir, araç değil; `odom − ölçülen` farkını program alır.
 
 Bu yöntem sol ve sağ tekerleği **ayrı** ölçtüğü için `wheel_radius`'u ve sol/sağ farkını doğrudan verir:
 tekerlek yarıçapı = ölçülen mesafe ÷ `joint_states` açı değişimi (rad). Şerit metre okuma hatası ±2 mm
@@ -193,7 +193,7 @@ Araç zemine işaretli bir noktada yerinde dönecek. Tekerlek temas noktaların�
 (`--rotations --rate --repeat --dir`). T3'ten sonra, yeni `wheel_radius` sürücüye işlenmişken yap.
 
 Ölçülecek:
-- **Gerçek dönüş açısı**: araç üzerine bir ok/çubuk bağla ya da başlangıç ve bitiş **yönünü** zemine çizgiyle işaretle ve tam turu (tur sayısı) say; kalan açıyı açı ölçerle (± 1°) oku. Video çekmek yararlı.
+- **Gerçek dönüş açısı**: araç üzerine bir ok/çubuk bağla ya da başlangıç ve bitiş **yönünü** zemine çizgiyle işaretle ve tam turu (tur sayısı) say; kalan açıyı işaret koordinatlarından hesaplat (`?` girişi; açı ölçer gerekmez, 2 mm okuma hatasıyla yaklaşık 1°'den iyi). Kalan açı işaretlidir: dönüş yönünde artı, tam turun gerisinde kalındıysa eksi. Video çekmek yararlı.
 - Program odom `yaw` değişimini sarmalamadan biriktirir (2 tur = 720°) ve `joint_states`'ten de hesaplar.
   Ölçüm olarak **tam tur sayısı** ve **kalan açı** (dönüş yönünde) girilir; öneri `track_width_suggested_m`.
 - Dönüş merkezinin kayması: bitiş noktası ile başlangıç noktası arası (m).
@@ -305,11 +305,11 @@ Batarya voltajı (başlangıç / bitiş):
 Koşu adı:             T3_1
 
 Dört nokta ölçümleri (m, ±0.002):
-  |A_sol B_sol| =        |A_sağ B_sağ| =
-  |A_sol A_sağ| =        |B_sol B_sağ| =
-Bitiş yönü (° , + saat yönünün tersi, başlangıca göre):
-Yanal sapma (m, + sol):
-Dönüş testlerinde: gerçek dönüş (tur + °):
+  |A_sol B_sol| =        |A_sağ B_sağ| =        (pozitif)
+  a = |A_sol A_sağ| =    |B_sol B_sağ| =        (kontrol: a'ya eşit olmalı)
+Bitiş koordinatları, başlangıç çizgilerine göre (x ileri +, y sol +):
+  B_sol: x =        y =          B_sağ: x =        y =
+Dönüş testlerinde: sayılan tam tur (kalan açıyı program `?` ile hesaplar):
 Odom son değerleri (program yazar): x =      y =      yaw =
 joint_states açı farkı (rad):  sol =    sağ =
 Diagnostics: bayraklar (motor/fault) =            nacks/bad_lines/glitches =

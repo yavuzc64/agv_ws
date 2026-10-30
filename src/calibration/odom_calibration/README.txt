@@ -21,10 +21,10 @@ TESTLER
   test/unit (ROS'suz, lint dahil), test/integration (sahte robotla, ~4 dk, ROS_DOMAIN_ID=92, localhost).
 
 KISITLAR
-  Güvenlik abort'ları (diagnostics ERROR, link, odom, uzaklık, süre, Ctrl+C) docs'ta. 0.45 m/s üstü
-  --allow-fast ister. UMBmark ortalama yarıçap ölçeğini 1 varsayar: önce T3'ü işleyin.
+  Ölçüm yerdeki başlangıç çizgilerine göredir; açı ölçer gerekmez, konum/açı sorusunda ? yazın.
+  0.45 m/s üstü --allow-fast ister. UMBmark ortalama yarıçap ölçeğini 1 varsayar: önce T3'ü işleyin.
 
 AYRINTI
   docs/SAHA_MANUELI.md   saha manueli (komutlar, ölçüm, acil durumda devam)
-  docs/KULLANIM.md       saha talimatı  |  docs/GROUND_TESTS.md  test planı ve gerekçeler
+  docs/KULLANIM.md       saha talimatı, abort nedenleri  |  docs/GROUND_TESTS.md  test planı ve gerekçeler
   docs/YAPI.md           modüller, testlerin kapsamı

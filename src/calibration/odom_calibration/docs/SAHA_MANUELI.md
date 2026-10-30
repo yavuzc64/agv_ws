@@ -28,8 +28,8 @@ systemctl is-active agv-alici.service
 ```
 
 - ☐ Elle sürüş (`manual_drive`) **kapalı**. Açıksa program başlamayı reddeder, çünkü iki program aynı anda komut vermeye çalışır.
-- ☐ Malzeme hazır: şerit metre (en az 5 m), tebeşir ya da bant, çekül ya da çubuk, açı ölçer ya da telefon, kâğıt ve kalem, telefonla video.
-- ☐ Test alanının köşeleri ve başlangıç çizgisi bantla işaretli.
+- ☐ Malzeme hazır: şerit metre (en az 5 m), **lazer mesafe ölçer**, **90° gönye**, kalem (ince uçlu), çekül ya da çubuk, bant, kâğıt, telefonla video. **Açı ölçer gerekmez**: açı, işaret koordinatlarından hesaplanır.
+- ☐ Test alanının köşeleri bantla işaretli. Başlangıç çizgileri her koşuda yeniden çizilir (Bölüm 6, ölçüm yöntemi).
 
 ## 3. Programı başlatma
 
@@ -123,24 +123,94 @@ Fiziksel ölçümleri gir (boş bırakmak = ölçmedim):
 
 Ondalık için nokta ya da virgül yazılabilir. Ölçmediğiniz alanı Enter ile boş geçin. `q` yazarsanız kalan koşular yapılmaz.
 
-### Ölçüm yöntemi: dört nokta
+### Ölçüm yöntemi: yerdeki başlangıç çizgilerine göre
 
-1. Koşudan önce her tekerleğin yere değdiği noktanın hizasını çekül ya da çubukla zemine işaretleyin: `A_sol`, `A_sağ`.
-2. Koşudan sonra aynısını yapın: `B_sol`, `B_sağ`.
-3. `A_sol → B_sol` ve `A_sağ → B_sağ` mesafelerini ölçün (düz testte kiriş yola eşittir).
-4. Bitiş yönü: `B_sol → B_sağ` doğrusunun, `A_sol → A_sağ` doğrusuna göre açısı.
+**Neye göre ölçüyoruz?** Araca göre değil, **yere göre**. Referans, koşudan önce yere çizdiğiniz iki çizgidir. Siz hiçbir fark hesaplamazsınız: aracın bitişte yerde **nerede durduğunu** o çizgilere göre ölçüp girersiniz. "Odometri − gerçek" farkını program alır (odometri başlangıçta sıfırlanır, yani o da aynı çizgilere göre konum bildirir).
 
-Şerit metre okuma hatası ±2 mm ise 4 m'de belirsizlik ±%0.05'tir, hedefimizin çok altında. Her testi **en az 3 kez** tekrarlayın.
+**İşareti nereye koyuyoruz?** Tekerleğin **dış yüzünde**, **mil hizasındaki** noktanın zemindeki **dikey izdüşümüne** (footprint). Bu doğrudur, şu koşullarla:
+
+- Gönyeyi tekerleğin dış yüzüne dayayıp dikey tutarak (ya da çekülle) aşağı indirin; eğik bakarak işaretlemeyin.
+- **Aynı nokta** her koşuda ve iki tarafta aynı olsun (hep dış yüz, hep mil hizası). İki tekerlek aynı genişlikteyse iki işaretin orta noktası mil orta noktasıdır; odometri de bu noktayı izler.
+- İki işaret **aynı mil çizgisinde** olsun: onları birleştiren çizgi aracın ilerleme yönüne dik.
+- İki işaret arası mesafe (`a`) dış yüz mesafesidir; 0.535 m'lik iz genişliği (temas merkezleri) ile **karşılaştırılmaz**. Yalnızca kendi içinde kontrol içindir (aşağıda).
+
+**Her koşudan önce (başlangıç çizgileri):**
+
+1. Aracı başlangıç konumunda durdurun. İki dış yüz noktasını işaretleyin: `A_sol`, `A_sağ` ("sol" aracın önüne bakınca solu; ön, aracın `/cmd_vel` artı yönündeki tarafıdır).
+2. `A_sol` ile `A_sağ`'ı düz bir çizgiyle birleştirin. Bu çizgi **y ekseni**dir (sola doğru artı). `a = |A_sol A_sağ|` ölçüp not edin.
+3. Çizginin orta noktasını bulun (`a / 2`). Gönyeyle buradan aracın gideceği yöne dik bir çizgi çizin: **x ekseni** (aracın başlangıçtaki önüne doğru artı).
+   - T3/T6: x çizgisi koşunun gideceği yönde 4.5 m (ileri koşuda önde, geri koşuda arkada).
+   - T4, T5, T7: x çizgisini iki yöne 1 m çizin (araç başlangıcın önünde ya da gerisinde bitebilir).
+
+**Her koşudan sonra:**
+
+4. Araç durunca aynı iki noktayı aynı yöntemle işaretleyin: `B_sol`, `B_sağ`.
+5. Her `B` noktasından x çizgisine gönyeyle bir dik indirin:
+   - **x** = dikin x çizgisini kestiği yerin orijine uzaklığı (ileri artı, geri eksi),
+   - **y** = dikin uzunluğu (x çizgisinin soluysa artı, sağıysa eksi).
+   - 1.5 m üstü mesafeleri lazerle, kısa olanları şeritle ölçün. Her değeri iki kez okuyun. İlk kullanımda iki aleti aynı 2-4 m'de karşılaştırın; 3 mm'den fazla fark varsa şeridi esas alın.
+6. Programın sorusunda `?` yazın ve istediklerini girin (aşağıda).
+
+### Hangi testte ne girilir?
+
+<!-- w: 14,46,40 -->
+| Test | Zorunlu | `?` ile hesaplanan |
+|---|---|---|
+| T3, T6 | `d_left` = `\|A_sol B_sol\|`, `d_right` = `\|A_sağ B_sağ\|` (her zaman **pozitif**, geri koşuda da). Yarıçap önerisi yalnızca bunlardan çıkar. | Yön ve yanal sapma (isteğe bağlı çapraz kontrol): `?` yazınca `a`, `y_sol`, `y_sağ` sorulur; `x` değerleri mesafelerden türetilir. |
+| T4 | Tam tur sayısı (en yakın tam tura yuvarlayın) | Kalan açı ve merkez kayması: `?` yazınca `a`, `x_sol`, `y_sol`, `x_sağ`, `y_sağ` sorulur. |
+| T5, T7 | Bitiş konumu `x`, `y` (UMBmark yalnızca konumu kullanır) | `x`, `y`, yön: `?` yazınca `a` ve dört koordinat sorulur. |
+
+Açı ölçeriniz olmadığı için derece girmeyin; `?` yazın. Derecesini biliyorsanız (örneğin başka bir yolla ölçtüyseniz) doğrudan yazabilirsiniz.
+
+### `?` yazınca ne görürsünüz?
+
+Program size ne sorduğunu, ne hesapladığını ve kendi kontrolünü gösterir. Örnek (T4, sola dönüş, 2 tur):
+
+```
+  Tam turlardan sonra kalan açı (derece; ...) [açı ölçer yoksa ? yaz]: ?
+  Isaretlerden hesaplanacak. Baslangic cizgileri: y ekseni = A_sol ile A_sag'i birlestiren cizgi ...
+    Baslangicta |A_sol A_sag| (m; isaretler arasi, dis yuz mesafesi): 0,535
+    B_sol x (m; ...): 0,030
+    B_sol y (m; ...): 0,255
+    B_sag x (m; ...): -0,020
+    B_sag y (m; ...): -0,280
+  Isaretlerden hesap (baslangic cizgilerine gore; fark hesabini program yapar):
+    B_sol  : x=+0.030 m, y=+0.255 m
+    B_sag  : x=-0.020 m, y=-0.280 m
+    Arac orta noktasi : x=+0.005 m (ileri +), y=-0.013 m (sol +)
+    Arac yonu         : -5.34 derece (+ = sola donuk)
+    Baslangica uzaklik: 0.013 m
+    Kontrol: |B_sol B_sag| hesaplanan - |A_sol A_sag| olculen = +2.3 mm
+    Kontrol TAMAM: isaret mesafesi baslangictakiyle uyusuyor.
+  Kalan aci (sola donus yonunde): -5.34 derece. ...
+  residual_deg = -5.339 (isaretlerden hesaplandi)
+  center_shift_m = +0.013 (isaretlerden hesaplandi)
+```
+
+- **Kontrol satırı** ölçümlerinizi sınar: araç katı bir cisim olduğu için `|B_sol B_sağ|` baştaki `|A_sol A_sağ|`'a eşit çıkmalıdır. Fark **5 mm**'yi aşarsa `DIKKAT` yazar: bir değeri yanlış okumuşsunuzdur (işaret, birim ya da yanlış nokta). Değerleri kontrol edip `oc measure <koşu>` ile yeniden girin. (5 mm, şerit okuma hatası ±2 mm'nin iki katı olarak seçilmiş bir tahmindir; gerekirse birlikte ayarlarız.)
+- **Kalan açı işaretlidir:** dönüş yönünde artı. Araç 2 turdan 5° geride kaldıysa tam tur `2`, kalan açı `-5` olur; program bunu zaten böyle hesaplar. Tam turu **en yakın tam tura** göre sayın.
+- Girdiğiniz koordinatlar koşunun JSON dosyasına (`mark_*` alanları) yazılır; sonradan hesabı yeniden kontrol edebiliriz.
 
 ### İşaret kuralları
 
 <!-- w: 30,70 -->
 | Büyüklük | Kural |
 |---|---|
-| Yön (derece) | artı = sola dönmüş (saat yönünün tersi), eksi = sağa |
-| Yanal sapma | artı = sola kaymış |
-| Konum `x` (T5, T7) | başlangıç yönünde ileri, metre |
-| Konum `y` (T5, T7) | başlangıca göre sola, metre |
+| Referans | Yerdeki başlangıç çizgileri (araç değil) |
+| `x` | x çizgisi boyunca, aracın başlangıçtaki önüne doğru artı; geri koşuda eksi |
+| `y` | x çizgisine dik, sola artı, sağa eksi |
+| Yön (derece) | artı = sola dönmüş (saat yönünün tersi), eksi = sağa; başlangıç çizgilerine göre |
+| Yanal sapma | bitiş orta noktasının `y`'si; artı = sola kaymış |
+| Kalan açı (T4) | dönüş yönünde artı; tam turun gerisinde kaldıysa eksi |
+| `d_left`, `d_right` | iki işaret arası mesafe; her zaman pozitif |
+
+### Sık yapılan hatalar
+
+- Farkı kendiniz hesaplayıp girmek: girmeyin, **konumu** girin; fark programdadır.
+- Gönyeyi eğik tutmak ya da işareti tekerleğin yan duvarına bakarak koymak: dikey izdüşüm olmalı.
+- Başlangıçta bir noktayı, bitişte başka bir noktayı (örneğin iç yüz) işaretlemek.
+- Geri koşuda mesafeyi eksi yazmak: mesafe pozitif yazılır; `x`'in eksi çıktığını program kendisi bilir.
+- `x` ve `y`'yi karıştırmak: `x` çizgi boyunca, `y` çizgiye dik.
 
 ## 7. Testler
 
@@ -174,7 +244,7 @@ oc t3
 
 - **Ne yapar:** 4 m ileri, sonra 4 m geri; her yönde 3 tekrar, toplam 6 koşu. **Geri koşu bir öncekinin bitişinden başlar.**
 - **Alan:** 4.5 m düz hat.
-- **Ölçüm:** Dört nokta: sol mesafe, sağ mesafe, bitiş yönü (derece), yanal sapma (m).
+- **Ölçüm:** `d_left` ve `d_right` (`A→B` mesafeleri, pozitif). İsteğe bağlı: yön ve yanal sapma için `?` yazın (Bölüm 6).
 - **Sonuç:** `wheel_radius_left_m` ve `wheel_radius_right_m` önerileri.
 - **Hesap:** yarıçap = ölçülen mesafe ÷ tekerlek açı değişimi. Örnek: odometri 4.000 m derken sol tekerlek gerçekte 3.962 m gittiyse yarıçap `0.10 × 3.962 / 4.000 = 0.09905` m olur.
 - **Kabul:** Tekrarlar birbirinden %0.5'ten fazla ayrılmamalı. Ayrılıyorsa kalibrasyonu işlemeyin, nedeni (kayma, zemin) konuşalım.
@@ -188,8 +258,8 @@ oc t4
 ```
 
 - **Ne yapar:** Yerinde 2 tur sola, 2 tur sağa; her yönde 3 koşu, toplam 6 koşu.
-- **Hazırlık:** Aracın üstüne bir ok ya da çubuk bağlayın, başlangıç yönünü yere çizgiyle işaretleyin. Video tur saymayı kolaylaştırır.
-- **Ölçüm:** **Tam tur sayısı** (örn. 2) ve **kalan açı** (derece, dönüş yönünde, ±1°). Dönüş merkezinin kayması (m).
+- **Hazırlık:** Başlangıç çizgilerini çizin (Bölüm 6). Tur saymak için aracın üstüne bir ok ya da çubuk bağlayıp videoya almak kolaylaştırır.
+- **Ölçüm:** **Tam tur sayısı** (en yakın tam tura yuvarlayın) ve **kalan açı**: `?` yazın, program işaretlerden hesaplar (dönüş yönünde artı, geride kaldıysa eksi). Dönüş merkezinin kayması aynı hesaptan gelir.
 - **Sonuç:** `track_width_suggested_m`.
 - **Hesap:** yeni iz = iz × odometri dönüşü ÷ gerçek dönüş. Örnek: odometri 720° derken gerçek dönüş 728° ise `0.535 × 720 / 728 = 0.529` m.
 - **Not:** Tekerlek kayması etkin iz genişliğini ölçülen değerden büyük gösterebilir; bu normaldir. Sol ve sağ dönüş sonuçları farklıysa neden büyük olasılıkla sol/sağ yarıçap farkıdır.
@@ -205,7 +275,7 @@ oc t5 --dir cw
 
 - **Ne yapar:** 4 kez [3 m düz + 90° dönüş]. Araç başladığı köşeye geri dönmeye çalışır. Köşelerde elle hizalama yapılmaz; amaç hatanın birikmesini görmektir.
 - **Alan:** CCW (sola) kare başlangıcın **solunda**, CW (sağa) kare **sağında** kalır. O taraf 3.5 m boş olmalı.
-- **Ölçüm:** Her koşuda bitişte başlangıç köşesine göre `x` (ileri), `y` (sola) ve yön hatası (derece).
+- **Ölçüm:** Her koşuda bitişte başlangıç çizgilerine göre `x` (ileri), `y` (sola): `?` yazın; program işaretlerden `x`, `y` ve yönü hesaplar.
 - **Sonuç:** Her koşuda odometri − ölçülen bitiş pozu hatası. İki yönde de ölçüm girildikten sonra UMBmark önerisi hesaplanır (ROS gerekmez):
 
 ```
@@ -218,7 +288,7 @@ oc umbmark --all
 - **Hesap nasıl çalışır:** Kare, bilinen bir "gerçek" geometri için benzetilir ve ölçülen hatalara en iyi uyan iki bilinmeyen bulunur: iz genişliği (Tip A) ve sol/sağ yarıçap farkı (Tip B). İşaret kuralları kod içindedir ve benzetimle testlidir.
 - **Koşullar:** Önce T3'ü işleyin (ortalama yarıçap ölçeği 1 varsayılır). Yalnızca tamamlanmış ve konum ölçümü girilmiş koşular kullanılır; durdurulmuş koşular ve farklı geometriyle sürülmüş koşular sayılmaz (gerekirse `--session` ile ayırın).
 - **Uyarı:** Çıktı `DIKKAT` ile başlıyorsa uyum yakınsamamış ya da ölçümlerle 5 cm'den kötü uyuşuyordur; öneriye güvenmeyin, ölçümleri kontrol edin (kayma, yanlış okuma).
-- **Yön ölçümü** (±1°) isteğe bağlıdır; girilirse uyum iyileşir.
+- **Yön** isteğe bağlıdır; `?` ile işaretlerden hesaplanır (2 mm okuma hatasıyla yaklaşık 1°'den iyi) ve girilirse uyum iyileşir.
 
 CW ve CCW'yi ayrı sürmenin nedeni: iz genişliği hatası ile sol/sağ yarıçap farkı tek yönlü karede birbirini götürüp gizlenebilir. İki yönün hata kümeleri ayrışınca ikisi ayrılabilir.
 
@@ -228,7 +298,7 @@ CW ve CCW'yi ayrı sürmenin nedeni: iz genişliği hatası ile sol/sağ yarıç
 oc t6
 ```
 
-T3'ün aynısı; 0.10, 0.30 ve 0.40 m/s hızlarda ikişer tekrar, her biri ileri ve geri (toplam 12 koşu). Ölçüm T3 ile aynıdır (dört nokta). Yüksek hızda hata büyüyorsa kayma vardır.
+T3'ün aynısı; 0.10, 0.30 ve 0.40 m/s hızlarda ikişer tekrar, her biri ileri ve geri (toplam 12 koşu). Ölçüm T3 ile aynıdır (`d_left`, `d_right`). Yüksek hızda hata büyüyorsa kayma vardır.
 
 ### T7: daire (10 dk)
 
@@ -238,7 +308,7 @@ oc t7
 
 - **Ne yapar:** 0.20 m/s hızla ve 0.30 rad/s dönüş hızıyla yaklaşık 0.67 m yarıçaplı daireyi 2 tur döner; önce sola, sonra sağa.
 - **Alan:** Dairenin bulunduğu yan (CCW'de sol, CW'de sağ) yaklaşık 1.5 m çapında boş olmalı.
-- **Ölçüm:** Bitişte başlangıca göre `x`, `y` ve yön; işaretlediyseniz dairenin çapı.
+- **Ölçüm:** Bitişte başlangıç çizgilerine göre `x`, `y` ve yön: `?` yazın; işaretlediyseniz dairenin çapı.
 
 ### T8: durma testleri (20 dk)
 
@@ -324,11 +394,12 @@ Programın sormadığı bilgiler için (yük, lastik, zemin, batarya) bu formu k
 | Lastik basıncı (sol / sağ) | |
 | Zemin | |
 | Batarya voltajı (başlangıç / bitiş) | |
-| Sol tekerlek mesafesi (m) | |
-| Sağ tekerlek mesafesi (m) | |
-| Bitiş yönü (derece, artı = sola) | |
-| Yanal sapma (m, artı = sola) | |
-| Dönüş testinde tam tur ve kalan açı | |
+| `a` = `\|A_sol A_sağ\|` (m) | |
+| `d_left` = `\|A_sol B_sol\|` (m, pozitif) | |
+| `d_right` = `\|A_sağ B_sağ\|` (m, pozitif) | |
+| `B_sol` x, y (m; x ileri +, y sol +) | |
+| `B_sağ` x, y (m; x ileri +, y sol +) | |
+| Dönüş testinde sayılan tam tur | |
 | Gözlem notu (kayma, ses, sarsıntı) | |
 
 ## 9. Acil durumda durdurdum, devam etmek istiyorum
