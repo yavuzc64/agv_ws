@@ -10,7 +10,7 @@ HIZLI BAŞLANGIÇ
 
 ARAYÜZ
   /cmd_vel        geometry_msgs/Twist      çıktı, 20 Hz; her çıkışta sıfır komut
-  /odom, /joint_states, /diagnostics       girdi, roboteq_driver'dan
+  /wheel_odom, /joint_states, /diagnostics girdi, roboteq_driver'dan
   reset_odometry, get_parameters           sürücü servisleri (okunamazsa varsayılanlar)
   ~/agv_ws/test_logs/<oturum>/             CSV + JSON kayıtlar, results.jsonl
 

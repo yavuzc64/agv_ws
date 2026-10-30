@@ -272,7 +272,7 @@ Aşağıdakilerden biri olursa araç **hemen sıfır komut** alır ve koşu `DUR
 | `diagnostics ERROR` / `controller fault flags` | Controller'da hata ya da e-stop var. | Nedeni bul; e-stop ise bırak ve `clear_faults`. |
 | `motor chN flag LoopError` / `Stall` | Motor hedef hıza ulaşamıyor ya da sıkıştı. | Tekerleği, yükü ve zemini kontrol et; haber ver. |
 | `controller link is '...'` | Sürücü ile controller arası bağlantı yok. | Terminal A'daki loga bak. |
-| `no /odom` / `no /diagnostics` | Sürücüden veri gelmiyor. | Sürücü çalışıyor mu? |
+| `no /wheel_odom` / `no /diagnostics` | Sürücüden veri gelmiyor. | Sürücü çalışıyor mu? |
 | `... m from the start` | Araç izin verilen alanın dışına çıkıyordu. | Konumu ve yönü kontrol et. |
 | `no motion measured` | Komut var ama araç gitmiyor. | E-stop basılı mı, tekerlek takılı mı? |
 | `time limit` / `did not finish` | Beklenenden çok uzun sürdü. | Kayma, takılma? |

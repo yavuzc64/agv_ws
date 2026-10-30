@@ -33,7 +33,7 @@ Odometry::update(stamp_ns, left, right)               diff_drive.hpp:124-191
    |   yay modeli -> x, y, yaw
    |   pencereli hız -> v, w, left_vel, right_vel
    v
-OdomSnapshot  --(mutex altında kopya)-->  publishOdometry -> /odom, /joint_states, TF
+OdomSnapshot  --(mutex altında kopya)-->  publishOdometry -> /wheel_odom, /joint_states, TF
 ```
 
 ## 3. Sayaçtan metreye: `Geometry` (`:15-27`)

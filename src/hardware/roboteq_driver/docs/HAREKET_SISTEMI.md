@@ -2,7 +2,7 @@
 
 **BLUF:** `roboteq_driver` iki yönlü bir köprüdür. Aşağı yönde `/cmd_vel` (m/s, rad/s) komutunu
 rampalayıp sınırlayarak Roboteq SBL2360T'ye motor RPM olarak gönderir. Yukarı yönde enkoder
-sayaçlarını okuyup `/odom`, `/joint_states` ve (isteğe bağlı) `odom -> base_link` TF'ine çevirir.
+sayaçlarını okuyup `/wheel_odom`, `/joint_states` ve (isteğe bağlı) `odom -> base_link` TF'ine çevirir.
 Teker odometrisinin **matematiği** tek dosyadadır (`diff_drive.hpp`, bkz. [DIFF_DRIVE.md](DIFF_DRIVE.md));
 o matematiği besleyen sayaç, zaman damgası ve işaret düzeltmesi ise diğer dosyalardan gelir.
 
@@ -14,7 +14,7 @@ o matematiği besleyen sayaç, zaman damgası ve işaret düzeltmesi ise diğer 
 ```
                     KOMUT YOLU (aşağı)                                GERİ BİLDİRİM YOLU (yukarı)
 
-  /cmd_vel (Twist)                                            /odom  /joint_states  /tf  /diagnostics
+  /cmd_vel (Twist)                                            /wheel_odom  /joint_states  /tf  /diagnostics
       |                                                            ^
       v                                                            |
   RoboteqNode::onCmdVel ---> RoboteqNode::onControl (50 Hz) --> RoboteqNode::publishOdometry
@@ -81,7 +81,7 @@ Katman kuralı: yukarıdan aşağı bağımlılık vardır (`node -> client -> s
    başladığı an** olarak hesaplanır: okuma anı (`now()`) eksi satırın arkasında kuyruğa girmiş baytların hat
    süresi, eksi satırın kendi uzunluğunun hat süresi, eksi `stamp_latency`. Bayt süresi 8N1'de 10 bit/bayt:
    115200 baud'da ~86.8 us (`roboteq_client.cpp:48`, `:419-433`, `:455-457`). Saat `get_clock()->now()`'dur
-   (node `cc.clock` ile verir), yani `/odom.header.stamp` yayın anı değil **ölçüm anıdır**.
+   (node `cc.clock` ile verir), yani `/wheel_odom.header.stamp` yayın anı değil **ölçüm anıdır**.
 4. **Kanal ve işaret.** `onCounts` (`roboteq_node.cpp:174-187`) ham `counts[0..1]` (kanal 1, 2) değerlerini
    `left_channel/right_channel` ile sol/sağa eşler (projede ch1 = sağ, ch2 = sol), `*_encoder_sign` ile
    işaret düzeltir (int32 taşmasına dayanıklı 0u-c ile), sonra `Odometry::update` çağırır.
@@ -89,10 +89,10 @@ Katman kuralı: yukarıdan aşağı bağımlılık vardır (`node -> client -> s
 5. **Matematik.** `Odometry::update` (`diff_drive.hpp:124-191`): sayaç farkı -> metre -> `ds`, `dth` -> yay modeliyle poz
    -> pencereli hız. Ayrıntı: [DIFF_DRIVE.md](DIFF_DRIVE.md).
 6. **Yayın.** `publishOdometry` (`roboteq_node.cpp:249-296`) 50 Hz'lik komut zamanlayıcısı içinde, yeni örnek
-   varsa (`seq` değişmişse) `/odom`, `/joint_states` ve isteğe bağlı TF yayınlar. Poz her örnekte (~100 Hz)
+   varsa (`seq` değişmişse) `/wheel_odom`, `/joint_states` ve isteğe bağlı TF yayınlar. Poz her örnekte (~100 Hz)
    güncellenir, yayın ise en çok 50 Hz'dir.
 
-`/odom` içeriği: `frame_id=odom`, `child_frame_id=base_link`; pozda `x`, `y` ve yönelim yalnızca `z`,`w`
+`/wheel_odom` içeriği: `frame_id=odom`, `child_frame_id=base_link`; pozda `x`, `y` ve yönelim yalnızca `z`,`w`
 kuaterniyon bileşenleri (`qz = sin(yaw/2)`, `qw = cos(yaw/2)`); twistte `linear.x`, `angular.z`; kovaryans
 yalnızca köşegen, `roboteq.yaml`'dan sabit. `/joint_states`: `left_wheel_joint`, `right_wheel_joint`
 (birikmiş açı rad ve hız rad/s).

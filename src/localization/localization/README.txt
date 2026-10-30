@@ -12,7 +12,7 @@ HIZLI BAŞLANGIÇ
   ros2 launch localization localization.launch.py slam:=false        # yalnız EKF
 
 ARAYÜZ
-  /odom, /camera/camera/imu     EKF girdisi (yalnız hız ve yaw hızı, mutlak poz yok)
+  /wheel_odom, /camera/camera/imu   EKF girdisi (yalnız hız ve yaw hızı, mutlak poz yok)
   /scan                         slam_toolbox girdisi (EKF'ye girmez)
   /odometry/filtered            çıktı, nav_msgs/Odometry (EKF)
   odom -> base_link, map -> odom, /map   çıktı (EKF, slam_toolbox)

@@ -63,7 +63,7 @@ Visualization Manager:
       Name: Wheel Odometry
       Enabled: false
       Topic:
-        Value: /odom
+        Value: /wheel_odom
       Keep: 50
       Shape:
         Color: 255; 170; 0

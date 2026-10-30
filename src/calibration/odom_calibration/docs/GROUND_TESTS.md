@@ -102,7 +102,7 @@ estop() { ros2 service call /roboteq_driver/emergency_stop std_srvs/srv/Trigger;
 clear_estop() { ros2 service call /roboteq_driver/clear_faults std_srvs/srv/Trigger; }
 ```
 
-Elle komut süreye bağlıdır, tekrarlanabilir değildir; kayıt için `ros2 bag record /odom /joint_states /diagnostics /cmd_vel`.
+Elle komut süreye bağlıdır, tekrarlanabilir değildir; kayıt için `ros2 bag record /wheel_odom /joint_states /diagnostics /cmd_vel`.
 </details>
 
 ## 2. Ölçüm yöntemi: dört nokta işaretleme
@@ -147,7 +147,7 @@ testler, kalibrasyonlar sonra, doğrulamalar en sonda.
 Sonuçta `pass: True/False` yazar (aşağıdaki eşikler).
 
 Gözlenecek / kaydedilecek:
-- `/odom` x, y, yaw 60 sn sonunda **değişmemeli** (sıfıra yakın, <1 mm / <0.1°).
+- `/wheel_odom` x, y, yaw 60 sn sonunda **değişmemeli** (sıfıra yakın, <1 mm / <0.1°).
 - Diagnostics: `count_sample_rate_hz` ≈ 100, `bad_lines`, `nacks`, `odom_glitches` = 0, `link: Running`.
 - `battery_v`, sıcaklıklar (`temp_mcu_c`, `temp_heatsink_1_c`) ve `motor_amps_ch*` (durağan akım).
 - Elle tekerleğe dokunma: motor sıfır hıza kilitli, sayaç oynamamalı.
@@ -160,7 +160,7 @@ Beklenmeyen: odom kayması varsa enkoder gürültüsü ya da bozuk sayaç. Dur v
 araç yerine döner). Seçenekler: `--speeds 0.1,0.2 --repeat 2 --hold 6`. Program kararlı bölümün
 odom hızını ve motor RPM'ini komutla karşılaştırır (`speed_error_pct`, `rpm_ch*_error_pct`).
 Gözlenecek:
-- `/odom` `twist.linear.x` komutlanan hıza oturuyor mu (kararlı değer).
+- `/wheel_odom` `twist.linear.x` komutlanan hıza oturuyor mu (kararlı değer).
 - Diagnostics: `motor_rpm_ch1` ve `motor_rpm_ch2` komuta uygun mu (1.0 m/s ≈ 1432 RPM, 0.4 m/s ≈ 573 RPM).
 - `motor_flags_ch*`: **`LoopError`, `AmpLimit`, `Stall`** çıkarsa hangi hızda çıktığını yaz.
 - `motor_amps_ch*` hıza göre; sol ve sağ akımın farkı (yük dengesi/sürtünme farkı belirtisi).

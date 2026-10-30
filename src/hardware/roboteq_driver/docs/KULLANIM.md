@@ -44,7 +44,7 @@ ros2 topic pub -r 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.1}}"
 ```
 
 `cmd_vel` 0.25 sn gelmezse araç anında durur, yani `-r 20` gibi sürekli yayın gerekir.
-Odometri: `ros2 topic echo /odom`. Durum: `ros2 topic echo /diagnostics`.
+Odometri: `ros2 topic echo /wheel_odom`. Durum: `ros2 topic echo /diagnostics`.
 
 ### Ön koşullar
 
@@ -81,7 +81,7 @@ Odometri: `ros2 topic echo /odom`. Durum: `ros2 topic echo /diagnostics`.
 | Parametre | Durum | Yöntem |
 |---|---|---|
 | `gear_ratio` | **15.0, ölçüldü** | Havada, motor 14 tur döndürülüp tekerlek açısı okundu; sonra 20 tekerlek turu doğrulandı. |
-| `wheel_radius` | 0.10 m, doğrulanmadı | Yerde düz 5–10 m sür; `/odom` x mesafesi ile gerçek mesafeyi karşılaştır; `wheel_radius *= gerçek / odom`. |
+| `wheel_radius` | 0.10 m, doğrulanmadı | Yerde düz 5–10 m sür; `/wheel_odom` x mesafesi ile gerçek mesafeyi karşılaştır; `wheel_radius *= gerçek / odom`. |
 | `track_width` | **0.535 m, ölçüldü** (53.5 cm) | Orta noktalar arası şerit metre; sonra yerinde 10 tur döndür; `track_width *= odom_dönüşü / gerçek_dönüş`. |
 | `*_encoder_sign`, `*_motor_sign` | +1, örnek kodlarla uyumlu | İleri komutta ilgili sayaç düşüyorsa `-1` yap. |
 

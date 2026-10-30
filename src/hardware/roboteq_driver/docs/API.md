@@ -44,13 +44,13 @@ başka bir namespace/isim için launch'ta remap kullanın.
 
 | Topic | Tip | Hız | İçerik |
 |---|---|---|---|
-| `/odom` | `nav_msgs/Odometry` | `command_rate` (50 Hz), yeni enkoder örneği varken | Aşağıda. |
-| `/joint_states` | `sensor_msgs/JointState` | `/odom` ile aynı | `left_wheel_joint`, `right_wheel_joint`: `position` rad (başlangıçtan veya `reset_odometry`'den beri biriken), `velocity` rad/s. `effort` boş. |
+| `/wheel_odom` | `nav_msgs/Odometry` | `command_rate` (50 Hz), yeni enkoder örneği varken | Aşağıda. |
+| `/joint_states` | `sensor_msgs/JointState` | `/wheel_odom` ile aynı | `left_wheel_joint`, `right_wheel_joint`: `position` rad (başlangıçtan veya `reset_odometry`'den beri biriken), `velocity` rad/s. `effort` boş. |
 | `/battery_state` | `sensor_msgs/BatteryState` | 2 Hz | Yalnızca `voltage` (V) ve `present=true`. Diğer alanlar NaN. |
 | `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | 2 Hz | Tek `DiagnosticStatus`: [anahtarlar](#diagnostics-anahtarları). |
-| `/tf` | `tf2_msgs/TFMessage` | `/odom` ile aynı | `odom_frame` → `base_frame`, yalnızca `publish_tf: true` iken. |
+| `/tf` | `tf2_msgs/TFMessage` | `/wheel_odom` ile aynı | `odom_frame` → `base_frame`, yalnızca `publish_tf: true` iken. |
 
-#### `/odom` ayrıntıları
+#### `/wheel_odom` ayrıntıları
 
 - `header.frame_id = odom_frame` (`odom`), `child_frame_id = base_frame` (`base_link`).
 - **`header.stamp` yayın anı değildir.** Controller'ın enkoder sayaçlarını kilitlediği anın tahminidir
@@ -195,7 +195,7 @@ burada A olarak verilir.
   döndür; tekerlek açısını işaretle ölç. Oran = motor açısı / tekerlek açısı. Sonra 20 tekerlek turu
   döndürüp sayıyla doğrula. Yapıldı: 15.0 (14.96).
 - **`wheel_radius`:** Yerde düz bir mesafe sür; `wheel_radius_yeni = wheel_radius × gerçek_mesafe / odom_mesafe`.
-- **`track_width`:** Önce şerit metreyle ölç. Sonra yerinde N tur dönülüp `/odom` yaw'ına bakılır:
+- **`track_width`:** Önce şerit metreyle ölç. Sonra yerinde N tur dönülüp `/wheel_odom` yaw'ına bakılır:
   `track_width_yeni = track_width × odom_yaw / gerçek_yaw`. (Odom dönüşü fazla raporluyorsa gerçek iz geniştir.)
   Skid-steer ya da yumuşak tekerlekte etkin iz genişliği geometrik değerden büyük çıkar.
 - **İşaretler:** İleri komutta sayaç azalıyorsa ilgili `*_encoder_sign: -1`, tekerlek geri dönüyorsa
@@ -209,7 +209,7 @@ burada A olarak verilir.
 `-r` ≥ 4 Hz olmalı (`cmd_vel_timeout` 0.25 sn).
 
 **EKF (robot_localization):** `ros-jazzy-robot-localization` apt paketi gerekir. Node'u `publish_tf: false`
-ile çalıştırın; EKF `odom→base_link`'i yayınlasın. Girdi `/odom` (pose x/y/yaw veya twist vx/wz).
+ile çalıştırın; EKF `odom→base_link`'i yayınlasın. Girdi `/wheel_odom` (pose x/y/yaw veya twist vx/wz).
 Odometrinin güvenilirliğini yansıtmak için `pose_/twist_covariance_diagonal`'ı kalibrasyon sonrası
 ölçülen sapmaya göre ayarlayın (şu an sabit, ölçülmemiş varsayılanlar).
 
