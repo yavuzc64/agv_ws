@@ -75,7 +75,7 @@ Sıra önemlidir: önce güvenlik ve basit testler, sonra kalibrasyonlar, en son
 | T2 | Hız izleme | 15 dk | hız hatası birkaç % |
 | T3 | Düz çizgi: tekerlek yarıçapı | 20 dk | `wheel_radius_left/right` |
 | T4 | Yerinde dönüş: iz genişliği | 20 dk | `track_width_suggested_m` |
-| T5 | 3 × 3 m kare (UMBmark verisi) | 30 dk | bitiş konum ve yön hatası |
+| T5 | 3 × 3 m kare (UMBmark) | 30 dk | `oc umbmark` önerisi |
 | T6 | Hız bağımlılığı | 15 dk | hıza göre hata |
 | T7 | Sabit yarıçaplı daire | 10 dk | kapanma hatası |
 | T8 | Durma ve güvenlik testleri | 20 dk | durma mesafeleri |
@@ -194,7 +194,7 @@ oc t4
 - **Hesap:** yeni iz = iz × odometri dönüşü ÷ gerçek dönüş. Örnek: odometri 720° derken gerçek dönüş 728° ise `0.535 × 720 / 728 = 0.529` m.
 - **Not:** Tekerlek kayması etkin iz genişliğini ölçülen değerden büyük gösterebilir; bu normaldir. Sol ve sağ dönüş sonuçları farklıysa neden büyük olasılıkla sol/sağ yarıçap farkıdır.
 
-### T5: 3 × 3 m kare, UMBmark verisi (30 dk, atlanabilir)
+### T5: 3 × 3 m kare, UMBmark (30 dk, atlanabilir)
 
 ```
 oc t5
@@ -206,7 +206,19 @@ oc t5 --dir cw
 - **Ne yapar:** 4 kez [3 m düz + 90° dönüş]. Araç başladığı köşeye geri dönmeye çalışır. Köşelerde elle hizalama yapılmaz; amaç hatanın birikmesini görmektir.
 - **Alan:** CCW (sola) kare başlangıcın **solunda**, CW (sağa) kare **sağında** kalır. O taraf 3.5 m boş olmalı.
 - **Ölçüm:** Her koşuda bitişte başlangıç köşesine göre `x` (ileri), `y` (sola) ve yön hatası (derece).
-- **Sonuç:** Odometri ile gerçek arasındaki fark. UMBmark hesabı henüz programda yoktur; ham hatalar kaydedilir ve hesap sonra eklenecektir.
+- **Sonuç:** Her koşuda odometri − ölçülen bitiş pozu hatası. İki yönde de ölçüm girildikten sonra UMBmark önerisi hesaplanır (ROS gerekmez):
+
+```
+oc umbmark
+oc umbmark --all
+```
+
+Çıktıda CW ve CCW hata kümelerinin merkezi, `E_max,syst` (iki merkezden büyüğünün başlangıca uzaklığı; kalibrasyonla küçülmeli) ve önerilen `track_width`, sol ve sağ yarıçap yazar. Öneri otomatik uygulanmaz.
+
+- **Hesap nasıl çalışır:** Kare, bilinen bir "gerçek" geometri için benzetilir ve ölçülen hatalara en iyi uyan iki bilinmeyen bulunur: iz genişliği (Tip A) ve sol/sağ yarıçap farkı (Tip B). İşaret kuralları kod içindedir ve benzetimle testlidir.
+- **Koşullar:** Önce T3'ü işleyin (ortalama yarıçap ölçeği 1 varsayılır). Yalnızca tamamlanmış ve konum ölçümü girilmiş koşular kullanılır; durdurulmuş koşular ve farklı geometriyle sürülmüş koşular sayılmaz (gerekirse `--session` ile ayırın).
+- **Uyarı:** Çıktı `DIKKAT` ile başlıyorsa uyum yakınsamamış ya da ölçümlerle 5 cm'den kötü uyuşuyordur; öneriye güvenmeyin, ölçümleri kontrol edin (kayma, yanlış okuma).
+- **Yön ölçümü** (±1°) isteğe bağlıdır; girilirse uyum iyileşir.
 
 CW ve CCW'yi ayrı sürmenin nedeni: iz genişliği hatası ile sol/sağ yarıçap farkı tek yönlü karede birbirini götürüp gizlenebilir. İki yönün hata kümeleri ayrışınca ikisi ayrılabilir.
 
@@ -433,8 +445,19 @@ ros2 run odom_calibration odom_calibration t3 --distance 1 --repeat 1 --session 
 
 Prova kayıtları `test_logs/prova/` altına gider; gerçek oturumla karışmaması için sonra silebilirsiniz.
 
-## 14. Henüz bu programda olmayanlar
+## 14. Aday geometri önizlemesi ve henüz olmayanlar
 
-- UMBmark hesabı (T5 verisinden iz genişliği ve sol/sağ yarıçap düzeltmesi): planlandı.
-- Kalibrasyon sırasında ayrı `/calibration/...` topic'leri ve IMU (jiroskop) kalibrasyonu: planlandı; kamera bağlandığında test edilecek.
+Ana odometriye dokunmadan, aday yarıçap ve iz genişliğini canlı denemek için:
+
+```
+ros2 run odom_calibration wheel_calibration --ros-args -p wheel_radius_left:=0.0985 -p wheel_radius_right:=0.0990 -p track_width:=0.545
+ros2 param set /wheel_calibration track_width 0.55
+ros2 service call /wheel_calibration/reset std_srvs/srv/Trigger
+```
+
+Düğüm `/joint_states` tekerlek açılarından odometriyi aday geometriyle yeniden hesaplar ve `/calibration/wheel/odom` topic'inde yayınlar. TF yayınlamaz, `/wheel_odom` ve EKF etkilenmez. RViz'de `/wheel_odom` ile yan yana çizerek fark görülür. Varsayılan geometri `robot.yaml`'dan okunur. İkinci komut parametreyi çalışırken değiştirir (pozitif sayı olmalı), üçüncüsü pozu sıfırlar.
+
+Henüz yok:
+
+- IMU (jiroskop) kalibrasyonu: planlandı; kamera bağlandığında test edilecek.
 - Kalibrasyon sonrası tekerlek + IMU ile birleşik odometri (EKF): kalibrasyon bittikten sonra.

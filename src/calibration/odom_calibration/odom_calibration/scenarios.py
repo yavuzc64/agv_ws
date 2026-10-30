@@ -120,7 +120,7 @@ def t4(rotations: float = 2.0, rate: float = 0.5, repeat: int = 3,
 
 def t5(side: float = 3.0, laps: int = 1, speed: float = 0.20, rate: float = 0.5,
        repeat: int = 5, which: str = 'both') -> List[RunSpec]:
-    """T5: kare yol (UMBmark verisi); formul bilerek hesaplanmaz."""
+    """T5: kare yol (UMBmark verisi); hesap `umbmark` komutundadir."""
     runs = []
     for d in _dirs(which, repeat, 'ccw', 'cw'):
         sign = 1 if d == 'ccw' else -1

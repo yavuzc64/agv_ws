@@ -198,5 +198,5 @@ def _closure(rows: List[dict]) -> List[str]:
                    f'odom-olculen dx={_fmt(e.get("dx_m"), "+.3f")} '
                    f'dy={_fmt(e.get("dy_m"), "+.3f")} m, |e|={_fmt(e.get("dist_m"), ".3f")} m, '
                    f'dyaw={_fmt(dyaw, "+.2f")} derece')
-    out.append('  Not: UMBmark formulu bilerek hesaplanmadi; ham hatalar yukarida.')
+    out.append('  Not: T5 icin iz genisligi/yaricap onerisi: odom_calibration umbmark.')
     return out

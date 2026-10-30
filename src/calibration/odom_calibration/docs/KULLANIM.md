@@ -173,7 +173,7 @@ oc t5 --dir cw        # yalnızca sağa
 | Ne yapar | 4 kez [3 m düz + 90° dönüş]. Araç başladığı köşeye döner. |
 | **Alan** | **CCW (sola) kare, başlangıcın SOLUNDA kalır; CW (sağa) kare SAĞINDA.** O taraf 3.5 m boş olmalı. |
 | Ölçüm | Bitişte başlangıç köşesine göre `x` (ileri), `y` (sola), yön (°). |
-| Sonuç | Odometri ile gerçek arasındaki fark. UMBmark hesabını ölçümlerle **birlikte** yapacağız. |
+| Sonuç | Odometri ile gerçek arasındaki fark. İki yönde de ölçüm girince `oc umbmark` iz genişliği ve sol/sağ yarıçap önerisini hesaplar. |
 
 ### T6: farklı hızlarda düz 4 m (15 dk)
 

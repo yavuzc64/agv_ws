@@ -135,7 +135,7 @@ def suggest_spin(meta: dict, summary: dict, phys: dict, params: dict) -> dict:
 
 
 def suggest_closure(meta: dict, summary: dict, phys: dict, params: dict) -> dict:
-    """T5/T7: baslangic cercevesinde bitis poz hatasini verir; UMBmark bilerek hesaplanmaz.
+    """T5/T7: baslangic cercevesinde bitis poz hatasi; UMBmark ayri komuttadir (umbmark.py).
 
     Args:
         meta: Kosu bilgisi (yaricap, tur sayisi).

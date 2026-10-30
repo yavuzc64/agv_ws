@@ -26,7 +26,7 @@ import shlex
 import sys
 from typing import Callable, List, Optional, Tuple
 
-from . import calibration, prompts, report, runlog, scenarios
+from . import calibration, prompts, report, runlog, scenarios, umbmark
 from .motion import Limits
 from .safety import SafetyConfig
 
@@ -137,6 +137,8 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument('run', help='kosu adi, orn. T3_2')
     s = add('summary', 'oturumdaki sonuclarin ozeti (ROS gerekmez)')
     s.add_argument('--all', action='store_true', help='tum oturumlari birlestir')
+    u = add('umbmark', 'T5 CW/CCW kare verisinden iz genisligi ve yaricap orani (ROS gerekmez)')
+    u.add_argument('--all', action='store_true', help='tum oturumlari birlestir')
     return p
 
 
@@ -369,18 +371,60 @@ def cmd_measure(args: argparse.Namespace, input_fn: Callable[[str], str] = input
     return 0
 
 
+def load_records(args: argparse.Namespace) -> List[dict]:
+    """Oturumun (ya da --all ile tum oturumlarin) results.jsonl kayitlarini okur."""
+    if not args.all:
+        return runlog.read_jsonl(os.path.join(session_path(args), 'results.jsonl'))
+    records: List[dict] = []
+    for d in sorted(os.listdir(args.log_dir)) if os.path.isdir(args.log_dir) else []:
+        records += runlog.read_jsonl(os.path.join(args.log_dir, d, 'results.jsonl'))
+    return records
+
+
+def cmd_umbmark(args: argparse.Namespace, say: Callable[[str], None] = print) -> int:
+    """T5 kosularindan UMBmark onerisini hesaplar ve yazar; ROS gerekmez.
+
+    Durdurulmus kosular ve konum olcumu girilmemis kosular dahil edilmez. Farkli geometriyle
+    (yaricap ya da iz) surulmus kosular karistirilmaz.
+
+    Returns:
+        Oneri uretildiyse 0; iki yonde de olcumlu kosu yoksa ya da geometri karisiksa 1.
+    """
+    runs = [r for r in load_records(args) if r.get('test') == 'T5'
+            and (r.get('summary') or {}).get('completed') is not False]
+    groups: dict = {'cw': [], 'ccw': []}
+    for r in runs:
+        err = (r.get('suggestion') or {}).get('pose_error') or {}
+        direction = (r.get('meta') or {}).get('direction')
+        if direction in groups and err.get('dx_m') is not None and err.get('dy_m') is not None:
+            groups[direction].append(err)
+    if not groups['cw'] or not groups['ccw']:
+        say(f'UMBmark icin iki yonde de olcumlu T5 kosusu gerekli (CW: {len(groups["cw"])}, '
+            f'CCW: {len(groups["ccw"])}). Olcum girmek icin: odom_calibration measure T5_n')
+        return 1
+    geometry = {(round(r['params']['wheel_radius'], 6), round(r['params']['track_width'], 6))
+                for r in runs if r.get('params')}
+    if len(geometry) > 1:
+        say(f'T5 kosulari farkli geometriyle surulmus {sorted(geometry)}; tek oturum secin '
+            '(--session) ve yalnizca ayni geometrideki kosulari kullanin.')
+        return 1
+    radius, track = next(iter(geometry)) if geometry else (
+        DEFAULT_PARAMS['wheel_radius'], DEFAULT_PARAMS['track_width'])
+    meta = runs[0].get('meta') or {}
+    result = umbmark.fit_umbmark(groups['cw'], groups['ccw'], float(meta.get('side_m', 3.0)),
+                                 radius, track, int(meta.get('laps', 1)))
+    for line in umbmark.format_result(result, radius, track):
+        say(line)
+    return 0
+
+
 def cmd_summary(args: argparse.Namespace, say: Callable[[str], None] = print) -> int:
     """Oturumun (ya da --all ile tum oturumlarin) sonuc ozetini yazar; ROS gerekmez.
 
     Returns:
         Sonuc varsa 0, yoksa 1.
     """
-    records = []
-    if args.all:
-        for d in sorted(os.listdir(args.log_dir)) if os.path.isdir(args.log_dir) else []:
-            records += runlog.read_jsonl(os.path.join(args.log_dir, d, 'results.jsonl'))
-    else:
-        records = runlog.read_jsonl(os.path.join(session_path(args), 'results.jsonl'))
+    records = load_records(args)
     if not records:
         say('Sonuc yok.')
         return 1
@@ -400,6 +444,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == 'summary':
         return cmd_summary(args)
+    if args.command == 'umbmark':
+        return cmd_umbmark(args)
     if args.command == 'measure':
         try:
             return cmd_measure(args)

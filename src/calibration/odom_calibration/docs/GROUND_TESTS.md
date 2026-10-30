@@ -214,10 +214,10 @@ hizalama yapılmaz: UMBmark'ın amacı zaten odometri hatasının bitişte birik
 
 Yapılacak: saat yönünde 5 tur, saat yönünün tersinde 5 tur. Her turun sonunda başlangıç köşesine
 göre **bitiş konum hatasını** (x ileri, y sola, m) ve **yön hatasını** (°) ölç ve programa gir; odom'un son pozu
-kayıtta. Program yalnızca odom − ölçülen farkını yazar, UMBmark hesaplamaz.
+kayıtta. Program her koşu için odom − ölçülen farkını yazar; `oc umbmark` iki yönün kümelerinden öneriyi hesaplar.
 
 Kalibrasyon: iki yöndeki hata kümelerinin ayrışmasından iz genişliği ve sol/sağ yarıçap oranı
-çıkarılır (UMBmark yöntemi). Formülleri ve işaret kuralını ölçümleri aldıktan sonra **birlikte** teyit edeceğiz.
+çıkarılır (UMBmark yöntemi). Hesap kareyi benzeterek uyum yapar; işaret kuralı benzetimle ve sahte robotla kanıtlandı, sahadaki ilk gerçek koşuyla yine **birlikte** teyit edeceğiz.
 
 Atlanabilir: T3 ve T4 iyi sonuç verdiyse T5 son doğrulama niteliğindedir.
 
