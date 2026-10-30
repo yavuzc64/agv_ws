@@ -37,6 +37,7 @@ setup(
         'console_scripts': [
             'odom_calibration = odom_calibration.cli:main',
             'fake_robot = odom_calibration.fake_robot:main',
+            'wheel_calibration = odom_calibration.wheel_node:main',
         ],
     },
 )
