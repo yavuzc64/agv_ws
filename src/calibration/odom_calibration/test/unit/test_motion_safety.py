@@ -129,8 +129,8 @@ def snap(**kw: object) -> Snapshot:
 
 
 @pytest.mark.parametrize('kw,needle', [
-    ({'odom_age': 0.6}, '/odom'),
-    ({'have_odom': False, 'odom_age': float('inf')}, '/odom'),
+    ({'odom_age': 0.6}, '/wheel_odom'),
+    ({'have_odom': False, 'odom_age': float('inf')}, '/wheel_odom'),
     ({'dist_from_start': 4.6}, 'from the start'),
     ({'elapsed': 121.0}, 'time limit'),
     ({'diag_level': 2, 'diag_message': 'boom'}, 'ERROR'),

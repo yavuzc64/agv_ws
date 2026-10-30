@@ -18,7 +18,7 @@ import math
 from pathlib import Path
 from typing import List, Optional
 
-from odom_calibration import calibration, prompts, report, runlog, scenarios
+from odom_calibration import calibration, cli, prompts, report, runlog, scenarios
 import pytest
 
 
@@ -190,3 +190,28 @@ def test_summary_text_report() -> None:
                           'distance_error_pct': 1.5}}
     text = report.format_records([rec, dict(rec, name='T3_2')])
     assert 'T3_1' in text and 'r_sol' in text and 'n=2' in text and 'teyit' in text
+
+
+def test_summary_marks_stopped_runs_and_leaves_them_out_of_averages() -> None:
+    """Durdurulmus kosu nedeniyle gosterilir ama ortalamaya girmez."""
+    rec = {'name': 'T3_1', 'test': 'T3', 'meta': {'direction': 'forward', 'speed': 0.2},
+           'summary': {'completed': True},
+           'suggestion': {'wheel_radius_left_m': 0.098, 'wheel_radius_right_m': 0.099,
+                          'wheel_radius_mean_m': 0.0985, 'radius_ratio_right_over_left': 1.01}}
+    stopped = dict(rec, name='T3_2', summary={'completed': False, 'abort_reason': 'Ctrl+C'},
+                   suggestion={'wheel_radius_left_m': 0.2})
+    text = report.format_records([rec, stopped])
+    assert '2 kosu (1 durdurulmus' in text
+    assert 'T3_2: DURDURULDU - Ctrl+C' in text
+    assert 'n=1' in text and '0.20000' not in text
+
+
+def test_from_option_defaults_to_the_first_run_and_is_validated() -> None:
+    """--from varsayilan 1'dir; plan disindaki numara hata verir."""
+    parser = cli.build_parser()
+    assert parser.parse_args(['t3']).start_from == 1
+    args = parser.parse_args(['t3', '--from', '4'])
+    assert cli.resolve_start(args, 6) == 4
+    for bad in (0, 7):
+        with pytest.raises(ValueError):
+            cli.resolve_start(parser.parse_args(['t3', '--from', str(bad)]), 6)

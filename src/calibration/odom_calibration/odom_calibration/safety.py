@@ -25,8 +25,8 @@ class Snapshot:
 
     Attributes:
         elapsed: Kosu basindan beri gecen sure [s].
-        have_odom: En az bir /odom mesaji geldi mi.
-        odom_age: Son /odom mesajindan beri gecen sure [s].
+        have_odom: En az bir /wheel_odom mesaji geldi mi.
+        odom_age: Son /wheel_odom mesajindan beri gecen sure [s].
         have_diag: En az bir /diagnostics mesaji geldi mi.
         diag_age: Son /diagnostics mesajindan beri gecen sure [s].
         diag_level: DiagnosticStatus seviyesi: 0 OK, 1 WARN, 2 ERROR.
@@ -67,7 +67,7 @@ class SafetyConfig:
     Attributes:
         max_distance: Baslangic pozundan en fazla uzaklik [m].
         time_limit: Tum kosu icin sure siniri [s].
-        odom_timeout: /odom icin en uzun sessizlik [s].
+        odom_timeout: /wheel_odom icin en uzun sessizlik [s].
         diag_timeout: /diagnostics icin en uzun sessizlik [s].
         abort_motor_flags: Kosuyu durduran motor bayraklari.
         no_motion_time: Komut var ama olculen hareket yoksa beklenen en uzun sure [s].
@@ -101,8 +101,8 @@ class SafetyMonitor:
 
         Args:
             s: O adimin ornegi.
-            tolerant: True ise hata, baglanti ve /odom kontrolleri atlanir; uzaklik ve sure
-                sinirlari yine gecerlidir.
+            tolerant: True ise hata, baglanti ve /wheel_odom kontrolleri atlanir; uzaklik ve
+                sure sinirlari yine gecerlidir.
 
         Returns:
             Durdurma nedeni ya da sorun yoksa None.
@@ -113,7 +113,7 @@ class SafetyMonitor:
         if s.dist_from_start > c.max_distance:
             return f'{s.dist_from_start:.2f} m from the start (limit {c.max_distance:.2f} m)'
         if not tolerant and (not s.have_odom or s.odom_age > c.odom_timeout):
-            return f'no /odom for {s.odom_age:.2f} s (limit {c.odom_timeout} s)'
+            return f'no /wheel_odom for {s.odom_age:.2f} s (limit {c.odom_timeout} s)'
         if not tolerant:
             if not s.have_diag or s.diag_age > c.diag_timeout:
                 return f'no /diagnostics for {s.diag_age:.1f} s (limit {c.diag_timeout} s)'

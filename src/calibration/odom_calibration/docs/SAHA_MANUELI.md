@@ -1,0 +1,440 @@
+# AGV Zemin Testleri: Saha Manueli
+
+**Amaç:** Bu manuel, robotun odometrisini (tekerlek yarıçapı, iz genişliği) sahada ölçüp kalibre etmek için yapılacak testleri adım adım anlatır. Testleri `odom_calibration` programı yürütür: aracı odometri geri beslemesiyle hedef mesafeye ya da açıya sürer, kendisi durdurur, kaydeder ve sizden fiziksel ölçümleri ister.
+
+**Önemli:** Öneriler otomatik uygulanmaz. Yeni değerleri birlikte teyit edip yapılandırma dosyasına biz işleriz. Program yalnızca ROS 2 ve Python kullanır, internet gerekmez.
+
+## 1. Güvenlik kuralları
+
+- Her testte **iki kişi** olun: biri donanım e-stop düğmesinin başında ve araca bakar, diğeri ölçüm ve klavyeyle ilgilenir.
+- Donanım e-stop **birinci güvenliktir**. Bir şey ters giderse önce düğmeye basın.
+- Klavyede **Ctrl+C** aracı hemen durdurur (program sıfır komut gönderir).
+- Aracın ulaşabileceği alanda insan, kablo ve engel olmasın.
+- Program her koşudan önce "E-stop elinde, çevre boş. Enter = başla" diye sorar. Enter'a basmadan araç hareket etmez.
+- Hızlar kalibrasyon için düşüktür: 0.10 ile 0.40 m/s. 0.45 m/s üstü `--allow-fast` olmadan reddedilir ve kalibrasyonda gerekmez.
+
+## 2. Her oturumdan önce
+
+Kontrol listesi:
+
+- ☐ Alan boş: 5 × 5 m düz, kaygan olmayan zemin; kenarlarda 0.5 m pay.
+- ☐ Yük, aracın **normal çalışma yüküyle** aynı. Farklı yükte kalibrasyon ayrı bir oturum olarak yapılır.
+- ☐ Batarya dolu; voltajı not edildi.
+- ☐ İki lastiğin basıncı ve durumu aynı; zemin cinsi not edildi.
+- ☐ Eski alıcı kapalı. Komut sonucu `inactive` olmalıdır:
+
+```
+systemctl is-active agv-alici.service
+```
+
+- ☐ Elle sürüş (`manual_drive`) **kapalı**. Açıksa program başlamayı reddeder, çünkü iki program aynı anda komut vermeye çalışır.
+- ☐ Malzeme hazır: şerit metre (en az 5 m), tebeşir ya da bant, çekül ya da çubuk, açı ölçer ya da telefon, kâğıt ve kalem, telefonla video.
+- ☐ Test alanının köşeleri ve başlangıç çizgisi bantla işaretli.
+
+## 3. Programı başlatma
+
+İki terminal kullanılır. İkisinde de önce ortamı hazırlayın.
+
+**Terminal A: sürücü** (testler boyunca açık kalır):
+
+```
+export ROS_DOMAIN_ID=42
+cd ~/agv_ws && source /opt/ros/jazzy/setup.bash && source install/setup.bash
+ros2 launch bringup roboteq.launch.py
+```
+
+Ekranda `controller link up` yazısını bekleyin.
+
+**Terminal B: testler:**
+
+```
+export ROS_DOMAIN_ID=42
+cd ~/agv_ws && source /opt/ros/jazzy/setup.bash && source install/setup.bash
+alias oc='ros2 run odom_calibration odom_calibration'
+```
+
+Bundan sonraki komutlar kısa yazılır: `oc t1`, `oc t3` gibi. Alias her yeni terminalde yeniden tanımlanmalıdır.
+
+**Veri akışı kontrolü** (Terminal B, testten önce):
+
+```
+ros2 topic hz /wheel_odom
+ros2 topic echo /diagnostics --once
+```
+
+`/wheel_odom` yaklaşık 50 Hz olmalı; diagnostics içinde `link: Running` ve `count_sample_rate_hz` yaklaşık 100 görünmelidir.
+
+## 4. Test sırası
+
+Sıra önemlidir: önce güvenlik ve basit testler, sonra kalibrasyonlar, en sonda doğrulama.
+
+<!-- w: 8,32,12,48 -->
+| Test | Amaç | Süre | Sonuç |
+|---|---|---|---|
+| T1 | Durağan gürültü ve sürüklenme | 5 dk | `pass: True` |
+| T2 | Hız izleme | 15 dk | hız hatası birkaç % |
+| T3 | Düz çizgi: tekerlek yarıçapı | 20 dk | `wheel_radius_left/right` |
+| T4 | Yerinde dönüş: iz genişliği | 20 dk | `track_width_suggested_m` |
+| T5 | 3 × 3 m kare (UMBmark verisi) | 30 dk | bitiş konum ve yön hatası |
+| T6 | Hız bağımlılığı | 15 dk | hıza göre hata |
+| T7 | Sabit yarıçaplı daire | 10 dk | kapanma hatası |
+| T8 | Durma ve güvenlik testleri | 20 dk | durma mesafeleri |
+| T9 | Kalibrasyon sonrası doğrulama | 30 dk | hedefe uygunluk |
+
+Tüm sıra yaklaşık 3 saattir (ölçümler dahil). Kritik bağımlılık: **T3 sonucu işlenmeden T4 yapılmaz**, çünkü iz genişliği hesabı tekerlek yolunu kullanır.
+
+Önerilen akış:
+
+1. T1 → T2 → ilk kısa T3 denemesi (Bölüm 5).
+2. T3 → **yarıçapı birlikte işle**, sürücüyü yeniden başlat → T3'ü bir kez daha koş.
+3. T4 → **iz genişliğini birlikte işle**, sürücüyü yeniden başlat.
+4. T5, T6, T7 (isteğe bağlı) → T8 → T9.
+
+## 5. İlk koşu (sahaya ilk çıkış)
+
+Uzun testlere geçmeden önce davranışı kısa ve yavaş görün:
+
+```
+oc t1 --duration 20
+oc t3 --distance 1.0 --speed 0.10 --repeat 1 --dir forward
+```
+
+- **T1:** araç kıpırdamaz; sonunda `pass: True` görmelisiniz.
+- **T3 (1 m, yavaş):** Enter'a basın; araç 1 m ileri gidip kendisi durur. Ölçüm soruları gelince 1 m'yi şerit metreyle ölçüp girin.
+- Araç hedefin birkaç cm gerisinde durursa bu normaldir; program erken frenler. Önemli olan sizin ölçtüğünüz gerçek mesafedir.
+
+## 6. Her koşuda ne olur?
+
+1. Program ön kontrol yapar (sürücü çalışıyor mu, başka biri komut veriyor mu).
+2. Odometri sıfırlanır; araç şu anki konumunda başlar.
+3. Siz Enter'a basarsınız, araç gider ve kendisi durur.
+4. Koşu CSV ve JSON olarak kaydedilir.
+5. Program fiziksel ölçümleri sorar; girince kalibrasyon önerisi ekrana yazılır.
+
+Örnek ekran:
+
+```
+=== T3 koşu 1/6: forward 4.00 m at 0.20 m/s
+  E-stop elinde, çevre boş. Enter = başla, q = çık:
+  Tamam. Kaydedildi: T3_1.csv / T3_1.json
+Fiziksel ölçümleri gir (boş bırakmak = ölçmedim):
+  Sol tekerlek gittiği mesafe |A_sol B_sol| (m): 3,962
+```
+
+Ondalık için nokta ya da virgül yazılabilir. Ölçmediğiniz alanı Enter ile boş geçin. `q` yazarsanız kalan koşular yapılmaz.
+
+### Ölçüm yöntemi: dört nokta
+
+1. Koşudan önce her tekerleğin yere değdiği noktanın hizasını çekül ya da çubukla zemine işaretleyin: `A_sol`, `A_sağ`.
+2. Koşudan sonra aynısını yapın: `B_sol`, `B_sağ`.
+3. `A_sol → B_sol` ve `A_sağ → B_sağ` mesafelerini ölçün (düz testte kiriş yola eşittir).
+4. Bitiş yönü: `B_sol → B_sağ` doğrusunun, `A_sol → A_sağ` doğrusuna göre açısı.
+
+Şerit metre okuma hatası ±2 mm ise 4 m'de belirsizlik ±%0.05'tir, hedefimizin çok altında. Her testi **en az 3 kez** tekrarlayın.
+
+### İşaret kuralları
+
+<!-- w: 30,70 -->
+| Büyüklük | Kural |
+|---|---|
+| Yön (derece) | artı = sola dönmüş (saat yönünün tersi), eksi = sağa |
+| Yanal sapma | artı = sola kaymış |
+| Konum `x` (T5, T7) | başlangıç yönünde ileri, metre |
+| Konum `y` (T5, T7) | başlangıca göre sola, metre |
+
+## 7. Testler
+
+### T1: durağan (5 dk)
+
+```
+oc t1
+```
+
+- **Ne yapar:** Araç 60 sn hiç kıpırdamaz; odometri kayıyor mu, telemetri sağlıklı mı bakılır.
+- **Siz:** Hiçbir şey yapmazsınız, aracın yanında durun.
+- **Ölçüm:** Yok (isterseniz not alın).
+- **Kabul:** `pass: True`. Kayma 1 mm ve 0.1 derecenin altında olmalı. `False` ise **durun ve haber verin**.
+
+### T2: hız basamakları (15 dk)
+
+```
+oc t2
+```
+
+- **Ne yapar:** 0.10, 0.20, 0.30 ve 0.40 m/s hızlarda 6'şar sn sürer; her hız iki kez (bir ileri, bir geri), yani araç aşağı yukarı yerine döner. Toplam 8 koşu.
+- **Alan:** Önünde ve arkasında yaklaşık 3 m boş düz hat.
+- **Ölçüm:** Yok. Gözle: iki tekerlek de aynı yöne dönüyor mu, ses ya da sarsıntı var mı.
+- **Kabul:** `speed_error_pct` ve `rpm_ch*_error_pct` birkaç % olmalı. Bayrak görülürse hangi hızda olduğunu yazın.
+
+### T3: düz 4 m, tekerlek yarıçapı (20 dk)
+
+```
+oc t3
+```
+
+- **Ne yapar:** 4 m ileri, sonra 4 m geri; her yönde 3 tekrar, toplam 6 koşu. **Geri koşu bir öncekinin bitişinden başlar.**
+- **Alan:** 4.5 m düz hat.
+- **Ölçüm:** Dört nokta: sol mesafe, sağ mesafe, bitiş yönü (derece), yanal sapma (m).
+- **Sonuç:** `wheel_radius_left_m` ve `wheel_radius_right_m` önerileri.
+- **Hesap:** yarıçap = ölçülen mesafe ÷ tekerlek açı değişimi. Örnek: odometri 4.000 m derken sol tekerlek gerçekte 3.962 m gittiyse yarıçap `0.10 × 3.962 / 4.000 = 0.09905` m olur.
+- **Kabul:** Tekrarlar birbirinden %0.5'ten fazla ayrılmamalı. Ayrılıyorsa kalibrasyonu işlemeyin, nedeni (kayma, zemin) konuşalım.
+
+Bitince `oc summary` yazın ve ortalamaya bakın. Sol ve sağ yarıçap %0.5'ten fazla farklıysa sürücüye ayrı sol/sağ yarıçap parametresi eklemek gerekir.
+
+### T4: yerinde dönüş, iz genişliği (20 dk)
+
+```
+oc t4
+```
+
+- **Ne yapar:** Yerinde 2 tur sola, 2 tur sağa; her yönde 3 koşu, toplam 6 koşu.
+- **Hazırlık:** Aracın üstüne bir ok ya da çubuk bağlayın, başlangıç yönünü yere çizgiyle işaretleyin. Video tur saymayı kolaylaştırır.
+- **Ölçüm:** **Tam tur sayısı** (örn. 2) ve **kalan açı** (derece, dönüş yönünde, ±1°). Dönüş merkezinin kayması (m).
+- **Sonuç:** `track_width_suggested_m`.
+- **Hesap:** yeni iz = iz × odometri dönüşü ÷ gerçek dönüş. Örnek: odometri 720° derken gerçek dönüş 728° ise `0.535 × 720 / 728 = 0.529` m.
+- **Not:** Tekerlek kayması etkin iz genişliğini ölçülen değerden büyük gösterebilir; bu normaldir. Sol ve sağ dönüş sonuçları farklıysa neden büyük olasılıkla sol/sağ yarıçap farkıdır.
+
+### T5: 3 × 3 m kare, UMBmark verisi (30 dk, atlanabilir)
+
+```
+oc t5
+oc t5 --dir cw
+```
+
+İlk komut 5 tur sola (CCW) ve 5 tur sağa (CW) dönüşümlü sürer, toplam 10 koşu. İkincisi yalnızca sağa.
+
+- **Ne yapar:** 4 kez [3 m düz + 90° dönüş]. Araç başladığı köşeye geri dönmeye çalışır. Köşelerde elle hizalama yapılmaz; amaç hatanın birikmesini görmektir.
+- **Alan:** CCW (sola) kare başlangıcın **solunda**, CW (sağa) kare **sağında** kalır. O taraf 3.5 m boş olmalı.
+- **Ölçüm:** Her koşuda bitişte başlangıç köşesine göre `x` (ileri), `y` (sola) ve yön hatası (derece).
+- **Sonuç:** Odometri ile gerçek arasındaki fark. UMBmark hesabı henüz programda yoktur; ham hatalar kaydedilir ve hesap sonra eklenecektir.
+
+CW ve CCW'yi ayrı sürmenin nedeni: iz genişliği hatası ile sol/sağ yarıçap farkı tek yönlü karede birbirini götürüp gizlenebilir. İki yönün hata kümeleri ayrışınca ikisi ayrılabilir.
+
+### T6: farklı hızlarda düz 4 m (15 dk)
+
+```
+oc t6
+```
+
+T3'ün aynısı; 0.10, 0.30 ve 0.40 m/s hızlarda ikişer tekrar, her biri ileri ve geri (toplam 12 koşu). Ölçüm T3 ile aynıdır (dört nokta). Yüksek hızda hata büyüyorsa kayma vardır.
+
+### T7: daire (10 dk)
+
+```
+oc t7
+```
+
+- **Ne yapar:** 0.20 m/s hızla ve 0.30 rad/s dönüş hızıyla yaklaşık 0.67 m yarıçaplı daireyi 2 tur döner; önce sola, sonra sağa.
+- **Alan:** Dairenin bulunduğu yan (CCW'de sol, CW'de sağ) yaklaşık 1.5 m çapında boş olmalı.
+- **Ölçüm:** Bitişte başlangıca göre `x`, `y` ve yön; işaretlediyseniz dairenin çapı.
+
+### T8: durma testleri (20 dk)
+
+**Her birinde e-stop elinizde olsun.**
+
+```
+oc t8 cut
+oc t8 estop
+oc t8 manual --speeds 0.2
+```
+
+- **`cut`:** 3 sn sürer, sonra komut göndermeyi keser. Araç 0.25 sn içinde durmalı.
+- **`estop`:** 3 sn sürer, e-stop servisini çağırır, 3 sn sonra `clear_faults` ile temizler. Temizlendikten sonra araç **kendiliğinden kıpırdamamalı**.
+- **`manual`:** Yaklaşık 9 sn sürer. Bu sırada **siz** donanım e-stop düğmesine basarsınız ya da Terminal A'da Ctrl+C yaparsınız. Önünde 4 m boş yol olsun.
+- **Ölçüm:** Durma mesafesi (cm, komutun kesildiği andan duruşa), durma süresi (videodan), sarsıntı (yok, hafif, sert).
+
+Donanım e-stop'undan sonra düğmeyi bırakın ve hatayı temizleyin:
+
+```
+ros2 service call /roboteq_driver/clear_faults std_srvs/srv/Trigger
+```
+
+### T9: doğrulama (30 dk)
+
+Yeni değerler yapılandırmaya işlendikten ve sürücü yeniden başlatıldıktan sonra:
+
+```
+oc t3 --session t3_sonra
+oc t5 --dir cw --repeat 3 --session t5_sonra
+```
+
+- **Hedef (ilk tahmin):** 4 m gidiş-dönüşte hata ±2 cm. Karede bitiş hatası ±5 cm ve ±2°.
+- Odometrinin gerçekle farkı, T3 ve T4 tekrarlarının dağılımından belirgin küçülmüş olmalı.
+
+## 8. Sonuçları nereye gireceksiniz?
+
+**Birincil yer:** Her koşunun hemen bitişinde Terminal B'de program ölçüm sorularını sorar. Girdiğiniz değerler o koşunun JSON dosyasına ve `results.jsonl` özet dosyasına yazılır; öneri hemen ekrana basılır.
+
+Ölçümü o an giremiyorsanız:
+
+```
+oc t3 --no-prompt
+oc measure T3_2
+oc measure T3_2 --session 2026-10-25
+```
+
+- İlk komut ölçüm sormadan sürer.
+- İkincisi `T3_2` koşusunun ölçümlerini sonradan girer ya da düzeltir (aynı satırı günceller).
+- Üçüncüsü başka bir günün oturumundaki koşuyu seçer.
+
+Özet için:
+
+```
+oc summary
+oc summary --all
+```
+
+İlki bugünün oturumunu, ikincisi tüm oturumları gösterir (ROS gerekmez).
+
+### Kayıtlar nerede?
+
+Her şey `~/agv_ws/test_logs/<oturum>/` klasörüne yazılır. Oturum adı varsayılan olarak bugünün tarihidir. Aynı oturumda koşu numaraları devam eder, eski kayıtlar ezilmez.
+
+<!-- w: 25,75 -->
+| Dosya | İçinde |
+|---|---|
+| `T3_1.csv` | Ham veri: zaman, odometri x/y/yaw/hız, komut, tekerlek açıları, motor RPM ve akım, bayraklar |
+| `T3_1.json` | Koşunun özeti, girdiğiniz ölçümler, öneriler, kullanılan parametreler |
+| `results.jsonl` | Oturumdaki tüm koşular, her biri tek satır |
+
+Bu klasör repoya girmez. Oturum sonunda klasörü USB ile kopyalayıp bana getirin; kalibrasyonu birlikte bitiririz.
+
+### Kâğıt formu (yedek ve programın sormadıkları)
+
+Programın sormadığı bilgiler için (yük, lastik, zemin, batarya) bu formu kullanın.
+
+<!-- w: 45,55 -->
+| Alan | Değer |
+|---|---|
+| Test kodu ve koşu adı (örn. T3_1) | |
+| Tarih ve saat | |
+| Yük (kg) | |
+| Lastik basıncı (sol / sağ) | |
+| Zemin | |
+| Batarya voltajı (başlangıç / bitiş) | |
+| Sol tekerlek mesafesi (m) | |
+| Sağ tekerlek mesafesi (m) | |
+| Bitiş yönü (derece, artı = sola) | |
+| Yanal sapma (m, artı = sola) | |
+| Dönüş testinde tam tur ve kalan açı | |
+| Gözlem notu (kayma, ses, sarsıntı) | |
+
+## 9. Acil durumda durdurdum, devam etmek istiyorum
+
+Testler birbirinden bağımsızdır ve her koşu odometriyi sıfırdan başlatır; "yarım kalan koşuyu sürdürmek" diye bir şey yoktur. Durdurulan koşunun kaydı klasörde kalır, ama o koşu **baştan** yapılır.
+
+<!-- w: 25,40,35 -->
+| Ne oldu | Program ne yaptı | Siz ne yapacaksınız |
+|---|---|---|
+| Ctrl+C (koşu sırasında) | Hemen sıfır komut verir; koşu "durdurulmuş" olarak kaydedilir; kalan koşular iptal edilir | Aracı o koşunun başlangıç konumuna getirin ve kalanı yeniden başlatın |
+| Donanım e-stop ya da sürücü hatası | Hata bayrağını görür, sıfır komut verir, nedenle birlikte kaydeder | Düğmeyi bırakın, `clear_faults` çağırın (aşağıda), sonra devam edin |
+| Enter yerine `q` | Koşu başlamadan çıkar, kayıt yapılmaz | Aynı komutu yeniden verin |
+| Terminal kapandı | O koşunun kaydı yazılmamış olabilir | Eksik koşuyu yeniden koşun |
+| Ölçüm sorusunda Ctrl+C | Koşu dosyası yazılmış, özete henüz girmemiştir | `oc measure T3_2` ile ölçümü girin |
+
+Hata temizleme:
+
+```
+ros2 service call /roboteq_driver/clear_faults std_srvs/srv/Trigger
+```
+
+Hata bayrağı duruyorsa program **başlamayı reddeder** ("driver reports a fault").
+
+### Kalan koşuları başlatma: `--from N`
+
+Her komut planı baştan kurar ve koşuları numaralar (ekranda `1.`, `2.`, …). `--from N` ilk N−1 koşuyu atlar ve N. koşudan başlar.
+
+Örnek: `oc t3` altı koşuydu (ileri, geri, ileri, geri, ileri, geri) ve üçüncüde durdunuz. Aracı üçüncü koşunun başlangıç çizgisine koyun ve **aynı seçeneklerle** yazın:
+
+```
+oc t3 --from 3
+```
+
+Önemli:
+
+- `--from` kullanırken ilk komutta verdiğiniz **tüm seçenekleri aynen tekrarlayın** (`--distance`, `--speed`, `--dir`, `--repeat`...). Plan seçeneklerden kurulur; farklı seçenek farklı plan demektir ve numaralar kayar.
+- Geri koşular, bir öncekinin bitişinden başlar. N. koşu geri koşuysa aracı önce ilerideki bitiş çizgisine koyun.
+- Kayıt adları kaldığı yerden numaralanır. Durdurulan koşu `T3_3` ise yeniden başlattığınız koşu `T3_4` olur.
+- Numara plan dışındaysa program **hiç sürmeden** "BAŞLAMADI" der.
+- Özet raporunda durdurulmuş koşular `DURDURULDU` diye işaretlenir ve ortalamalara girmez.
+
+### Parametre değiştirdiyseniz yeni oturum açın
+
+Yarıçapı ya da iz genişliğini işleyip sürücüyü yeniden başlattıktan sonra koşuları ayrı bir oturum klasörüne yazın. Böylece "önce" ve "sonra" karışmaz.
+
+```
+oc t3 --session t3_sonra
+```
+
+## 10. Program neden durdurur?
+
+Aşağıdakilerden biri olursa araç **hemen sıfır komut** alır ve koşu "DURDURULDU" diye kaydedilir.
+
+<!-- w: 34,33,33 -->
+| Mesaj (İngilizce) | Anlamı | Ne yapmalı |
+|---|---|---|
+| `diagnostics ERROR` / `controller fault flags` | Controller'da hata ya da e-stop var | Nedeni bulun; e-stop ise bırakıp `clear_faults` |
+| `motor chN flag LoopError` / `Stall` | Motor hedef hıza ulaşamıyor ya da sıkıştı | Tekerlek, yük ve zemini kontrol edin; haber verin |
+| `controller link is '...'` | Sürücü ile controller arası bağlantı yok | Terminal A'daki loga bakın |
+| `no /wheel_odom` / `no /diagnostics` | Sürücüden veri gelmiyor | Sürücü çalışıyor mu? |
+| `... m from the start` | Araç izin verilen alanın dışına çıkıyordu | Konumu ve yönü kontrol edin |
+| `no motion measured` | Komut var ama araç gitmiyor | E-stop basılı mı, tekerlek takılı mı? |
+| `time limit` / `did not finish` | Beklenenden çok uzun sürdü | Kayma, takılma var mı? |
+| `Ctrl+C` | Siz durdurdunuz | |
+
+Başlamadan reddettiği durumlar ("BAŞLAMADI"): sürücü yok; `manual_drive` ya da başka bir program `/cmd_vel` yayınlıyor; istenen hız sürücü sınırını aşıyor; test alanı `--max-distance` sınırından büyük.
+
+## 11. Sık kullanılan seçenekler
+
+<!-- w: 30,70 -->
+| Seçenek | Ne işe yarar |
+|---|---|
+| `--repeat N` | Tekrar sayısı (çift yönlü testlerde her yön için) |
+| `--dir forward\|backward\|ccw\|cw` | Yalnızca bir yön (varsayılan: ikisi dönüşümlü) |
+| `--speed`, `--distance`, `--rotations`, `--side` | Hız (m/s), mesafe (m), tur sayısı, kare kenarı (m) |
+| `--from N` | Planın N. koşusundan başla |
+| `--no-prompt` | Ölçüm sorma (sonra `oc measure`) |
+| `--session ad` | Kayıt klasörünün adı; farklı yük ya da farklı geometri için ayrı ad kullanın |
+| `--max-distance 4.5` | Araç başlangıçtan bu kadar (m) uzaklaşırsa durur |
+| `--allow-fast` | 0.45 m/s üstüne izin verir (kalibrasyonda gerekmez) |
+
+Tam liste için: `oc t3 --help`.
+
+## 12. Kalibrasyon sonrası
+
+1. `~/agv_ws/test_logs/<oturum>/` klasörünü bana getirin (CSV, JSON, `results.jsonl`) ve kâğıt formları.
+2. Birlikte `oc summary` çıktısını okuyup T3'ten `wheel_radius`, T4'ten `track_width` değerlerini belirleriz; T5 ve T7 ile çapraz kontrol ederiz.
+3. Değerleri robot yapılandırmasına işleriz, sürücüyü yeniden başlatırız ve T9 ile doğrularız.
+4. Doğrulama olumluysa tekerlek ve IMU ile birleşik odometri kurulumuna geçilir.
+
+Bir testin ne ölçeceği ya da beklenen sonuç net değilse o testi **atlayın ve sorun**: yanlış kalibrasyon, kalibrasyonsuzluktan daha kötüdür.
+
+## 13. Motorsuz prova
+
+Programı evde, gerçek araç olmadan denemek için sahte robot vardır. Gerçek sürücüyle karışmaması için ayrı bir ROS domain'i ve yalnızca bu bilgisayar kullanılır.
+
+Terminal A:
+
+```
+export ROS_DOMAIN_ID=92
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+cd ~/agv_ws && source /opt/ros/jazzy/setup.bash && source install/setup.bash
+ros2 run odom_calibration fake_robot --ros-args -p true_radius_left:=0.098 -p true_radius_right:=0.099
+```
+
+Terminal B:
+
+```
+export ROS_DOMAIN_ID=92
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+cd ~/agv_ws && source /opt/ros/jazzy/setup.bash && source install/setup.bash
+ros2 run odom_calibration odom_calibration t3 --distance 1 --repeat 1 --session prova
+```
+
+Prova kayıtları `test_logs/prova/` altına gider; gerçek oturumla karışmaması için sonra silebilirsiniz.
+
+## 14. Henüz bu programda olmayanlar
+
+- UMBmark hesabı (T5 verisinden iz genişliği ve sol/sağ yarıçap düzeltmesi): planlandı.
+- Kalibrasyon sırasında ayrı `/calibration/...` topic'leri ve IMU (jiroskop) kalibrasyonu: planlandı; kamera bağlandığında test edilecek.
+- Kalibrasyon sonrası tekerlek + IMU ile birleşik odometri (EKF): kalibrasyon bittikten sonra.

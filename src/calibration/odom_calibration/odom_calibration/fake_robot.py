@@ -103,7 +103,7 @@ class FakeRobot(Node):
         self.last = time.monotonic()
         self.od_v = self.od_w = 0.0
 
-        self.odom_pub = self.create_publisher(Odometry, 'odom', 20)
+        self.odom_pub = self.create_publisher(Odometry, 'wheel_odom', 20)
         self.joint_pub = self.create_publisher(JointState, 'joint_states', 20)
         self.diag_pub = self.create_publisher(DiagnosticArray, 'diagnostics', 10)
         self.create_subscription(Twist, 'cmd_vel', self._on_cmd, 10)

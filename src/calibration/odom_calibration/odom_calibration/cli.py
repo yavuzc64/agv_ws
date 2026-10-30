@@ -125,7 +125,14 @@ def build_parser() -> argparse.ArgumentParser:
     def add(name: str, help_: str) -> argparse.ArgumentParser:
         return sub.add_parser(name, parents=[common], help=help_, description=help_)
 
-    _add_test_commands(add)
+    def add_test(name: str, help_: str) -> argparse.ArgumentParser:
+        parser = add(name, help_)
+        parser.add_argument('--from', dest='start_from', type=int, default=1, metavar='N',
+                            help='plandaki N. kosudan basla, ondan oncekileri atla '
+                                 '(arac N. kosunun baslangic konumunda olmali)')
+        return parser
+
+    _add_test_commands(add_test)
     m = add('measure', 'bitmis bir kosuya fiziksel olcumleri sonradan gir')
     m.add_argument('run', help='kosu adi, orn. T3_2')
     s = add('summary', 'oturumdaki sonuclarin ozeti (ROS gerekmez)')
@@ -168,6 +175,25 @@ def make_specs(args: argparse.Namespace) -> List[scenarios.RunSpec]:
 def session_path(args: argparse.Namespace) -> str:
     """Oturum klasorunu olusturur ve yolunu verir."""
     return runlog.session_dir(args.log_dir, args.session)
+
+
+def resolve_start(args: argparse.Namespace, count: int) -> int:
+    """--from degerini dogrular ve ilk kosulacak kosunun numarasini (1'den) verir.
+
+    Args:
+        args: Ayristirilmis komut satiri.
+        count: Plandaki kosu sayisi.
+
+    Returns:
+        Ilk kosulacak kosunun numarasi.
+
+    Raises:
+        ValueError: Numara 1 ile kosu sayisi arasinda degilse.
+    """
+    first = getattr(args, 'start_from', 1)
+    if not 1 <= first <= count:
+        raise ValueError(f'--from {first} gecersiz: plan 1..{count} arasi {count} kosu iceriyor')
+    return first
 
 
 def upsert_result(path: str, record: dict) -> None:
@@ -257,13 +283,22 @@ def run_session(specs: List[scenarios.RunSpec], args: argparse.Namespace, node: 
     """
     from .runner import CommandRefused, ExecConfig, PreflightError
 
+    try:
+        first = resolve_start(args, len(specs))
+    except ValueError as e:
+        say(f'  BASLAMADI: {e}')
+        return 2
     directory = session_path(args)
     params, limits = driver_params(node, args, say)
     say(f'Kayit klasoru: {directory}')
     say(f'{len(specs)} kosu planlandi:')
     for i, s in enumerate(specs, 1):
         say(f'  {i}. {s.test}: {s.label}')
+    if first > 1:
+        say(f'Plandaki ilk {first - 1} kosu atlaniyor (--from {first}).')
     for i, spec in enumerate(specs, 1):
+        if i < first:
+            continue
         say(f'\n=== {spec.test} kosu {i}/{len(specs)}: {spec.label}')
         say('  Arac bu kosunun baslangic konumunda olmali (isaretler hazir). '
             'GERCEK MOTOR HAREKET EDECEK.')

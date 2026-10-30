@@ -95,7 +95,7 @@ public:
     odom_.configure(geom_, glitch, twist_window);
 
     // ---- interfaces
-    odom_pub_ = create_publisher<nav_msgs::msg::Odometry>("odom", 20);
+    odom_pub_ = create_publisher<nav_msgs::msg::Odometry>("wheel_odom", 20);
     joint_pub_ = create_publisher<sensor_msgs::msg::JointState>("joint_states", 20);
     battery_pub_ = create_publisher<sensor_msgs::msg::BatteryState>("battery_state", 5);
     diag_pub_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", 5);
