@@ -14,11 +14,11 @@
 
 """Konum kestirimi: EKF ile odom -> base_link, slam_toolbox ile map -> odom.
 
-EKF girisleri: tekerlek odometrisi, rf2o (kovaryans ekleyiciden gecerek) ve D455 jiroskobu.
+EKF girisleri: tekerlek odometrisi ve D455 jiroskobu. Lidar yalnizca slam_toolbox'a girer.
 
 Kullanim:
     ros2 launch localization localization.launch.py
-    ros2 launch localization localization.launch.py slam:=false rf2o:=false
+    ros2 launch localization localization.launch.py slam:=false
 
 Onkosul: sensorler (hokuyo, realsense) ve robot modeli (description) ayrica calismali; surucu
 odom -> base_link'i yayinlamamali (bringup manual_drive odom_tf:=false).
@@ -34,34 +34,15 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description() -> LaunchDescription:
-    """Rf2o, kovaryans ekleyici, EKF ve slam_toolbox dugumlerini kurar.
+    """EKF ve slam_toolbox dugumlerini kurar.
 
     Returns:
         Launch tanimi.
     """
     config = os.path.join(get_package_share_directory('localization'), 'config')
-    use_rf2o = IfCondition(LaunchConfiguration('rf2o'))
     return LaunchDescription([
         DeclareLaunchArgument(
-            'rf2o', default_value='true', description='rf2o lidar odometrisi EKF girisi olsun mu'),
-        DeclareLaunchArgument(
             'slam', default_value='true', description='slam_toolbox map -> odom yayinlasin mi'),
-        Node(
-            package='rf2o_laser_odometry',
-            executable='rf2o_laser_odometry_node',
-            name='rf2o_laser_odometry',
-            output='screen',
-            parameters=[os.path.join(config, 'rf2o.yaml')],
-            condition=use_rf2o,
-        ),
-        Node(
-            package='odom_covariance_relay',
-            executable='odom_covariance_relay',
-            name='odom_covariance_relay',
-            output='screen',
-            parameters=[os.path.join(config, 'odom_covariance_relay.yaml')],
-            condition=use_rf2o,
-        ),
         Node(
             package='robot_localization',
             executable='ekf_node',

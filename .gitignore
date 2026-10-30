@@ -13,6 +13,3 @@ __pycache__/
 # Field test logs (rosbag recordings are large and machine specific)
 test_logs/
 .pytest_cache/
-
-# Third-party git packages cloned into src/ (recorded in agv.repos; restore with vcs import)
-src/localization/rf2o_laser_odometry/

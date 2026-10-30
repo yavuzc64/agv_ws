@@ -2,9 +2,9 @@
 
 Kumandadan (UDP) surerken robotu odom cercevesinde RViz'de gosterir. Hiz argumanlari
 (normal_speed, boost_factor, ivmeler) manual_drive.launch.py'ninkilerdir ve burada da
-gecerlidir. sensors:=true lidar ve kamerayi da acar. localization:=true EKF, rf2o ve
+gecerlidir. sensors:=true lidar ve kamerayi da acar. localization:=true EKF ve
 slam_toolbox'i acar (odom -> base_link'i surucu degil EKF yayinlar); bunun icin sensors:=true
-de verilmelidir, yoksa rf2o ve IMU girisleri bos kalir.
+de verilmelidir, yoksa IMU girisi ve slam_toolbox'in /scan'i bos kalir.
 
     ros2 launch bringup teleop_rviz.launch.py
     ros2 launch bringup teleop_rviz.launch.py sensors:=true localization:=true
@@ -39,7 +39,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument(
                 "localization",
                 default_value="false",
-                description="EKF + rf2o + slam_toolbox acilsin mi (odom -> base_link'i EKF yayinlar)",
+                description="EKF + slam_toolbox acilsin mi (odom -> base_link'i EKF yayinlar)",
             ),
             _include(
                 "bringup",

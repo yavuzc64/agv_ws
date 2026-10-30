@@ -1,6 +1,6 @@
 # TF ağacı: AGV'nin koordinat çerçeveleri
 
-**BLUF:** Robotun TF ağacı `map → odom → base_link` zincirinden dallanır. `odom → base_link` bir **EKF** (robot_localization) tarafından tekerlek odometrisi, lidar odometrisi (rf2o) ve D455 jiroskobundan üretilir; `map → odom`'u **slam_toolbox** lidarla üretir. Gövde, lidar ve kamera montajı `robot.yaml` → URDF → `robot_state_publisher` zinciriyle **statik** yayınlanır. Lidar sürücüsü (`urg_node`) TF yayınlamaz; yalnızca verinin hangi çerçevede olduğunu (`laser_link`) söyler. Statik kısmın değerleri 2026-10-29'da gerçek `robot_state_publisher` çıktısından okundu; EKF/slam kısmı henüz kurulu olmadığı için çalıştırılmadı.
+**BLUF:** Robotun TF ağacı `map → odom → base_link` zincirinden dallanır. `odom → base_link` bir **EKF** (robot_localization) tarafından tekerlek odometrisi ve D455 jiroskobundan üretilir (lidar odometrisi şimdilik yok); `map → odom`'u **slam_toolbox** lidarla üretir. Gövde, lidar ve kamera montajı `robot.yaml` → URDF → `robot_state_publisher` zinciriyle **statik** yayınlanır. Lidar sürücüsü (`urg_node`) TF yayınlamaz; yalnızca verinin hangi çerçevede olduğunu (`laser_link`) söyler. Statik kısmın değerleri 2026-10-29'da gerçek `robot_state_publisher` çıktısından okundu; EKF/slam kısmı henüz kurulu olmadığı için çalıştırılmadı.
 
 > Durum etiketleri: **[ÇALIŞTIRILDI]** bu oturumda çıktısı okundu, **[HESAP]** yapılandırmadan hesaplandı, **[DOĞRULANMADI]** kamera/sürücü bağlıyken denenecek, **[KURULMADI]** `robot_localization`/`slam_toolbox` apt paketleri kurulu değil (sudo kullanıcıda), yapılandırma yazıldı ama çalıştırılmadı, **[SENTETİK]** sahte veriyle donanımsız denendi.
 
@@ -43,7 +43,7 @@ map ──► odom ──► base_link ──► (sensörler, tekerlekler, gövd
 ```
 
 - `map`: dünyaya sabit, kaymayan çerçeve (SLAM/lokalizasyon yayınlar). **Bizde slam_toolbox yayınlar** [KURULMADI].
-- `odom`: sürekli ve sıçramasız ama zamanla kayan çerçeve. **Bizde EKF yayınlar** (tekerlek + lidar + IMU) [KURULMADI].
+- `odom`: sürekli ve sıçramasız ama zamanla kayan çerçeve. **Bizde EKF yayınlar** (tekerlek + IMU) [KURULMADI].
 - `base_link`: robota yapışık çerçeve. **Bizde aks ortası.**
 
 ---
@@ -52,7 +52,7 @@ map ──► odom ──► base_link ──► (sensörler, tekerlekler, gövd
 
 ```
 map                                    <- slam_toolbox (lidar tarama eslemesi, /map)       [KURULMADI]
- └─ odom                               <- EKF: tekerlek + rf2o + D455 gyro (/tf, dinamik)  [KURULMADI]
+ └─ odom                               <- EKF: tekerlek + D455 gyro (/tf, dinamik)         [KURULMADI]
      └─ base_link                      aks ortasi, ZEMINDEN wheel_radius (0.10 m) yukarida
          ├─ base_footprint             (0, 0, -0.100)        zemin izdusumu
          ├─ laser_link                 (0.250, 0, 0) rpy(180°, 0, 0)   Hokuyo, ters monte
@@ -96,7 +96,7 @@ Teker yarıçapı ve iz genişliği değişirse tekerlek, gövde ve `base_footpr
 | Bağ | Tür | Yayıncı | Değerin kaynağı |
 |---|---|---|---|
 | `map → odom` | dinamik (`/tf`) | `slam_toolbox` | `/scan` tarama eşlemesi + EKF'den gelen `odom → base_link` |
-| `odom → base_link` | dinamik (`/tf`) | **EKF** (`ekf_filter_node`) | tekerlek hızı + rf2o hızı + D455 gyro (Bölüm 3.1). Sürücüde `publish_tf` kapatılır |
+| `odom → base_link` | dinamik (`/tf`) | **EKF** (`ekf_filter_node`) | tekerlek hızı + D455 gyro (Bölüm 3.1). Sürücüde `publish_tf` kapatılır |
 | `base_link → laser_link` | statik | `robot_state_publisher` | `robot.yaml` `lidar:` bölümü |
 | `base_link → camera_bottom_screw_frame` | statik | `robot_state_publisher` | `robot.yaml` `camera:` bölümü |
 | `camera_bottom_screw_frame → camera_link` | statik | `robot_state_publisher` | `realsense2_description` D455 makrosu (üretici ölçüsü) |
@@ -110,17 +110,15 @@ Yani ağacı tek bir node değil **dört kaynak** birlikte kurar: slam_toolbox (
 
 ```
  tekerlek /odom (vx, wz) ─┐
- rf2o /odom_rf2o_cov      ├─► EKF ──► /odometry/filtered + TF odom→base_link ─┐
-   (vx, wz) ▲             │                                                    ├─► slam_toolbox ──► TF map→odom + /map
- D455 /imu (wz) ──────────┘                                                    │      ▲
-   /scan ──► rf2o                                          /scan ──────────────┘──────┘
+                          ├─► EKF ──► /odometry/filtered + TF odom→base_link ─┐
+ D455 /imu (wz) ──────────┘                                                    ├─► slam_toolbox ──► TF map→odom + /map
+                                                              /scan ───────────┘
 ```
 
 - **Neden yalnızca hız?** `odom` çerçevesi tanım gereği zamanla kayar. Poz vermek yerine hız verip EKF'in entegre etmesi, farklı kaynakların kendi kaymalarını birbirine taşımasını önler. Kaymayı `map → odom` düzeltir.
-- **Neden üç kaynak?** Tekerlek patinaj yapınca yanılır; lidar eşlemesi (rf2o) zeminden bağımsızdır ama düz koridorda ya da boş alanda yanılır; jiroskop dönüşü doğrudan ölçer ama zamanla bias biriktirir. Hataları farklı olduğu için biri bozulduğunda diğerleri dengeler.
-- **Neden iki lidar yolu?** rf2o lidardan **hız** çıkarıp EKF'e verir (kısa vadeli, sürekli). slam_toolbox lidardan **harita ve mutlak konum** çıkarıp `map → odom`'u verir (uzun vadeli, düzeltici). İkisi farklı sorulara cevap verir.
-- **Kovaryans (güven ağırlığı):** EKF her kaynağa mesajdaki kovaryansla ağırlık verir. rf2o kovaryansı sıfır yazar; robot_localization sıfırı 1e-9 yapıp o kaynağa **mutlak** güvenir. Bu yüzden `odom_covariance_relay` düğümü rf2o çıktısına sabit kovaryans ekler. Değerler yer tutucudur, ölçümle ayarlanacak.
-- **Ters monte lidar rf2o'yu bozar mı?** [SENTETİK] Hayır: ters monte (roll = π) lidarla üretilmiş sahte taramada rf2o ileri hareket için `vx = +0.20 m/s` (gerçek 0.20), sola dönüş için `wz = +0.28 rad/s` (gerçek 0.30) verdi ve dönüşte taban konumu sabit kaldı. İşaretler doğru, açısal hız yaklaşık %6 düşük. Gerçek lidarla denenmedi.
+- **Neden iki kaynak?** Tekerlek patinaj yapınca ya da yer değiştirmeden dönerken (pivot) yanılır; jiroskop dönüşü doğrudan ölçer ama zamanla bias biriktirir. Hataları farklı olduğu için yaw hızında birbirlerini dengelerler. Doğrusal hızı (vx) yalnızca tekerlek verir: IMU ivmesi entegre edilirse hızla kayar, bu yüzden kullanılmaz.
+- **Lidar neden EKF'de yok?** Lidar odometrisi (rf2o) denendi ve şimdilik çıkarıldı (kullanıcı kararı; ayrıntı DECISION_LOG K9). Lidar yalnızca slam_toolbox'a girer: harita ve `map → odom` üretir. Lidar odometrisi sonra gerekirse EKF'e yeni bir `odomN` girdisi olarak eklenir; rf2o kovaryansı sıfır yazdığından araya sabit kovaryans ekleyen bir düğüm gerekir.
+- **Bilinen sınır:** Robot dururken jiroskop bias'ı yaw'da yavaş kayma yapar. Tekerlek `wz = 0` der, jiroskop küçük bir değer der; EKF ağırlıklarına göre ortalar (aynı varyansta kaymanın yarısı kalır). Bias ölçülüp gyro kovaryansı ya da bias düzeltmesi ayarlanacak.
 
 ---
 
@@ -200,20 +198,20 @@ Sürücü açıları lidarın kendi ekseninde yayınladığı için, bu çeviri 
 
 - **RViz Fixed Frame:** varsayılan `odom`. EKF (ya da `odom_tf:=true` ile sürücü) çalışmıyorsa `odom` yoktur ve RViz robotu **hiç çizmez** ("Fixed Frame [odom] does not exist"). Sürücüsüz bakmak için `fixed_frame:=base_link`; harita üzerinde bakmak için slam_toolbox çalışırken `fixed_frame:=map`.
 - **Tekerlekler:** `/joint_states` gelmeden tekerlek link'leri ağaçta olmaz, RViz'de tekerlek görünmez; bu hata değildir.
-- **Tek yayıncı kuralı:** `odom → base_link`'i hem sürücü hem EKF yayınlarsa çerçeve titrer. `teleop_rviz localization:=true` sürücüye `odom_tf:=false` verir; `localization.launch.py`'yi elle açıyorsan `manual_drive.launch.py odom_tf:=false` ile sürücüyü başlat. rf2o'nun kendi TF'i de `publish_tf: false` ile kapalıdır.
-- **IMU çerçevesi:** EKF, IMU verisini `camera_imu_optical_frame`'den `base_link`'e TF ile çevirir; bu çerçeve yalnızca kamera çalışırken vardır. Kamera kapalıysa EKF IMU'yu atlar (tekerlek + rf2o ile devam eder).
+- **Tek yayıncı kuralı:** `odom → base_link`'i hem sürücü hem EKF yayınlarsa çerçeve titrer. `teleop_rviz localization:=true` sürücüye `odom_tf:=false` verir; `localization.launch.py`'yi elle açıyorsan `manual_drive.launch.py odom_tf:=false` ile sürücüyü başlat.
+- **IMU çerçevesi:** EKF, IMU verisini `camera_imu_optical_frame`'den `base_link`'e TF ile çevirir; bu çerçeve yalnızca kamera çalışırken vardır. Kamera kapalıysa EKF IMU'yu atlar (yalnızca tekerlekle devam eder).
 - **Kamera optik çerçeveleri:** `camera_link` altındaki `camera_depth_optical_frame`, `camera_color_optical_frame` vb. gerçek kamera bağlıyken `realsense2_camera`'dan gelir (`publish_tf: true`). Adlar sürücünün `camera_name` + akım adı kuralına göre oluşur; kamerayı çalıştırarak teyit edilecek. URDF'te `use_nominal_extrinsics="false"` verildiği için optik çerçeveler URDF'te **yoktur**; böylece URDF ve sürücü aynı bağı iki kez yayınlamaz.
 - **Montaj değerleri:** `laser` `y/z/yaw` ve `camera.pitch` gerçek ölçüm bekliyor; kamera konumu D435 için ölçülmüştü, D455 vidası için teyit edilmeli. Yanlış değer TF'te sessizce yanlış konum olarak görünür; nesne robota göre yanlış yerde çizilir ama hata mesajı çıkmaz.
 - **Zaman damgası:** TF zaman damgalıdır. `/scan` ve odometri damgaları aynı saatten (sistem saati) gelmeli; saatler farklıysa RViz "extrapolation into the future/past" uyarısı verir. Lidar için `calibrate_time: false` olduğundan damga PC'nin saatinden basılır.
 
 ## 7. Rapor için kısa özet
 
-> AGV'nin koordinat çerçeveleri ROS 2 tf2 ile `map → odom → base_link → {sensörler, tekerlekler, gövde}` ağacı olarak modellenmiştir. Sensör montaj konumları tek bir YAML dosyasından (`robot.yaml`) okunup xacro ile URDF'e dönüştürülür; `robot_state_publisher` bu URDF'teki sabit eklemleri `/tf_static` olarak yayınlar. `odom → base_link` bağını bir genişletilmiş Kalman filtresi (EKF) üretir; tekerlek odometrisi, lidar tarama eşlemesinden (rf2o) elde edilen hız ve RealSense D455 jiroskobunun yaw hızı birleştirilir. `map → odom` bağını lidar tabanlı SLAM (slam_toolbox) üretir. Lidar sürücüsü yalnızca ölçümün `laser_link` çerçevesinde olduğunu bildirir; çerçevenin robota göre konumu ve ters montaj (x ekseninde 180°) TF ile tanımlanır.
+> AGV'nin koordinat çerçeveleri ROS 2 tf2 ile `map → odom → base_link → {sensörler, tekerlekler, gövde}` ağacı olarak modellenmiştir. Sensör montaj konumları tek bir YAML dosyasından (`robot.yaml`) okunup xacro ile URDF'e dönüştürülür; `robot_state_publisher` bu URDF'teki sabit eklemleri `/tf_static` olarak yayınlar. `odom → base_link` bağını bir genişletilmiş Kalman filtresi (EKF) üretir; tekerlek odometrisinden gelen hız ve RealSense D455 jiroskobunun yaw hızı birleştirilir. `map → odom` bağını lidar tabanlı SLAM (slam_toolbox) üretir. Lidar sürücüsü yalnızca ölçümün `laser_link` çerçevesinde olduğunu bildirir; çerçevenin robota göre konumu ve ters montaj (x ekseninde 180°) TF ile tanımlanır.
 
 ## Kaynaklar
 
 - REP 103 (birimler ve eksen yönleri): https://reps.openrobotics.org/rep-0103/
 - REP 105 (`map`, `odom`, `base_link` çerçeveleri): https://reps.openrobotics.org/rep-0105/
 - ROS 2 Jazzy tf2 öğreticileri: https://docs.ros.org/en/jazzy/Tutorials/Intermediate/Tf2/Tf2-Main.html
-- robot_localization: https://docs.ros.org/en/jazzy/p/robot_localization/ ; slam_toolbox: https://github.com/SteveMacenski/slam_toolbox ; rf2o: https://github.com/MAPIRlab/rf2o_laser_odometry (Jaimez ve ark., ICRA 2016)
-- İlgili dosyalar: `src/description/config/robot.yaml`, `src/description/urdf/agv.urdf.xacro`, `src/description/launch/description.launch.py`, `src/localization/localization/` (ekf.yaml, slam_toolbox.yaml, rf2o.yaml, localization.launch.py), `src/localization/odom_covariance_relay/`, `src/hardware/hokuyo_bringup/launch/hokuyo.launch.py`, `src/hardware/realsense_bringup/`, `src/bringup/launch/teleop_rviz.launch.py`
+- robot_localization: https://docs.ros.org/en/jazzy/p/robot_localization/ ; slam_toolbox: https://github.com/SteveMacenski/slam_toolbox 
+- İlgili dosyalar: `src/description/config/robot.yaml`, `src/description/urdf/agv.urdf.xacro`, `src/description/launch/description.launch.py`, `src/localization/localization/` (ekf.yaml, slam_toolbox.yaml, localization.launch.py), `src/hardware/hokuyo_bringup/launch/hokuyo.launch.py`, `src/hardware/realsense_bringup/`, `src/bringup/launch/teleop_rviz.launch.py`

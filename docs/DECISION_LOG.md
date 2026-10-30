@@ -244,23 +244,18 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
 - **TF hedefi:** `map -> odom -> base_link`. `odom -> base_link` EKF'den (robot_localization), `map -> odom`
   slam_toolbox'tan gelir. Sürücünün TF'i artık kapatılır: `bringup` `odom_tf:=false`
   (`teleop_rviz localization:=true` bunu kendisi verir). Sürücü varsayılanı `publish_tf: true` kaldı.
-- **EKF girdileri yalnızca hız:** tekerlek `/odom` (vx, wz), rf2o `/odom_rf2o_cov` (vx, wz), D455 gyro (wz).
-  Mutlak poz verilmez; odom çerçevesi tanım gereği kayar, mutlak düzeltmeyi `map -> odom` yapar.
-  İvmeölçer kullanılmıyor (gürültü, kütle çekimi ve eğim sorunu).
-- **Lidar iki yerde:** (1) rf2o taramadan hız üretir ve EKF'ye girer; (2) slam_toolbox taramayla harita
-  ve `map -> odom` üretir. Yani lidar iki ayrı yoldan konuma katılır.
-- **rf2o kaynaktan:** Jazzy apt'inde yok (`rf2o_laser_odometry`, `laser_scan_matcher` yok). MAPIRlab
-  `ros2` dalı `src/localization/rf2o_laser_odometry` altına klonlandı (commit `b38c68e`), `agv.repos`'ta
-  kayıtlı, `.gitignore`'da (gömülü git deposu olmasın). **Lisansı GPL-3.0**, proje Apache-2.0; ayrı bir
-  çalışan düğüm olarak kullanılıyor, bağlanmıyor. Yayınlama/dağıtım öncesi lisans uyumu değerlendirilmeli.
-- **`odom_covariance_relay`** (ament_python) gerekti: rf2o kovaryansı sıfır yazar, robot_localization sıfırı
-  1e-9 yapıp kaynağa mutlak güvenir. Düğüm sabit (parametre) kovaryans ekler. Değerler yer tutucu.
-- **Sentetik doğrulama (donanımsız, ROS_DOMAIN_ID=94/95):** ters monte lidar (`roll = pi`) ile üretilmiş
-  sahte `/scan`da rf2o ileri hareket için vx=+0.20 (gerçek 0.20), sola dönüş için wz=+0.28 (gerçek 0.30)
-  verdi; dönüş sırasında taban x konumu sabit kaldı (3B poz birleşimi doğru). wz ~%6 düşük çıktı.
-  **Gerçek lidarla denenmedi.**
+- **EKF girdileri yalnızca hız:** tekerlek `/odom` (vx, wz) ve D455 gyro (wz). Mutlak poz verilmez;
+  odom çerçevesi tanım gereği kayar, mutlak düzeltmeyi `map -> odom` yapar. İvmeölçer kullanılmıyor
+  (gürültü, kütle çekimi ve eğim sorunu). **Lidar odometrisi (rf2o) şimdilik yok:** kullanıcı kararıyla
+  odometri yalnızca tekerlek + IMU. Lidar yalnızca slam_toolbox'a girer (`map -> odom`, harita).
+- **rf2o denendi ve çıkarıldı (2026-10-30).** Jazzy apt'inde yoktu (`rf2o_laser_odometry`,
+  `laser_scan_matcher`); MAPIRlab `ros2` dalı (commit `b38c68e`, **GPL-3.0**) kaynaktan derlenmiş,
+  kovaryansı sıfır yazdığı için `odom_covariance_relay` düğümü yazılmıştı. Kod `bbfb271` commit'inde
+  duruyor; geri eklemek için o commit'e bakılır. Sentetik doğrulama (donanımsız, ters monte lidar
+  `roll = pi`, sahte `/scan`): ileri hareket vx=+0.20 (gerçek 0.20), sola dönüş wz=+0.28 (gerçek 0.30),
+  dönüşte taban x konumu sabit kaldı; işaretler doğru, wz ~%6 düşük. **Gerçek lidarla denenmedi.**
 - **Kurulmadı / denenmedi:** `robot_localization` ve `slam_toolbox` bu makinede kurulu değil (sudo
   kullanıcıda); EKF ve slam launch'ı çalıştırılamadı, yalnızca yapılandırma dosyaları ve launch ayrıştırması
   doğrulandı. IMU'nun `camera_imu_optical_frame` TF'i yalnızca kamera çalışırken vardır.
-- RViz (`agv.rviz`): `Map`, `EKF Odometry` (açık), `Wheel Odometry` ve `rf2o` (kapalı) eklendi;
+- RViz (`agv.rviz`): `Map`, `EKF Odometry` (açık) ve `Wheel Odometry` (kapalı) eklendi;
   `description.launch.py` `fixed_frame:=` argümanıyla sabit çerçeveyi değiştirir (varsayılan `odom`).

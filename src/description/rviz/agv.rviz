@@ -67,14 +67,6 @@ Visualization Manager:
       Keep: 50
       Shape:
         Color: 255; 170; 0
-    - Class: rviz_default_plugins/Odometry
-      Name: rf2o Lidar Odometry
-      Enabled: false
-      Topic:
-        Value: /odom_rf2o_cov
-      Keep: 50
-      Shape:
-        Color: 0; 170; 255
   Tools:
     - Class: rviz_default_plugins/Interact
     - Class: rviz_default_plugins/MoveCamera
