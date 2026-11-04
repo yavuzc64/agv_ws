@@ -275,3 +275,17 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
   işliyordu; yalnızca "0-360" metni yanlıştı). Tam tur en yakın tam tura yuvarlanır.
 - **Dondurulanlar:** T1-T8 senaryoları, `FORMS` anahtarları ve alan sayısı, öneri/UMBmark formülleri, mevcut
   testler (yalnızca yeni `test_marks.py` eklendi). Sahada denenmedi [SAHTE: yalnızca sentetik pozlarla test].
+
+### K11. PLC ana ışık kontrolü ROS'a alındı (`calibration` branch'i, 2026-11-04)
+- **Yeni paket `hardware/plc_driver`** (ament_python, düğüm `plc_driver`): eski `~/plc_modbus_test.py` yerine geçer.
+  `plc/light` (String: red, green, blue, white, off, `+` ile birleşir) ve `plc/buzzer` (Bool) konularını dinler;
+  bobin 0/1/2 renk, 4 heartbeat her döngüde (10 Hz) yazılır, çıkışta hepsi 0 yapılır (eski betikle aynı).
+- **pymodbus kullanılmadı.** Makinede kurulu değil ve kurmak kullanıcıya aittir; tek ihtiyaç Write Single Coil
+  (işlev kodu 5) olduğundan `modbus_tcp.py` ham soketle yazıldı. İleride başka Modbus işlevi gerekirse
+  `python3-pymodbus` (apt, 3.6.9 adayı var) kullanılabilir.
+- **`manual_drive.launch.py` PLC düğümünü varsayılan açık başlatır** (`plc:=false` ile kapanır). PLC'ye ulaşılamazsa
+  yalnızca uyarı loglanır; sürüş etkilenmez. Ayarlar `bringup/config/plc.yaml`.
+- **Tahminler (teyit edilmedi):** `unit_id: 1` (eski betik kütüphane varsayılanına dayanıyordu; gerçek PLC bu birim
+  numarasını kabul etti), açılış rengi `green`, `enable_buzzer: false` (eski betikte buzzer yazımı yorum satırıydı).
+- **Denendi:** sahte Modbus sunucusuyla birim testleri ve düğüm; gerçek PLC'ye kısa bağlantı (yalnızca ışık, motor yok).
+  Işıkların gözle doğru renkte yandığı henüz teyit edilmedi.

@@ -18,4 +18,5 @@ Yeni sensör eklenince bu tabloyu güncelle. Yerleşim kuralı: `CONVENTIONS.md`
 - **Bilgisayar:** Cincoze DI-1000-i5, Ubuntu 24.04, ROS 2 Jazzy (ros-base), 8 GB RAM, 250 GB SSD.
 - **Motor sürücü:** Roboteq SBL2360T, RS-232 ile PC'nin COM portuna bağlı. Ayrıntı: `src/hardware/roboteq_driver/`.
 - **Ağ:** Weidmüller endüstriyel modem; PC ve Hokuyo access point üzerinden sabit IP ile haberleşir. Lidar tabanlı özelliklerde sorun çıkarsa ilk şüpheli ağ gecikmesi ve paket kaybıdır.
+- **PLC (ana ışık):** Modbus TCP, 192.168.1.20:502 (eski `plc_modbus_test.py`'den). Bobinler: 0 kırmızı, 1 yeşil, 2 mavi, 3 buzzer, 4 heartbeat. Ayrıntı: `src/hardware/plc_driver/`. PLC'nin hangi donanımı sürdüğü ve buzzer'ın gerçek davranışı belgelenmedi.
 - **Güvenlik:** Acil durdurma ve batarya robot yazılımından bağımsızdır. Hokuyo güvenlik sınıfı sensör sayılmaz.

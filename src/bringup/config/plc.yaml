@@ -1,0 +1,20 @@
+# PLC over Modbus TCP: main light (red/green/blue), buzzer, heartbeat (same coils as the old
+# plc_modbus_test.py). Started by manual_drive.launch.py (plc:=false to skip).
+# Commands:  ros2 topic pub --once /plc/light std_msgs/msg/String "{data: red}"
+#            names: red, green, blue, white (all three), off; combine with '+' (red+green)
+#            quote off on the command line ({data: 'off'}); bare off is read as YAML false
+plc_driver:
+  ros__parameters:
+    host: 192.168.1.20           # PLC address, taken from plc_modbus_test.py
+    port: 502
+    unit_id: 1                   # Modbus unit (slave) id; the old script relied on the library default
+    timeout: 0.5                 # s, connect/reply wait; a write answers in about 1 ms on this network
+    rate: 10.0                   # Hz, outputs are rewritten every cycle (old script: 0.1 s)
+    reconnect_period: 2.0        # s, retry interval while the PLC is unreachable
+    coil_red: 0
+    coil_green: 1
+    coil_blue: 2
+    coil_buzzer: 3
+    coil_heartbeat: 4            # held true every cycle as the "I am alive" signal
+    enable_buzzer: false         # old script had the buzzer write commented out
+    initial_light: green         # light shown from start until the first /plc/light message

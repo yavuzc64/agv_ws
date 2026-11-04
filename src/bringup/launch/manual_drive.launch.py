@@ -1,4 +1,4 @@
-"""Manual driving over UDP: roboteq_driver + udp_teleop with one set of speed arguments.
+"""Manual driving over UDP: roboteq_driver + udp_teleop (+ PLC light), one set of speed arguments.
 
 The speed limits live here so that driver and teleop can never disagree: the driver's motor
 and velocity caps are derived from the top (boost) speed and the robot geometry in roboteq.yaml.
@@ -6,6 +6,7 @@ and velocity caps are derived from the top (boost) speed and the robot geometry 
     ros2 launch bringup manual_drive.launch.py
     ros2 launch bringup manual_drive.launch.py normal_speed:=0.2 boost_factor:=2.0
     ros2 launch bringup manual_drive.launch.py gamepad:=true     # gamepad on the robot PC
+    ros2 launch bringup manual_drive.launch.py plc:=false        # without the PLC light
 """
 import math
 import os
@@ -30,6 +31,8 @@ def _launch_setup(context, *args, **kwargs):
     ang_accel = float(LaunchConfiguration("angular_accel").perform(context))
     ang_decel = float(LaunchConfiguration("angular_decel").perform(context))
     odom_tf = LaunchConfiguration("odom_tf").perform(context).lower() in ("true", "1")
+    plc = LaunchConfiguration("plc").perform(context).lower() in ("true", "1")
+    plc_params = LaunchConfiguration("plc_params").perform(context)
 
     with open(roboteq_params) as f:
         geom = yaml.safe_load(f)["roboteq_driver"]["ros__parameters"]
@@ -85,6 +88,17 @@ def _launch_setup(context, *args, **kwargs):
             parameters=[teleop_params, teleop_overrides],
         ),
     ]
+    if plc:
+        # Lights only; a missing PLC just logs warnings and never affects driving.
+        nodes.append(
+            Node(
+                package="plc_driver",
+                executable="plc_node",
+                name="plc_driver",
+                output="screen",
+                parameters=[plc_params],
+            )
+        )
     if gamepad:
         nodes.append(
             Node(
@@ -111,6 +125,8 @@ def generate_launch_description():
             arg("gamepad", "false", "Also read the gamepad attached to this PC (gamepad_udp_sender)"),
             # The EKF (localization package) publishes odom -> base_link; two publishers would fight.
             arg("odom_tf", "true", "Driver publishes odom -> base_link (set false when the EKF runs)"),
+            arg("plc", "true", "Also start plc_driver (main light over Modbus TCP)"),
+            arg("plc_params", os.path.join(config, "plc.yaml"), "PLC driver parameters"),
             arg("gamepad_params", os.path.join(config, "gamepad_udp_sender.yaml"),
                 "Gamepad sender parameters"),
             # 0.40 / x2 = 0.80 m/s are the limits of the old robot_alici.py (200 and 400 of 1000
