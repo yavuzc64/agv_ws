@@ -7,6 +7,7 @@ Durum: D455 seri numarası bilinmiyor (realsense.yaml'da serial_no boş), IMU sa
 HIZLI BAŞLANGIÇ
   ros2 launch realsense_bringup realsense.launch.py
   ros2 launch realsense_bringup realsense.launch.py config_file:=/yol/ozel.yaml
+  ros2 launch realsense_bringup realsense_remote.launch.py   (uzaktan izleme: 424x240@5, bulut kapali)
 
 ARAYÜZ (camera_namespace/camera_name = camera/camera)
   /camera/camera/color/image_raw            sensor_msgs/Image        yayın
@@ -23,3 +24,5 @@ KISITLAR
   Tek kamera takılıyken serial_no boş bırakılabilir; ikinci kamera gelince seri no gerekir.
   udev symlink gerekmez. Harici IMU yoktur.
   camera_link konumu description/config/robot.yaml'da tanımlanır.
+  Robot ağı 100 Mb/s: uzakta nokta bulutu ve 640x480 akışlar hattı doyurur; realsense_remote kullan.
+  full_stack ile birlikte: full_stack realsense:=false + realsense_remote (kamerayı iki süreç açamaz).
