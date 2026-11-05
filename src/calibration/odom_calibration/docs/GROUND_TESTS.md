@@ -17,8 +17,11 @@ Mevcut kabuller (doğrulanmamış olanlar kalibrasyonun konusu):
 
 ## 0. Hazırlık ve güvenlik (her oturumdan önce)
 
-**Alan.** 5 × 5 m, düz, kaygan olmayan, etrafı boş. Aracın ulaşabileceği hiçbir yerde insan, kablo ya da
-engel olmasın. Testlerin çoğu merkezden en fazla 3–4 m uzaklaşır, kenarlarda en az 0.5 m pay bırak.
+**Alan.** Düz, kaygan olmayan, etrafı boş. Aracın ulaşabileceği hiçbir yerde insan, kablo ya da
+engel olmasın; kenarlarda en az 0.5 m pay bırak. Gereken alan teste göre: düz testler (T3, T6) 4.5 m × 1.5 m
+hat (5 m koşu için 5.5 m), kare (T5) 3.5 × 3.5 m, yerinde dönüş (T4) çevrede 1 m. Karenin 3 m kenarı yeterlidir:
+UMBmark'ta odometri hatasının izi kenarla orantılı büyür (orijinal 4 m), ama santimetrelik sapmalar 2–3 mm ölçüm
+hatasının çok üstündedir; `--side` değeri hesapta kullanıldığından kenarı değiştirmek formülü bozmaz.
 
 **Yük.** Kalibrasyonu aracın **normalde taşıyacağı yükle** yap. Boş araçla yapılan kalibrasyon
 yüklü araçta bozulur (lastik ezilir, yarıçap küçülür). Farklı yük için ayrı oturum aç ve not et.
@@ -173,6 +176,8 @@ Bu test yazılım doğrulamasıdır (odom ile motor RPM tutarlılığı); mesafe
 Başlangıç çizgisi ve 4 m uzakta bitiş bölgesi. Araç başlangıç çizgisinin üzerinde, düz.
 **Komut:** `oc t3`: 4 m, 0.20 m/s, ileri ve geri dönüşümlü, her yön 3 tekrar (`--distance --speed --repeat --dir`).
 Geri koşu bir öncekinin bitişinden başlar. Araç odometriyle 4 m'ye gidip kendisi durur.
+5 m istenirse `--distance 5 --max-distance 5.5` (hat 5.5 m). Yarıçap hatası ölçüm belirsizliğinin mesafeye oranıdır:
+±2 mm ile 3 m'de %0.07, 4 m'de %0.05, 5 m'de %0.04.
 
 Her tekrarda:
 - **Dört nokta işaretleme** (Bölüm 2): `A_sol, A_sağ, B_sol, B_sağ`.
@@ -204,7 +209,7 @@ Sağ ve sol dönüş sonuçları farklıysa nedeni (kayma, sol/sağ yarıçap fa
 
 ### T5. UMBmark kare
 
-Kare: **3 × 3 m** (25 m²'de güvenli), köşeler bantla işaretli, başlangıç köşesinde araç düz.
+Kare: **3 × 3 m** (3.5 × 3.5 m'lik alanda güvenli; köşegen ≈ 4.25 m, `--max-distance 4.5` yeter), köşeler bantla işaretli, başlangıç köşesinde araç düz.
 Kare, tekerlek hataları birbirini götürmesin diye **saat yönünde ve tersinde** ayrı ayrı sürülür.
 
 Bir tur: 4 kez [3 m düz + yerinde 90° dönüş]. **Komut:** `oc t5` (CCW ve CW dönüşümlü, her yön 5 tur;

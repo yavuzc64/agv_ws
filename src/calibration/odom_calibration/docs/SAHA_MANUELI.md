@@ -17,7 +17,7 @@
 
 Kontrol listesi:
 
-- ☐ Alan boş: 5 × 5 m düz, kaygan olmayan zemin; kenarlarda 0.5 m pay.
+- ☐ Alan boş, düz, kaygan olmayan zemin. Gereken alan teste göre değişir: düz testlerde (T3, T6) **4.5 m × 1.5 m**'lik hat, kare testinde (T5) **3.5 × 3.5 m**, yerinde dönüşte (T4) aracın çevresinde 1 m. Hepsinde kenarlarda 0.5 m pay. Ayrıntı: Bölüm 2'nin sonundaki "Alan ve mesafe" tablosu.
 - ☐ Yük, aracın **normal çalışma yüküyle** aynı. Farklı yükte kalibrasyon ayrı bir oturum olarak yapılır.
 - ☐ Batarya dolu; voltajı not edildi.
 - ☐ İki lastiğin basıncı ve durumu aynı; zemin cinsi not edildi.
@@ -30,6 +30,15 @@ systemctl is-active agv-alici.service
 - ☐ Elle sürüş (`manual_drive`) **kapalı**. Açıksa program başlamayı reddeder, çünkü iki program aynı anda komut vermeye çalışır.
 - ☐ Malzeme hazır: şerit metre (en az 5 m), **lazer mesafe ölçer**, **90° gönye**, kalem (ince uçlu), çekül ya da çubuk, bant, kâğıt, telefonla video. **Açı ölçer gerekmez**: açı, işaret koordinatlarından hesaplanır.
 - ☐ Test alanının köşeleri bantla işaretli. Başlangıç çizgileri her koşuda yeniden çizilir (Bölüm 6, ölçüm yöntemi).
+
+**Alan ve mesafe** (hepsinde kenarlarda 0.5 m pay; yanlarda insan, kablo, engel yok):
+
+<!-- w: 14,34,52 -->
+| Test | Gereken alan | Not |
+|---|---|---|
+| T3, T6 (düz) | 4.5 m × 1.5 m hat | Varsayılan koşu 4 m. 5 m istenirse `--distance 5 --max-distance 5.5`, hat 5.5 m. 3 m de kabul edilir ama yarıçap hatası biraz büyür. |
+| T4 (yerinde dönüş) | Aracın çevresinde 1 m | Yerinde döner; ek alan gerekmez. |
+| T5, T7 (kare) | 3.5 × 3.5 m | Kare 3 × 3 m'dir. CCW kare başlangıcın solunda, CW sağında kalır; o yan ve ileri yön 3.5 m boş olmalı. |
 
 ## 3. Programı başlatma
 
@@ -139,7 +148,7 @@ Ondalık için nokta ya da virgül yazılabilir. Ölçmediğiniz alanı Enter il
 1. Aracı başlangıç konumunda durdurun. İki dış yüz noktasını işaretleyin: `A_sol`, `A_sağ` ("sol" aracın önüne bakınca solu; ön, aracın `/cmd_vel` artı yönündeki tarafıdır).
 2. `A_sol` ile `A_sağ`'ı düz bir çizgiyle birleştirin. Bu çizgi **y ekseni**dir (sola doğru artı). `a = |A_sol A_sağ|` ölçüp not edin.
 3. Çizginin orta noktasını bulun (`a / 2`). Gönyeyle buradan aracın gideceği yöne dik bir çizgi çizin: **x ekseni** (aracın başlangıçtaki önüne doğru artı).
-   - T3/T6: x çizgisi koşunun gideceği yönde 4.5 m (ileri koşuda önde, geri koşuda arkada).
+   - T3/T6: x çizgisi koşunun gideceği yönde koşu mesafesi + 0.5 m: 4 m koşu için 4.5 m, 5 m koşu için 5.5 m (ileri koşuda önde, geri koşuda arkada).
    - T4, T5, T7: x çizgisini iki yöne 1 m çizin (araç başlangıcın önünde ya da gerisinde bitebilir).
 
 **Her koşudan sonra:**
@@ -243,7 +252,7 @@ oc t3
 ```
 
 - **Ne yapar:** 4 m ileri, sonra 4 m geri; her yönde 3 tekrar, toplam 6 koşu. **Geri koşu bir öncekinin bitişinden başlar.**
-- **Alan:** 4.5 m düz hat.
+- **Alan:** 4.5 m düz hat (4 m koşu). Daha uzun hat varsa 5 m de olur: `oc t3 --distance 5 --max-distance 5.5`, hat 5.5 m. Uzun mesafe yarıçap hatasını biraz daha küçültür; kısaltmak (3 m) da kabul edilebilir ama hata %0.07'ye çıkar. Bir oturumda ileri ve geri aynı mesafede olsun; önceki koşunun bitişinden başlar.
 - **Ölçüm:** `d_left` ve `d_right` (`A→B` mesafeleri, pozitif). İsteğe bağlı: yön ve yanal sapma için `?` yazın (Bölüm 6).
 - **Sonuç:** `wheel_radius_left_m` ve `wheel_radius_right_m` önerileri.
 - **Hesap:** yarıçap = ölçülen mesafe ÷ tekerlek açı değişimi. Örnek: odometri 4.000 m derken sol tekerlek gerçekte 3.962 m gittiyse yarıçap `0.10 × 3.962 / 4.000 = 0.09905` m olur.
@@ -274,7 +283,8 @@ oc t5 --dir cw
 İlk komut 5 tur sola (CCW) ve 5 tur sağa (CW) dönüşümlü sürer, toplam 10 koşu. İkincisi yalnızca sağa.
 
 - **Ne yapar:** 4 kez [3 m düz + 90° dönüş]. Araç başladığı köşeye geri dönmeye çalışır. Köşelerde elle hizalama yapılmaz; amaç hatanın birikmesini görmektir.
-- **Alan:** CCW (sola) kare başlangıcın **solunda**, CW (sağa) kare **sağında** kalır. O taraf 3.5 m boş olmalı.
+- **Alan:** CCW (sola) kare başlangıcın **solunda**, CW (sağa) kare **sağında** kalır. O taraf **3.5 m**, ileri yönde de **3.5 m** boş olmalı (kare 3 × 3 m + aracın yarı genişliği + 0.5 m pay). Aracın başlangıçtan en uzak noktası köşegendir (≈ 4.25 m), bu yüzden varsayılan `--max-distance 4.5` yeterlidir.
+- **Kenar uzunluğu:** Varsayılan kenar 3 m'dir (`--side 3`) ve 3 × 3 m kare yeterlidir. Orijinal UMBmark 4 × 4 m kullanır; 3 m'de odometri hatasının bıraktığı iz yaklaşık dörtte bir küçülür, ama santimetre mertebesindeki sapmalar 2-3 mm ölçüm hatasının çok üstündedir. Aynı yöndeki 5 koşu birbirinden çok dağılıyorsa tekrar sayısını artırın ya da (alan varsa) `--side 4 --max-distance 5.7` deneyin. Program kenarı hesapta kullandığından değiştirmek formülü bozmaz; yalnızca iki yönde de aynı kenarı kullanın.
 - **Ölçüm:** Her koşuda bitişte başlangıç çizgilerine göre `x` (ileri), `y` (sola): `?` yazın; program işaretlerden `x`, `y` ve yönü hesaplar.
 - **Sonuç:** Her koşuda odometri − ölçülen bitiş pozu hatası. İki yönde de ölçüm girildikten sonra UMBmark önerisi hesaplanır (ROS gerekmez):
 
