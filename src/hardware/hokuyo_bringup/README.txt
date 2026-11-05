@@ -1,7 +1,7 @@
 hokuyo_bringup
 
 BLUF: Hokuyo lidarı resmi urg_node sürücüsüyle başlatır ve /scan yayınlar; kod içermez.
-Durum: iskelet. Lidarın IP'si bilinmiyor (config/hokuyo.yaml'da SORULACAK), urg_node kurulu değil.
+Durum: urg_node lidara bağlanıp veri akıtıyor (cihaz ID L2008051); veri kalitesi henüz ölçülmedi.
 
 KURULUM
   sudo apt install ros-jazzy-urg-node

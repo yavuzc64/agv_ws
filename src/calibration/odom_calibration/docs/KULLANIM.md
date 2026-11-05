@@ -22,7 +22,7 @@ Bir şey ters giderse **önce donanım e-stop'una bas**. Klavyede **Ctrl+C** da 
 
 ## 2. Her oturumdan önce
 
-- [ ] Alan boş: 5 × 5 m, kenarlarda 0.5 m pay var, insan, kablo ve engel yok.
+- [ ] Alan boş, kenarlarda 0.5 m pay var, insan, kablo ve engel yok. Düz testler (T3, T6) için 4.5 m × 1.5 m hat, kare (T5) için 3.5 × 3.5 m, yerinde dönüş (T4) için çevrede 1 m.
 - [ ] İki kişi var: biri e-stop'ta, biri ölçüm ve klavyede.
 - [ ] Eski alıcı kapalı: `systemctl is-active agv-alici.service` komutu `inactive` dönmeli.
 - [ ] **Elle sürüş (`manual_drive`) KAPALI.** Açıksa program başlamayı reddeder, çünkü iki komut kaynağı çakışır.
@@ -95,7 +95,7 @@ Fiziksel ölçümleri gir (boş bırakmak = ölçmedim):
 **Koşudan önce:**
 
 1. İki noktayı işaretleyin: `A_sol`, `A_sağ`. Birleştiren çizgi = **y ekseni** (sola artı). `a = |A_sol A_sağ|` ölçüp not edin.
-2. Orta noktadan gönyeyle aracın gideceği yöne dik çizgi çizin = **x ekseni** (ileri artı). T3/T6'da 4.5 m, T4/T5/T7'de iki yöne 1 m.
+2. Orta noktadan gönyeyle aracın gideceği yöne dik çizgi çizin = **x ekseni** (ileri artı). T3/T6'da koşu mesafesi + 0.5 m (4 m koşu için 4.5 m), T4/T5/T7'de iki yöne 1 m.
 
 **Koşudan sonra:**
 
@@ -156,7 +156,7 @@ oc t3
 | | |
 |---|---|
 | Ne yapar | 4 m ileri, sonra 4 m geri (önceki koşunun bitişinden başlar). 3 + 3 koşu. |
-| Gerekli alan | 4.5 m düz hat. |
+| Gerekli alan | 4.5 m düz hat (4 m koşu). 5 m için `--distance 5 --max-distance 5.5`, hat 5.5 m. |
 | Ölçüm | `d_left`, `d_right` (`A→B` mesafeleri, pozitif). İsteğe bağlı: yön ve yanal sapma için `?`. |
 | Sonuç | `wheel_radius_left_m`, `wheel_radius_right_m`: tekerlek yarıçapı önerileri. |
 
@@ -188,7 +188,7 @@ oc t5 --dir cw        # yalnızca sağa
 | | |
 |---|---|
 | Ne yapar | 4 kez [3 m düz + 90° dönüş]. Araç başladığı köşeye döner. |
-| **Alan** | **CCW (sola) kare, başlangıcın SOLUNDA kalır; CW (sağa) kare SAĞINDA.** O taraf 3.5 m boş olmalı. |
+| **Alan** | **CCW (sola) kare, başlangıcın SOLUNDA kalır; CW (sağa) kare SAĞINDA.** O taraf ve ileri yön 3.5 m boş olmalı. Kare 3 × 3 m yeterlidir (`--side 3`); sonuçlar çok dağılırsa tekrar sayısını artır. |
 | Ölçüm | Bitişte başlangıç çizgilerine göre `x` (ileri), `y` (sola): `?` yaz; yönü de program hesaplar. |
 | Sonuç | Odometri ile gerçek arasındaki fark. İki yönde de ölçüm girince `oc umbmark` iz genişliği ve sol/sağ yarıçap önerisini hesaplar. |
 

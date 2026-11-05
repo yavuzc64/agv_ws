@@ -34,11 +34,11 @@ geometry:
 lidar:                      # Hokuyo UAM-05LP-T301; link adi tek burada tanimlidir (hokuyo launch'i buradan alir)
   frame: laser_link
   x: 0.25                   # olculdu
-  y: 0.0                    # OLCULECEK
-  z: 0.0                    # OLCULECEK
+  y: 0.0                    # kullanici verdi: tam ortada
+  z: 0.0                    # kullanici verdi: teker hizasinda (aks yuksekligi olarak yorumlandi)
   roll: 3.141592653589793   # olculdu: sensor kismi asagi bakacak sekilde ters monte (x ekseni etrafinda 180 derece)
   pitch: 0.0
-  yaw: 0.0                  # OLCULECEK
+  yaw: 0.0                  # varsayim; yerinde donus testinde kontrol edilecek
 
 camera:                     # RealSense montaj vidasi (camera_bottom_screw_frame) konumu
   name: camera              # kamera launch'i buradan alir
