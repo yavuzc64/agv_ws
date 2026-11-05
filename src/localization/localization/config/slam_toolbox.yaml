@@ -1,25 +1,76 @@
 # slam_toolbox (online async): lidar tarama eslemesiyle harita ve map -> odom uretir.
-# Girdi odom -> base_link'i EKF verir. Ters monte lidar (roll = pi) slam_toolbox'ta laser_link'in
-# TF'inden algilanip taramanin yonu duzeltilir.
+# Sablon: upstream mapper_params_online_async.yaml (2.8.5). Upstream'den farkli degerler
+# satirinda "upstream:" ile belirtilir; yorumsuz degerler upstream ile aynidir.
+# Girdi odom -> base_link'i EKF veya surucu (publish_tf) verir. Ters monte lidar (roll = pi)
+# slam_toolbox'ta laser_link'in TF'inden algilanip taramanin yonu duzeltilir.
 slam_toolbox:
   ros__parameters:
+
+    # Cozucu
+    solver_plugin: solver_plugins::CeresSolver
+    ceres_linear_solver: SPARSE_NORMAL_CHOLESKY
+    ceres_preconditioner: SCHUR_JACOBI
+    ceres_trust_strategy: LEVENBERG_MARQUARDT
+    ceres_dogleg_type: TRADITIONAL_DOGLEG
+    ceres_loss_function: None
+
+    # ROS
     odom_frame: odom
     map_frame: map
-    base_frame: base_link
+    base_frame: base_link            # upstream: base_footprint; bizde odom'un cocugu base_link (TF_AGACI.md)
     scan_topic: /scan
-    mode: mapping                # harita varsa: localization (map_file_name ile)
+    use_map_saver: true              # save_map servisi; denemede zaman asimina ugradi, map_saver_cli'yi dogrudan kullan
+    mode: mapping                    # harita varsa: localization (map_file_name ile)
 
-    use_scan_matching: true
-    use_scan_barycenter: true
-    transform_publish_period: 0.02   # [s] map -> odom yayin periyodu
-    map_update_interval: 2.0         # [s] harita yayin periyodu
-    resolution: 0.05                 # [m/hucre]
-    minimum_time_interval: 0.5       # [s] iki tarama isleme arasi en az sure
-    minimum_travel_distance: 0.2     # [m] yeni dugum icin en az yer degistirme
-    minimum_travel_heading: 0.2      # [rad] yeni dugum icin en az donus
-    do_loop_closing: true
     debug_logging: false
     throttle_scans: 1
-    transform_timeout: 0.2
-    tf_buffer_duration: 30.0
-    stack_size_to_use: 40000000
+    transform_publish_period: 0.02   # [s] map -> odom yayin periyodu
+    map_update_interval: 2.0         # [s] harita yayin periyodu; upstream: 5.0
+    resolution: 0.05                 # [m/hucre]
+    restamp_tf: false
+    min_laser_range: 0.0             # [m] govde yansimasi gorulurse yukseltilir (S0)
+    max_laser_range: 20.0            # [m] upstream degeri; S0'da /scan range_max okunup guncellenecek
+    minimum_time_interval: 0.5       # [s] iki tarama isleme arasi en az sure
+    transform_timeout: 0.2           # [s]
+    tf_buffer_duration: 30.0         # [s]
+    stack_size_to_use: 40000000      # [bayt] buyuk harita serilestirme icin
+    enable_interactive_mode: false   # upstream: true; 8 GB RAM'de taramalari bellekte tutmamak icin
+
+    # Genel
+    use_scan_matching: true
+    use_scan_barycenter: true
+    minimum_travel_distance: 0.2     # [m] yeni dugum icin en az yer degistirme; upstream: 0.5
+    minimum_travel_heading: 0.2      # [rad] yeni dugum icin en az donus; upstream: 0.5
+    check_min_dist_and_heading_precisely: false
+    scan_buffer_size: 10
+    scan_buffer_maximum_scan_distance: 10.0
+    link_match_minimum_response_fine: 0.1
+    link_scan_maximum_distance: 1.5
+    loop_search_maximum_distance: 3.0
+    do_loop_closing: true
+    loop_match_minimum_chain_size: 10
+    loop_match_maximum_variance_coarse: 3.0
+    loop_match_minimum_response_coarse: 0.35
+    loop_match_minimum_response_fine: 0.45
+
+    # Korelasyon: tarama esleme
+    correlation_search_space_dimension: 0.5
+    correlation_search_space_resolution: 0.01
+    correlation_search_space_smear_deviation: 0.1
+
+    # Korelasyon: loop closure
+    loop_search_space_dimension: 8.0
+    loop_search_space_resolution: 0.05
+    loop_search_space_smear_deviation: 0.03
+
+    # Tarama eslestirici
+    distance_variance_penalty: 0.5
+    angle_variance_penalty: 1.0
+    fine_search_angle_offset: 0.00349
+    coarse_search_angle_offset: 0.349
+    coarse_angle_resolution: 0.0349
+    minimum_angle_penalty: 0.9
+    minimum_distance_penalty: 0.5
+    use_response_expansion: true
+    min_pass_through: 2
+    occupancy_threshold: 0.1

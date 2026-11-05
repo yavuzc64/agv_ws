@@ -19,16 +19,19 @@ EKF girisleri: tekerlek odometrisi ve D455 jiroskobu. Lidar yalnizca slam_toolbo
 Kullanim:
     ros2 launch localization localization.launch.py
     ros2 launch localization localization.launch.py slam:=false
+    ros2 launch localization localization.launch.py ekf:=false
 
-Onkosul: sensorler (hokuyo, realsense) ve robot modeli (description) ayrica calismali; surucu
-odom -> base_link'i yayinlamamali (bringup manual_drive odom_tf:=false).
+Onkosul: sensorler (hokuyo, realsense) ve robot modeli (description) ayrica calismali. EKF acikken
+surucu odom -> base_link'i yayinlamamali (bringup manual_drive odom_tf:=false); ekf:=false ise
+surucu yayinlamalidir (odom_tf:=true).
 """
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -36,26 +39,46 @@ from launch_ros.actions import Node
 def generate_launch_description() -> LaunchDescription:
     """EKF ve slam_toolbox dugumlerini kurar.
 
+    slam_toolbox bir lifecycle dugumudur; duz Node ile acilirsa unconfigured kalir ve harita
+    uretmez. Bu yuzden configure ve activate gecislerini yapan upstream launch dahil edilir.
+
     Returns:
         Launch tanimi.
     """
     config = os.path.join(get_package_share_directory('localization'), 'config')
+    slam_launch = os.path.join(
+        get_package_share_directory('slam_toolbox'), 'launch', 'online_async_launch.py')
+    use_sim_time = LaunchConfiguration('use_sim_time')
     return LaunchDescription([
         DeclareLaunchArgument(
             'slam', default_value='true', description='slam_toolbox map -> odom yayinlasin mi'),
+        DeclareLaunchArgument(
+            'ekf', default_value='true', description='EKF odom -> base_link yayinlasin mi'),
+        DeclareLaunchArgument(
+            'use_sim_time', default_value='false',
+            description='Saat /clock mu; yalnizca bag tekrarinda true'),
+        DeclareLaunchArgument(
+            'slam_params_file', default_value=os.path.join(config, 'slam_toolbox.yaml'),
+            description='slam_toolbox parametre dosyasi'),
+        DeclareLaunchArgument(
+            'ekf_params_file', default_value=os.path.join(config, 'ekf.yaml'),
+            description='EKF parametre dosyasi'),
         Node(
             package='robot_localization',
             executable='ekf_node',
             name='ekf_filter_node',
             output='screen',
-            parameters=[os.path.join(config, 'ekf.yaml')],
+            parameters=[LaunchConfiguration('ekf_params_file'), {'use_sim_time': use_sim_time}],
+            condition=IfCondition(LaunchConfiguration('ekf')),
         ),
-        Node(
-            package='slam_toolbox',
-            executable='async_slam_toolbox_node',
-            name='slam_toolbox',
-            output='screen',
-            parameters=[os.path.join(config, 'slam_toolbox.yaml')],
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(slam_launch),
+            launch_arguments={
+                'slam_params_file': LaunchConfiguration('slam_params_file'),
+                'use_sim_time': use_sim_time,
+                'autostart': 'true',
+                'use_lifecycle_manager': 'false',
+            }.items(),
             condition=IfCondition(LaunchConfiguration('slam')),
         ),
     ])
