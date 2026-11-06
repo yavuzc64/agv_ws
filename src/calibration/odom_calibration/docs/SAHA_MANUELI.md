@@ -167,7 +167,8 @@ Ondalık için nokta ya da virgül yazılabilir. Ölçmediğiniz alanı Enter il
 |---|---|---|
 | T3, T6 | `d_left` = `\|A_sol B_sol\|`, `d_right` = `\|A_sağ B_sağ\|` (her zaman **pozitif**, geri koşuda da). Yarıçap önerisi yalnızca bunlardan çıkar. | Yön ve yanal sapma (isteğe bağlı çapraz kontrol): `?` yazınca `a`, `y_sol`, `y_sağ` sorulur; `x` değerleri mesafelerden türetilir. |
 | T4 | Tam tur sayısı (en yakın tam tura yuvarlayın) | Kalan açı ve merkez kayması: `?` yazınca `a`, `x_sol`, `y_sol`, `x_sağ`, `y_sağ` sorulur. |
-| T5, T7 | Bitiş konumu `x`, `y` (UMBmark yalnızca konumu kullanır) | `x`, `y`, yön: `?` yazınca `a` ve dört koordinat sorulur. |
+| T5 | İki kalemin lidar okumaları: her biri için mesafe (cm) ve açı (derece). Başlangıçta bir kez, sonra her koşu bitişinde (T5 bölümü). | `x`, `y` ve yön kalemlerden hesaplanır; `?` gerekmez. |
+| T7 | Bitiş konumu `x`, `y` | `x`, `y`, yön: `?` yazınca `a` ve dört koordinat sorulur. |
 
 Açı ölçeriniz olmadığı için derece girmeyin; `?` yazın. Derecesini biliyorsanız (örneğin başka bir yolla ölçtüyseniz) doğrudan yazabilirsiniz.
 
@@ -285,7 +286,14 @@ oc t5 --dir cw
 - **Ne yapar:** 4 kez [3 m düz + 90° dönüş]. Araç başladığı köşeye geri dönmeye çalışır. Köşelerde elle hizalama yapılmaz; amaç hatanın birikmesini görmektir.
 - **Alan:** CCW (sola) kare başlangıcın **solunda**, CW (sağa) kare **sağında** kalır. O taraf **3.5 m**, ileri yönde de **3.5 m** boş olmalı (kare 3 × 3 m + aracın yarı genişliği + 0.5 m pay). Aracın başlangıçtan en uzak noktası köşegendir (≈ 4.25 m), bu yüzden varsayılan `--max-distance 4.5` yeterlidir.
 - **Kenar uzunluğu:** Varsayılan kenar 3 m'dir (`--side 3`) ve 3 × 3 m kare yeterlidir. Orijinal UMBmark 4 × 4 m kullanır; 3 m'de odometri hatasının bıraktığı iz yaklaşık dörtte bir küçülür, ama santimetre mertebesindeki sapmalar 2-3 mm ölçüm hatasının çok üstündedir. Aynı yöndeki 5 koşu birbirinden çok dağılıyorsa tekrar sayısını artırın ya da (alan varsa) `--side 4 --max-distance 5.7` deneyin. Program kenarı hesapta kullandığından değiştirmek formülü bozmaz; yalnızca iki yönde de aynı kenarı kullanın.
-- **Ölçüm:** Her koşuda bitişte başlangıç çizgilerine göre `x` (ileri), `y` (sola): `?` yazın; program işaretlerden `x`, `y` ve yönü hesaplar.
+- **Ölçüm (iki kalem, lidarla):** Açı ölçer gerekmez; T4'teki gibi lidar görüntüsünden okunur.
+  - **Kurulum:** Yere iki ince kalemi dik olarak sabitleyin; adları **K1** ve **K2**. Kalemler oturum boyunca **oynamaz**. Tek kalem yetmez: bitişte konum ve yön, yani 3 bilinmeyen var. İkinci kalem yönü verir; kalemler arası mesafe de her okumada aynı çıkmalıdır, bu yüzden okuma hatası yakalanır.
+  - **Yerleşim:** İki kalem de **iki karenin de dışında** ve kare yolundan en az 0.6 m uzakta olmalı. CCW kare solda, CW kare sağdadır, ikisi de 3 m ileri uzanır. Başlangıçta lidar ikisini de görmeli. Kalemler farklı yönlerde ve birbirinden en az 1 m uzakta olmalı. Örnek: K1 karenin ilerisinde, yaklaşık 4 m önde ve hattın biraz yanında; K2 aracın bir yanında ve arkasında, örneğin 0.9 m geride ve 1.6 m yanda. Lidarın gövdeden ne kadar gördüğü bilinmiyor; kalemleri koymadan önce görüntüleyicide görüldüklerini doğrulayın. Program her koşudan önce yol mesafesini kontrol eder ve yakın kalem için uyarır.
+  - **Okuma:** Her kalem için iki değer girilir: lidardan kaleme **mesafe (cm**, ondalık olur) ve **açı (derece**; 0 = lidarın tam önü, **+ = aracın solu**, 0-360 da yazılabilir, örneğin 332 = −28). Görüntüleyici ne kadar ondalık gösteriyorsa o kadar girin; 1° hata 3 m'de 5 cm yanal hata eder.
+  - **Sıra:** İlk koşudan önce **başlangıç okuması** istenir. Her koşu bitince **bitiş okuması** istenir. Bitiş okuması bir sonraki koşunun başlangıcı sayılır, bu yüzden aracı başlangıç işaretine geri koymanız gerekmez. Aracı elle oynattıysanız koşu öncesi soruya `e` yazın, program yeni başlangıç okuması ister. Koşu durdurulursa zincir kopar ve bir sonraki koşuda yeni başlangıç okuması istenir.
+  - **Kontrol:** Kalemler arası mesafe başlangıçtakinden 3 cm'den fazla saparsa program uyarır ve okumayı yeniden girmenizi önerir. Bunun nedeni yanlış okuma ya da oynamış bir kalemdir.
+  - **Hesap:** Program `x` (ileri), `y` (sola) ve yönü bu koşunun başlangıç çerçevesinde hesaplar (base_link). Lidar montajı `robot.yaml`'dan okunur (`--lidar-pose x,y,yaw_derece` ile ezilebilir). Başlangıç ve bitiş pozu birbirine yakın olduğu için sonuç montaja çok az duyarlıdır: 2 cm kol hatası ve 1° yaw hatası birkaç mm eder.
+  - **Sonradan giriş:** `oc measure T5_n`. Kayıtta başlangıç okuması varsa o kullanılır, yoksa sorulur.
 - **Sonuç:** Her koşuda odometri − ölçülen bitiş pozu hatası. İki yönde de ölçüm girildikten sonra UMBmark önerisi hesaplanır (ROS gerekmez):
 
 ```
@@ -296,7 +304,7 @@ oc umbmark --all
 Çıktıda CW ve CCW hata kümelerinin merkezi, `E_max,syst` (iki merkezden büyüğünün başlangıca uzaklığı; kalibrasyonla küçülmeli) ve önerilen `track_width`, sol ve sağ yarıçap yazar. Öneri otomatik uygulanmaz.
 
 - **Hesap nasıl çalışır:** Kare, bilinen bir "gerçek" geometri için benzetilir ve ölçülen hatalara en iyi uyan iki bilinmeyen bulunur: iz genişliği (Tip A) ve sol/sağ yarıçap farkı (Tip B). İşaret kuralları kod içindedir ve benzetimle testlidir.
-- **Koşullar:** Önce T3'ü işleyin (ortalama yarıçap ölçeği 1 varsayılır). Yalnızca tamamlanmış ve konum ölçümü girilmiş koşular kullanılır; durdurulmuş koşular ve farklı geometriyle sürülmüş koşular sayılmaz (gerekirse `--session` ile ayırın).
+- **Koşullar:** Önce T3'ü işleyin (ortalama yarıçap ölçeği 1 varsayılır). Yalnızca tamamlanmış ve kalem okuması girilmiş koşular kullanılır; durdurulmuş koşular ve farklı geometriyle sürülmüş koşular sayılmaz (gerekirse `--session` ile ayırın).
 - **Uyarı:** Çıktı `DIKKAT` ile başlıyorsa uyum yakınsamamış ya da ölçümlerle 5 cm'den kötü uyuşuyordur; öneriye güvenmeyin, ölçümleri kontrol edin (kayma, yanlış okuma).
 - **Yön** isteğe bağlıdır; `?` ile işaretlerden hesaplanır (2 mm okuma hatasıyla yaklaşık 1°'den iyi) ve girilirse uyum iyileşir.
 

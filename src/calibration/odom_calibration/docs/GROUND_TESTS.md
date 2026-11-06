@@ -217,9 +217,10 @@ Bir tur: 4 kez [3 m düz + yerinde 90° dönüş]. **Komut:** `oc t5` (CCW ve CW
 hizalama yapılmaz: UMBmark'ın amacı zaten odometri hatasının bitişte birikmesini görmektir.
 **CCW kare başlangıcın solunda, CW kare sağında kalır**; o taraf boş olmalı.
 
-Yapılacak: saat yönünde 5 tur, saat yönünün tersinde 5 tur. Her turun sonunda başlangıç köşesine
-göre **bitiş konum hatasını** (x ileri, y sola, m) ve **yön hatasını** (°) ölç ve programa gir; odom'un son pozu
-kayıtta. Program her koşu için odom − ölçülen farkını yazar; `oc umbmark` iki yönün kümelerinden öneriyi hesaplar.
+Yapılacak: saat yönünde 5 tur, saat yönünün tersinde 5 tur. Bitiş pozu **iki sabit kalemin lidar
+okumalarından** bulunur (her kalem için mesafe ve açı; T4'teki gibi, açı ölçer gerekmez). Başlangıçta bir okuma
+alınır, her koşu bitince yeni bir okuma alınır; bir koşunun bitişi bir sonrakinin başlangıcıdır. Tek kalem
+yetmez (iki denklem, üç bilinmeyen); kalemler arası mesafe okuma hatasını yakalar. Odom'un son pozu kayıtta. Program her koşu için odom − ölçülen farkını yazar; `oc umbmark` iki yönün kümelerinden öneriyi hesaplar.
 
 Kalibrasyon: iki yöndeki hata kümelerinin ayrışmasından iz genişliği ve sol/sağ yarıçap oranı
 çıkarılır (UMBmark yöntemi). Hesap kareyi benzeterek uyum yapar; işaret kuralı benzetimle ve sahte robotla kanıtlandı, sahadaki ilk gerçek koşuyla yine **birlikte** teyit edeceğiz.

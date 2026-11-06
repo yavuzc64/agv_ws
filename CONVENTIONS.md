@@ -140,7 +140,10 @@ Govdede yorum yalnizca hesap ve algoritmalarda yazildigi icin okunabilirlik buyu
 
 ### 7.1 README.txt (her pakette zorunlu)
 
-Her paketin kokunde **en fazla 30 satirlik** duz metin `README.txt` vardir ve BLUF duzeninde yazilir: sonuc ve amac ilk cumlede, ayrintilar sonra. Ana nokta basta verilir, aktif cati kullanilir; arka plan, kanit ve cekinceler okuyucu sonucu bildikten sonra gelir. [S10] BLUF ozet degil, durumun veya kararin kendisidir; en fazla 3 cumle. Dil Turkcedir, Turkce karakterler serbesttir. Bolum basliklari buyuk harfle yazilir; icerigi olmayan bolum yazilmaz.
+Her paketin kokunde duz metin `README.txt` vardir ve BLUF duzeninde yazilir: sonuc ve amac ilk cumlede, ayrintilar sonra. Ana nokta basta verilir, aktif cati kullanilir; arka plan, kanit ve cekinceler okuyucu sonucu bildikten sonra gelir. [S10] BLUF ozet degil, durumun veya kararin kendisidir; en fazla 3 cumle. Dil Turkcedir, Turkce karakterler serbesttir. Bolum basliklari buyuk harfle yazilir; icerigi olmayan bolum yazilmaz.
+
+- **Uzunluk (histerezisli):** hedef 50 satirdan kisa olmasidir. 60 satir asilmadikca kisaltmak icin ugrasilmaz; 60'i asarsa 50'nin altina indirilir. Ayrinti `docs/` altina tasinarak kisaltilir.
+- **EN COK KULLANILAN CALISTIRMA KONFIGURASYONU** bolumu zorunludur (calistirilan bir sey yoksa, ornegin yalnizca dosya tasiyan pakette, yazilmaz). Paketin sahada en sik kullanildigi hali bastan sona, kopyalanip yapistirilabilir komutlarla verir: derleme, ortam (`ROS_DOMAIN_ID`, `source`), hangi terminalde ne acilacagi ve tipik komut. Motor ya da donanim calistiriyorsa hiz, sure ve e-stop hazirligi da yazilir. `HIZLI BASLANGIC` yalnizca komutlarin kisa listesidir; bu bolum ise tam akistir. Bu kuraldan once yazilmis README'lere bolum, paket bir sonraki duzenlendiginde eklenir.
 
 ```text
 <paket_adi>
@@ -149,6 +152,9 @@ BLUF: <Paket ne yapar, kim kullanir, durumu ve en onemli kisit. En fazla 3 cumle
 
 HIZLI BASLANGIC
   <Calistirma komutlari.>
+
+EN COK KULLANILAN CALISTIRMA KONFIGURASYONU
+  <Derleme, ortam, terminal terminal tam akis ve tipik komut; motor varsa hiz/sure/e-stop.>
 
 ARAYUZ
   <ad>   <tur/tip>   <yon, birim, kisa aciklama>
@@ -187,12 +193,12 @@ colcon test && colcon test-result --verbose
 ```
 
 ```bash
-# 4) README.txt satir siniri (her dosya en fazla 30 satir) ve kokte yalnizca uc .md
+# 4) README.txt uzunlugu (60 satiri asan 50'nin altina indirilir) ve kokte yalnizca uc .md
 find src -name README.txt -exec wc -l {} +
 ls *.md
 ```
 
-Liste: yeni paketin `README.txt`'si var mi, Python paketinde Bolum 1 Madde 4'teki zorunlu dosyalar duruyor mu, her fonksiyonun ustunde yorum/docstring var mi, yeni sensor `docs/hardware.md` tablosuna eklendi mi.
+Liste: yeni paketin `README.txt`'si ve calistirma konfigurasyonu bolumu var mi, Python paketinde Bolum 1 Madde 4'teki zorunlu dosyalar duruyor mu, her fonksiyonun ustunde yorum/docstring var mi, yeni sensor `docs/hardware.md` tablosuna eklendi mi.
 
 ---
 

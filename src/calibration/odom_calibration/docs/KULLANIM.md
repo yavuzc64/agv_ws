@@ -189,7 +189,7 @@ oc t5 --dir cw        # yalnızca sağa
 |---|---|
 | Ne yapar | 4 kez [3 m düz + 90° dönüş]. Araç başladığı köşeye döner. |
 | **Alan** | **CCW (sola) kare, başlangıcın SOLUNDA kalır; CW (sağa) kare SAĞINDA.** O taraf ve ileri yön 3.5 m boş olmalı. Kare 3 × 3 m yeterlidir (`--side 3`); sonuçlar çok dağılırsa tekrar sayısını artır. |
-| Ölçüm | Bitişte başlangıç çizgilerine göre `x` (ileri), `y` (sola): `?` yaz; yönü de program hesaplar. |
+| Ölçüm | **İki kalem, lidarla.** Yere iki kalem (K1, K2) sabitle; oturum boyunca oynamazlar. İkisi de iki karenin dışında, yoldan en az 0.6 m uzakta, birbirinden en az 1 m uzakta ve başlangıçta lidarın görüş alanında olmalı. İlk koşudan önce, sonra her koşu bitince her kalemin **mesafesini (cm)** ve **açısını (derece; + = aracın solu)** gir. Bitiş okuması bir sonraki koşunun başlangıcıdır; aracı elle oynattıysan soruya `e` yaz. Program `x`, `y` ve yönü hesaplar, kalem arası mesafe 3 cm'den fazla saparsa uyarır. Ayrıntı: SAHA_MANUELI T5. |
 | Sonuç | Odometri ile gerçek arasındaki fark. İki yönde de ölçüm girince `oc umbmark` iz genişliği ve sol/sağ yarıçap önerisini hesaplar. |
 
 ### T6: farklı hızlarda düz 4 m (15 dk)

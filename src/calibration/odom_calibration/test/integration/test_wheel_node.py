@@ -96,6 +96,11 @@ def test_candidate_geometry_reproduces_the_true_motion(rig: Rig) -> None:
 
 def test_nominal_geometry_reproduces_the_driver_odometry(rig: Rig) -> None:
     """Nominal geometride poz, surucunun kendi (nominal) odometrisiyle ortusur."""
+    # Dugumun varsayilani robot.yaml'dan gelir ve kalibrasyonla degisir; sahte robotun
+    # nominali acikca verilir ki test robot.yaml'a bagli kalmasin.
+    rig.node.set_parameters([Parameter('wheel_radius_left', value=rig.robot.r),
+                             Parameter('wheel_radius_right', value=rig.robot.r),
+                             Parameter('track_width', value=rig.robot.b)])
     drive(rig, 0.2, 0.3, 4.0)
     x, y, yaw = pose(rig)
     assert math.hypot(rig.robot.od_x, rig.robot.od_y) > 0.5

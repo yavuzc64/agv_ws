@@ -139,7 +139,7 @@ Kaynaklar `archive/` altında (git'te takipsiz): `Roboteq Controllers User Manua
   değişmez; füzyon/EKF ileride `src/localization/` altında ayrı paket olacak.
 - URDF ve sensör montaj konumları ayrı `src/description` paketinde (`config/robot.yaml`), statik
   TF'in tek kaynağı. (Kamera sonradan yalnızca D455 oldu; `camera_model` argümanı kalktı, bkz. K9.)
-- Her pakette ≤30 satır `README.txt`; ayrıntı paket içi `docs/*.md`. Eski README.md'ler içerikleri
+- Her pakette ≤30 satır `README.txt` (K14 ile 50/60 satıra çıktı); ayrıntı paket içi `docs/*.md`. Eski README.md'ler içerikleri
   değiştirilmeden `docs/KULLANIM.md` / `docs/YAPI.md` olarak taşındı. Kurallar: CONVENTIONS §7 ve §9.
 - `ament_pep257` Google docstring kuralıyla (`--convention google`) çalıştırılır; varsayılan "ament"
   kuralı CONVENTIONS §4'ün istediği `Args:`/`Returns:` bölümlerini hata sayıyor.
@@ -304,3 +304,22 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
   açıyı döndürüyor. Geri dönen tekerlek yaklaşık 2 kat akım çekiyor, sol motor genelde daha çok. Zemin eğimi
   0.7–1°. T5 iki yönde, mümkünse düz zeminde koşulacak. Analiz raporu `analysis/` (git dışında).
 - `wheel_width` 0.057'den 0.05'e düzeltildi (kullanıcı ölçüsü, 5 cm); yalnızca görsel.
+
+### K13. T5 bitişi iki sabit kalemin lidar okumasıyla ölçülür (`calibration` branch'i, 2026-11-06)
+
+- T4'teki kalem yöntemi T5'e taşındı: operatör her kalemin lidara göre mesafesini (cm) ve açısını (derece, + = sol)
+  girer; açı ölçer ve yer işareti gerekmez. Hesap `pens.py`, oturum akışı `pen_session.py`.
+- **İki kalem:** Kare sonunda konum ve yön (3 bilinmeyen) değişir; tek kalem 2 denklem verir. İkinci kalem yönü
+  verir, kalemler arası mesafe de okuma hatasını ya da oynamış kalemi yakalar (3 cm sınırı).
+- **Zincir:** Kalemler oturum boyunca sabittir. Her koşunun bitiş okuması bir sonrakinin başlangıcıdır (`pens.json`);
+  araç başlangıç işaretine geri konmaz. Araç elle oynatılırsa ya da koşu durdurulursa yeni başlangıç okuması alınır.
+- Lidar montajı `robot.yaml`'dan okunur. Başlangıç ve bitiş pozu yakın olduğu için sonuca ikinci dereceden girer
+  (2 cm kol ve 1° yaw hatası birkaç mm). Kalemin kare yoluna 0.6 m'den yakın olduğu durumda program uyarır.
+
+### K14. README sınırı 50/60 satır; çalıştırma konfigürasyonu bölümü zorunlu (2026-11-06)
+
+- 30 satır sınırı kaldırıldı. Hedef 50 satırdan kısa olmasıdır; 60 satır aşılmadıkça kısaltmaya uğraşılmaz
+  (histerezis), aşılırsa 50'nin altına indirilir. Kural: CONVENTIONS §7.1.
+- `EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU` bölümü zorunlu: derleme, ortam, terminal terminal akış, tipik
+  komut ve motor varsa hız/süre/e-stop. İlk uygulanan paket `odom_calibration`; diğer README'lere paket bir
+  sonraki düzenlendiğinde eklenir.

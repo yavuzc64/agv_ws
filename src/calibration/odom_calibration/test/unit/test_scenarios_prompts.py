@@ -46,7 +46,7 @@ def test_every_scenario_builds_and_forms_exist() -> None:
             scenarios.t8('manual'))
     assert {r.test for r in runs} == {f'T{i}' for i in range(1, 9)}
     for r in runs:
-        assert r.measure in prompts.FORMS
+        assert r.measure in prompts.FORMS or r.measure == prompts.PEN_FORM
         assert r.segments and scenarios.estimate_duration(r) > 0
 
 

@@ -26,7 +26,7 @@ import shlex
 import sys
 from typing import Callable, List, Optional, Tuple
 
-from . import calibration, prompts, report, runlog, scenarios, umbmark
+from . import calibration, pen_session, prompts, report, runlog, scenarios, umbmark
 from .motion import Limits
 from .safety import SafetyConfig
 
@@ -39,6 +39,14 @@ DEFAULT_PARAMS = {'wheel_radius': 0.10, 'track_width': 0.535, 'gear_ratio': 15.0
 def floats(text: str) -> Tuple[float, ...]:
     """Virgullu sayi listesini (argparse tur donusturucusu) demete cevirir."""
     return tuple(float(x) for x in text.split(',') if x.strip())
+
+
+def lidar_pose(text: str) -> Tuple[float, ...]:
+    """--lidar-pose degerini (x, y, yaw_derece) demetine cevirir; uc sayi degilse reddeder."""
+    values = floats(text)
+    if len(values) != 3:
+        raise argparse.ArgumentTypeError('x,y,yaw_derece biciminde uc sayi gerekli')
+    return values
 
 
 def _add_common_options() -> argparse.ArgumentParser:
@@ -66,6 +74,9 @@ def _add_common_options() -> argparse.ArgumentParser:
     g.add_argument('--track-width', type=float, default=None,
                    help='surucuden okunamazsa/ezmek icin, m')
     g.add_argument('--driver-node', default='roboteq_driver', help='surucu dugum adi')
+    g.add_argument('--lidar-pose', type=lidar_pose, default=None, metavar='X,Y,YAW',
+                   help='T5 kalem olcumu icin lidar montaji, m,m,derece '
+                        '(varsayilan: robot.yaml lidar)')
     return common
 
 
@@ -268,6 +279,15 @@ def headline(summary: dict, suggestion: Optional[dict], say: Callable[[str], Non
             say(f'  {k}: {v}')
 
 
+def ask_physical(measure: str, meta: dict, pen_start: Optional[tuple],
+                 mount: Optional[object], input_fn: Callable[[str], str],
+                 say: Callable[[str], None]) -> dict:
+    """Kosu sonunda formun olcumlerini sorar; T5'te kalem okumalarini kullanir."""
+    if measure == prompts.PEN_FORM:
+        return prompts.ask_pens(pen_start, mount, input_fn, say)
+    return prompts.ask_form(measure, input_fn, say, meta)
+
+
 def run_session(specs: List[scenarios.RunSpec], args: argparse.Namespace, node: object,
                 input_fn: Callable[[str], str] = input,
                 say: Callable[[str], None] = print) -> int:
@@ -298,12 +318,17 @@ def run_session(specs: List[scenarios.RunSpec], args: argparse.Namespace, node: 
         say(f'  {i}. {s.test}: {s.label}')
     if first > 1:
         say(f'Plandaki ilk {first - 1} kosu atlaniyor (--from {first}).')
+    uses_pens = not args.no_prompt and any(s.measure == prompts.PEN_FORM for s in specs)
+    mount = pen_session.resolve_lidar_mount(args.lidar_pose, input_fn, say) if uses_pens else None
+    chain = pen_session.read_chain(directory) if uses_pens else None
     for i, spec in enumerate(specs, 1):
         if i < first:
             continue
         say(f'\n=== {spec.test} kosu {i}/{len(specs)}: {spec.label}')
         say('  Arac bu kosunun baslangic konumunda olmali (isaretler hazir). '
             'GERCEK MOTOR HAREKET EDECEK.')
+        if uses_pens:
+            chain = pen_session.prepare_start(directory, chain, spec.meta, mount, input_fn, say)
         if not args.yes:
             ans = input_fn('  E-stop elinde, cevre bos. Enter = basla, q = cik: ').strip().lower()
             if ans.startswith('q'):
@@ -331,6 +356,8 @@ def run_session(specs: List[scenarios.RunSpec], args: argparse.Namespace, node: 
                       spec.measure, meta, summary, {}, params)}
         runlog.write_json(os.path.join(directory, name + '.json'), runlog.clean(record))
         if not outcome.completed:
+            if spec.measure == prompts.PEN_FORM:
+                pen_session.write_chain(directory, None, f'{name} durduruldu')
             say(f'\n  *** KOSU DURDURULDU: {outcome.abort_reason}')
             say(f'  Kaydedildi: {name} (kalan kosular iptal). Once nedeni anla; '
                 'gerekirse e-stop sonrasi clear_faults.')
@@ -338,10 +365,13 @@ def run_session(specs: List[scenarios.RunSpec], args: argparse.Namespace, node: 
             return 3
         say(f'  Tamam. Kaydedildi: {name}.csv / {name}.json')
         if not args.no_prompt:
-            record['physical'] = prompts.ask_form(spec.measure, input_fn, say, meta)
+            record['physical'] = ask_physical(spec.measure, meta, chain, mount, input_fn, say)
             record['suggestion'] = calibration.suggest(spec.measure, meta, summary,
                                                        record['physical'], params)
             runlog.write_json(os.path.join(directory, name + '.json'), runlog.clean(record))
+        if spec.measure == prompts.PEN_FORM:
+            chain = pen_session.chain_end(record['physical'])
+            pen_session.write_chain(directory, chain, name if chain else f'{name} olculmedi')
         headline(summary, record['suggestion'], say)
         upsert_result(os.path.join(directory, 'results.jsonl'), record)
     say('\nBitti. Ozet icin: odom_calibration summary')
@@ -361,7 +391,11 @@ def cmd_measure(args: argparse.Namespace, input_fn: Callable[[str], str] = input
         say(f'Bulunamadi: {path}')
         return 2
     record = runlog.read_json(path)
-    record['physical'] = prompts.ask_form(record['measure'], input_fn, say, record['meta'])
+    if record['measure'] == prompts.PEN_FORM:
+        record['physical'] = pen_session.measure_later(record.get('physical'), args.lidar_pose,
+                                                       input_fn, say)
+    else:
+        record['physical'] = prompts.ask_form(record['measure'], input_fn, say, record['meta'])
     record['suggestion'] = calibration.suggest(record['measure'], record['meta'],
                                                record['summary'], record['physical'],
                                                record['params'])
