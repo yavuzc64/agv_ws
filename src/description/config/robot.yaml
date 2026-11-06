@@ -6,9 +6,12 @@
 # yeniden uretilmeli).
 
 geometry:
-  wheel_radius: 0.10        # zemin testiyle dogrulanacak; roboteq_driver bunu buradan alir
-  track_width: 0.535        # olculdu, donusle dogrulanmadi; roboteq_driver ve udp_teleop buradan alir
-  wheel_width: 0.057        # olculdu (5.7 cm); yalnizca gorsel
+  wheel_radius: 0.0993      # T3 (2026-11-04, 6 kosu): etkin yaricap, %95 araligi 0.07 mm; roboteq_driver buradan alir
+  # Etkin iz genisligi: odometri ve hiz donusumu icin; roboteq_driver ve udp_teleop buradan alir.
+  # T4 (2026-11-04) kalem olcumu 0.5183; yeni degerlerle 5 tur gozle dogrulandi (2026-11-05).
+  track_width: 0.518
+  track_width_geometric: 0.54  # olculdu: tekerlek orta cizgileri arasi (dis yuzler 0.59, ic 0.49); yalnizca URDF
+  wheel_width: 0.05        # olculdu (5 cm); yalnizca gorsel
   ground_clearance: 0.05    # iCarry modeli; govde alt yuzeyinin zemine gore yuksekligi
   body_length: 0.60         # iCarry modeli; sekizgen govdenin boyu (x)
   body_width: 0.60          # iCarry modeli; sekizgen govdenin eni (y)

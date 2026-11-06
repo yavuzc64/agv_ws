@@ -289,3 +289,18 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
   numarasını kabul etti), açılış rengi `green`, `enable_buzzer: false` (eski betikte buzzer yazımı yorum satırıydı).
 - **Denendi:** sahte Modbus sunucusuyla birim testleri ve düğüm; gerçek PLC'ye kısa bağlantı (yalnızca ışık, motor yok).
   Işıkların gözle doğru renkte yandığı henüz teyit edilmedi.
+
+### K12. Kalibrasyon değerleri işlendi; etkin ve geometrik iz ayrıldı (`calibration` branch'i, 2026-11-05)
+- **`wheel_radius: 0.0993`** [ÖLÇÜLDÜ]: T3, 2026-11-04, 6 koşu (T3_3–T3_8), 99.32 ± 0.07 mm (%95). Eski 0.10 odometriyi
+  %0.69 fazla gösteriyordu. Sol/sağ yarıçap farkına kanıt yok (oran 0.9990 ± 0.0016); karar T5'e kaldı.
+- **`track_width: 0.518`** [ÖLÇÜLDÜ]: etkin iz, T4_8–T4_13 kalem okumalarından. Lidar aks merkezinin 0.25 m önünde olduğu
+  için okumalar aks merkezine taşındı (lidardan 25.7° görünen fazla dönüş, gerçekte 19.6°). Açı işareti kullanıcının
+  gözlemiyle (araç iki yönde de fazla dönüyordu) belirlendi. 0.0993 / 0.518 ile 5 turluk deneme: sola < 5° fazla,
+  sağa 13° eksik; eski değerlerle yaklaşık 45° beklenirdi.
+- **`track_width_geometric: 0.54`**: tekerlek orta çizgileri arası (dış 0.59, iç 0.49 m). Yalnızca URDF tekerlek
+  konumunu çizer. Etkin değer orta çizginin yaklaşık 11 mm içinde; nedeni (tabandaki yük ya da tutuş dağılımı vb.)
+  bu veriden ayrılamaz, odometri için oran (r/b) yeterli.
+- **Açık:** Sola/sağa fazla dönüş farkı (5 turda 6.5–18°) parametreyle düzelmez, çünkü enkoderler iki yönde aynı
+  açıyı döndürüyor. Geri dönen tekerlek yaklaşık 2 kat akım çekiyor, sol motor genelde daha çok. Zemin eğimi
+  0.7–1°. T5 iki yönde, mümkünse düz zeminde koşulacak. Analiz raporu `analysis/` (git dışında).
+- `wheel_width` 0.057'den 0.05'e düzeltildi (kullanıcı ölçüsü, 5 cm); yalnızca görsel.

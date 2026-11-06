@@ -14,7 +14,7 @@ Yeni sensör eklenince bu tabloyu güncelle. Yerleşim kuralı: `CONVENTIONS.md`
 
 ## Sensör dışı donanım (paketi olmayanlar)
 
-- **Araç:** iRob iCarry, yaklaşık 60x60 cm taban, raflı, diferansiyel sürüş (pivot dönüş). Donanım azami hızı 1.5 m/s; yazılım hız limitleri ayrıca belirlenecek. İz genişliği 0.535 m (şerit metreyle ölçüldü, dönüşle doğrulanmadı); tekerlek yarıçapı yaklaşık 0.10 m (doğrulanmadı).
+- **Araç:** iRob iCarry, yaklaşık 60x60 cm taban, raflı, diferansiyel sürüş (pivot dönüş). Donanım azami hızı 1.5 m/s; yazılım hız limitleri ayrıca belirlenecek. Tekerlek orta çizgileri arası 0.54 m (dış yüzler 0.59, iç yüzler 0.49 m; şeritle). Kalibrasyonla bulunan etkin değerler: tekerlek yarıçapı 0.0993 m (T3), iz genişliği 0.518 m (T4); ayrıntı `docs/DECISION_LOG.md` K12.
 - **Bilgisayar:** Cincoze DI-1000-i5, Ubuntu 24.04, ROS 2 Jazzy (ros-base), 8 GB RAM, 250 GB SSD.
 - **Motor sürücü:** Roboteq SBL2360T, RS-232 ile PC'nin COM portuna bağlı. Ayrıntı: `src/hardware/roboteq_driver/`.
 - **Ağ:** Weidmüller endüstriyel modem; PC ve Hokuyo access point üzerinden sabit IP ile haberleşir. Lidar tabanlı özelliklerde sorun çıkarsa ilk şüpheli ağ gecikmesi ve paket kaybıdır.
