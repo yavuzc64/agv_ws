@@ -24,7 +24,9 @@ ros2 run odom_calibration fake_robot                   # motorsuz prova / test i
 | `motion.py` | yok | Segment (mesafe/açı/süre), frenleme payı `v²/(2·decel) + v·latency`, sürücü sınırları (`Limits`), komut kontrolü. |
 | `safety.py` | yok | Abort koşulları: diagnostics ERROR/fault, `LoopError`/`Stall`, link, odom 0.5 sn, diagnostics 3 sn, uzaklık, süre, hareket yok. |
 | `scenarios.py` | yok | T1–T8 koşu listeleri. |
-| `calibration.py`, `report.py`, `runlog.py`, `prompts.py` | yok | Öneriler, özet tablosu, CSV/JSON, ölçüm formları (`prompts.py`: `?` ile işaretlerden hesap, `marks.py`'yi kullanır). |
+| `pens.py` | yok | T5: iki sabit kalemin lidar okumalarından (mesafe, açı) bitiş pozu; kalem arası mesafe tutarlılığı, kare yoluna mesafe. |
+| `pen_session.py` | yok | T5 oturumu: lidar montajı (`robot.yaml` ya da `--lidar-pose`), zincirleme başlangıç okuması (`pens.json`), yol uyarısı, sonradan ölçüm. |
+| `calibration.py`, `report.py`, `runlog.py`, `prompts.py` | yok | Öneriler, özet tablosu, CSV/JSON, ölçüm formları (`prompts.py`: `?` ile işaretlerden hesap, `marks.py`'yi kullanır; T5 kalem okumaları `ask_pens`). |
 | `runner.py` | rclpy | `RunnerNode`: ön kontrol, `reset_odometry`, 20 Hz `cmd_vel`, kayıt, her çıkışta sıfır komut. |
 | `cli.py` | rclpy | Komut satırı ve oturum akışı. |
 | `fake_robot.py` | rclpy | `roboteq_node`'un ROS arayüzünü taklit eder; gerçek ve nominal geometri ayrı tutulur. |
@@ -51,6 +53,7 @@ python3 -m pytest test/integration   # sahte robotla, yaklaşık 90 sn (ROS orta
 - `test_calib_math.py`: saf formüller;
 - `test_motion_safety.py`: segment denetleyicisi, sürücü sınırları, durdurma koşulları;
 - `test_scenarios_prompts.py`: T1-T8 senaryoları, ölçüm formları, öneriler, kayıt, özet raporu, `--from`;
+- `test_pens.py`: kalem okumalarından poz (zincirli başlangıç, montaj hatasına duyarsızlık, oynamış kalem uyarısı), yol mesafesi, zincir dosyası, sonradan ölçüm;
 - `test_marks.py`: işaretlerden poz hesabı (gidiş-dönüş, 2 mm gürültü, yanlış okuma uyarısı), `?` giriş akışı (düz, geri, dönüş, kare, vazgeçme);
 - `test_umbmark.py`: benzetilen geometri hatalarının geri bulunması, CW/CCW ayna simetrisi, uyarılar, `umbmark` komutu;
 - `test_wheel_integrator.py`: aday geometriyle yeniden entegrasyon (sürücü testleriyle aynı altın değerler);
@@ -59,6 +62,6 @@ python3 -m pytest test/integration   # sahte robotla, yaklaşık 90 sn (ROS orta
 `test/integration/` (27 test, yaklaşık 4 dk):
 - `test_runner_sim.py` (22): sahte robota karşı koşucu: hedefe varma, gerçek yarıçap ve iz genişliğinin geri bulunması, her abort koşulu, Ctrl+C ve sıfır komutla çıkış, ikinci `cmd_vel` yayıncısının reddi, T8, `--from` ve uçtan uca CLI oturumu;
 - `test_wheel_node.py` (4): aday geometri sahte robotun gerçek hareketini 1 cm içinde yeniden üretir, geçersiz parametre reddi;
-- `test_umbmark_sim.py` (1): CW ve CCW kareler gerçekten sürülür, gerçek bitiş pozu ölçüm olarak girilir, UMBmark gerçek iz ve yarıçapları geri bulur.
+- `test_umbmark_sim.py` (1): CW ve CCW kareler gerçekten sürülür, gerçek pozdan üretilen iki kalemin lidar okumaları girilir, UMBmark gerçek iz ve yarıçapları geri bulur.
 
 Testler `ROS_DOMAIN_ID=92` ve localhost üzerinde çalışır; aynı makinedeki gerçek sürücüyle karışmaz.

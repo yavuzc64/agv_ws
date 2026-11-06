@@ -17,7 +17,7 @@
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
-from . import marks
+from . import marks, pens
 
 Answers = Dict[str, Optional[Union[float, int, str]]]
 
@@ -28,6 +28,11 @@ POSE_GROUP = 'pose'
 """Isaret koordinatlarindan birlikte hesaplanan alanlarin grup adi."""
 
 HINT = ' [aci olcer yoksa ? yaz]'
+
+PEN_FORM = 'pens'
+"""Iki kalemin lidar okumalariyla olculen form (T5); FORMS disindadir, akisi ask_pens'tedir."""
+
+BEARING_TEXT = 'aci (derece; 0 = lidarin tam onu, + = aracin solu; 0-360 da yazabilirsin)'
 
 
 @dataclass
@@ -137,8 +142,8 @@ def _ask_float(text: str, input_fn: Callable[[str], str],
         return None if value is None else float(value)
 
 
-def _ask_required(text: str, input_fn: Callable[[str], str],
-                  print_fn: Callable[[str], None]) -> float:
+def ask_required(text: str, input_fn: Callable[[str], str],
+                 print_fn: Callable[[str], None]) -> float:
     """Zorunlu bir sayiyi, bos birakilirsa yeniden sorarak alir."""
     while True:
         value = _ask_float(text, input_fn, print_fn)
@@ -172,16 +177,16 @@ def _ask_marks_xy(form: str, answers: Answers, track_m: float, direction: str,
     for side, key, start_y in sides:
         x_m: Optional[float] = None
         if use_distances and isinstance(answers.get(key), (int, float)):
-            y_m = _ask_required(f'B_{side} {ask_y}', input_fn, print_fn)
+            y_m = ask_required(f'B_{side} {ask_y}', input_fn, print_fn)
             x_m = _wheel_x(answers, key, y_m, start_y, print_fn)
             if x_m is not None:
                 x_m *= sign
                 print_fn(f"    B_{side} x = {x_m:+.3f} m ({key} ve y'den hesaplandi)")
         else:
-            x_m = _ask_required(f'B_{side} {ask_x}', input_fn, print_fn)
-            y_m = _ask_required(f'B_{side} {ask_y}', input_fn, print_fn)
+            x_m = ask_required(f'B_{side} {ask_x}', input_fn, print_fn)
+            y_m = ask_required(f'B_{side} {ask_y}', input_fn, print_fn)
         if x_m is None:
-            x_m = _ask_required(f'B_{side} {ask_x}', input_fn, print_fn)
+            x_m = ask_required(f'B_{side} {ask_x}', input_fn, print_fn)
         points.append((x_m, y_m))
     return points[0], points[1]
 
@@ -294,3 +299,89 @@ def ask_form(form: str, input_fn: Callable[[str], str] = input,
                 print_fn("  Anlasilmadi, sayi gir ya da Enter'a bas.")
     answers.update({k: v for k, v in computed.items() if k.startswith('mark_')})
     return answers
+
+
+def _ask_pen_distance_m(name: str, input_fn: Callable[[str], str],
+                        print_fn: Callable[[str], None]) -> float:
+    """Kalem mesafesini cm olarak sorar, pozitif olana kadar yineler ve metreye cevirir."""
+    while True:
+        distance_cm = ask_required(f'{name} mesafe (cm; lidardan kaleme)', input_fn, print_fn)
+        if distance_cm > 0.0:
+            return distance_cm / 100.0
+        print_fn('    Mesafe sifirdan buyuk olmali.')
+
+
+def ask_pen_pair(title: str, mount: pens.LidarMount, input_fn: Callable[[str], str] = input,
+                 print_fn: Callable[[str], None] = print) -> pens.PenPair:
+    """K1 ve K2 kalemlerinin lidar okumalarini sorar ve base_link konumlarini gosterir.
+
+    Args:
+        title: Okumanin ne zaman alindigini anlatan baslik.
+        mount: Lidarin base_link'e gore konumu.
+        input_fn: Girdi okuyucu.
+        print_fn: Cikti yazici.
+
+    Returns:
+        (K1, K2) okumalari; mesafe [m], aci (-180, 180] [derece].
+    """
+    print_fn(title)
+    readings = []
+    for name in ('K1', 'K2'):
+        distance_m = _ask_pen_distance_m(name, input_fn, print_fn)
+        bearing = pens.normalize_bearing_deg(
+            ask_required(f'{name} {BEARING_TEXT}', input_fn, print_fn))
+        readings.append((distance_m, bearing))
+    pair = (readings[0], readings[1])
+    for line in pens.describe_reading(pair, mount):
+        print_fn(line)
+    return pair
+
+
+def _ask_consistent_end(start: pens.PenPair, mount: pens.LidarMount,
+                        input_fn: Callable[[str], str],
+                        print_fn: Callable[[str], None]) -> Tuple[pens.PenPair, pens.PenPose]:
+    """Bitis okumasini sorar; tutarsizsa operator isterse yeniden sordurur."""
+    while True:
+        end = ask_pen_pair('  Bitis okumasi (kalemlere dokunma; K1, K2 baslangictaki kalemler):',
+                           mount, input_fn, print_fn)
+        try:
+            pose = pens.pose_from_pens(start, end, mount)
+        except ValueError:
+            print_fn('  K1 ve K2 ayni noktada gorunuyor; okumalari yeniden gir.')
+            continue
+        for line in pens.describe_pose(pose):
+            print_fn('  ' + line)
+        if pose.is_consistent:
+            return end, pose
+        again = input_fn('  Okumalari yeniden gir? (bos = evet, h = hayir, boyle kaydet): ')
+        if again.strip().lower().startswith('h'):
+            return end, pose
+
+
+def ask_pens(start: pens.PenPair, mount: pens.LidarMount,
+             input_fn: Callable[[str], str] = input,
+             print_fn: Callable[[str], None] = print) -> Answers:
+    """Kosu bitisinde kalem okumalarini sorar ve bitis pozunu hesaplar (T5).
+
+    Args:
+        start: Bu kosunun baslangicindaki K1, K2 okumalari.
+        mount: Lidarin base_link'e gore konumu.
+        input_fn: Girdi okuyucu.
+        print_fn: Cikti yazici.
+
+    Returns:
+        Kapanis formunun alanlari (x_m, y_m, heading_deg, note) ve kayit icin okumalar.
+    """
+    end, pose = _ask_consistent_end(start, mount, input_fn, print_fn)
+    answers: Answers = {'x_m': pose.x_m, 'y_m': pose.y_m, 'heading_deg': pose.heading_deg,
+                        'pen_spacing_m': pose.spacing_m,
+                        'pen_spacing_mismatch_m': pose.spacing_mismatch_m}
+    answers['note'] = parse_value(input_fn('  Not (kayma, ses, sarsinti...): '), 'text')
+    answers.update(pen_record(start, end, mount))
+    return answers
+
+
+def pen_record(start: pens.PenPair, end: pens.PenPair, mount: pens.LidarMount) -> dict:
+    """Okumalari ve lidar montajini JSON kaydina yazilacak bicime cevirir."""
+    return {'pens_start': [list(r) for r in start], 'pens_end': [list(r) for r in end],
+            'lidar_mount': {'x_m': mount.x_m, 'y_m': mount.y_m, 'yaw_rad': mount.yaw_rad}}

@@ -120,7 +120,10 @@ def t4(rotations: float = 2.0, rate: float = 0.5, repeat: int = 3,
 
 def t5(side: float = 3.0, laps: int = 1, speed: float = 0.20, rate: float = 0.5,
        repeat: int = 5, which: str = 'both') -> List[RunSpec]:
-    """T5: kare yol (UMBmark verisi); hesap `umbmark` komutundadir."""
+    """T5: kare yol (UMBmark verisi); bitis iki kalemin lidar okumasiyla olculur.
+
+    Hesap `umbmark` komutundadir.
+    """
     runs = []
     for d in _dirs(which, repeat, 'ccw', 'cw'):
         sign = 1 if d == 'ccw' else -1
@@ -131,7 +134,7 @@ def t5(side: float = 3.0, laps: int = 1, speed: float = 0.20, rate: float = 0.5,
                                     stop_on='distance', target=side))
                 segs.append(Segment(f'lap{lap + 1} corner{corner + 1}', w=sign * rate,
                                     stop_on='yaw', target=math.pi / 2.0))
-        runs.append(RunSpec('T5', f'{side:g} m square {d.upper()}, {laps} lap(s)', segs, 'square',
+        runs.append(RunSpec('T5', f'{side:g} m square {d.upper()}, {laps} lap(s)', segs, 'pens',
                             {'direction': d, 'side_m': side, 'laps': laps, 'speed': speed,
                              'rate': rate},
                             extent=side * math.sqrt(2.0) + 0.1))

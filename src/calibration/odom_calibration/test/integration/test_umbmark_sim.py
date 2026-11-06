@@ -66,30 +66,39 @@ def suggested(text: str, key: str) -> float:
     return float(match.group(1))
 
 
+PENS_WORLD = ((3.0, 0.4), (-0.7, 1.2))
+"""Yere sabitlenen iki kalemin dunya konumu [m]; 1.5 m'lik iki karenin de disinda."""
+
+LIDAR_X = 0.25
+"""Testte kullanilan lidar kolu [m] (--lidar-pose ile verilir, robot.yaml'a bagli kalmaz)."""
+
+
+def pen_reading(robot: FakeRobot, index: int) -> tuple:
+    """Robotun gercek pozunda lidarin kalemi hangi mesafe [cm] ve acida gordugunu verir."""
+    th = robot.true_yaw
+    lx = robot.true_x + LIDAR_X * math.cos(th)
+    ly = robot.true_y + LIDAR_X * math.sin(th)
+    px, py = PENS_WORLD[index]
+    bearing = math.degrees(wrap_angle(math.atan2(py - ly, px - lx) - th))
+    return math.hypot(px - lx, py - ly) * 100.0, bearing
+
+
 def test_cw_and_ccw_squares_recover_the_true_geometry(rig: Rig, tmp_path: Path) -> None:
-    """Kosucu CW ve CCW kareyi surer; gercek bitis pozu girilince iz ve yaricaplar bulunur."""
-    start = {}
+    """Kosucu CW ve CCW kareyi surer; kalem okumalari girilince iz ve yaricaplar bulunur."""
 
     def answer(prompt: str) -> str:
-        """Baslangic onayinda pozu yakalar; olcum sorularina gercek bitis pozunu verir."""
-        robot = rig.robot
-        if 'Enter' in prompt:
-            start['pose'] = (robot.true_x, robot.true_y, robot.true_yaw)
-            return ''
-        x0, y0, th0 = start['pose']
-        dx, dy = robot.true_x - x0, robot.true_y - y0
-        forward = math.cos(th0) * dx + math.sin(th0) * dy
-        left = -math.sin(th0) * dx + math.cos(th0) * dy
-        yaw_deg = math.degrees(wrap_angle(robot.true_yaw - th0))
-        for key, value in (('baslangic yonunde', forward), ('sola y', left),
-                           ('Bitis yonu', yaw_deg)):
-            if key in prompt:
-                return f'{value:.5f}'
+        """Kalem sorularina robotun o anki gercek pozundan okuma verir, gerisini gecer."""
+        for index, name in enumerate(('K1', 'K2')):
+            if f'{name} mesafe' in prompt:
+                return f'{pen_reading(rig.robot, index)[0]:.4f}'
+            if f'{name} aci' in prompt:
+                return f'{pen_reading(rig.robot, index)[1]:.5f}'
         return ''
 
     args = cli.build_parser().parse_args(
         ['t5', '--side', '1.5', '--speed', '0.4', '--rate', '0.5', '--repeat', '1',
-         '--dir', 'both', '--log-dir', str(tmp_path), '--session', 'e2e'])
+         '--dir', 'both', '--log-dir', str(tmp_path), '--session', 'e2e',
+         '--lidar-pose', f'{LIDAR_X},0,0'])
     code = cli.run_session(cli.make_specs(args), args, rig.node, input_fn=answer,
                            say=lambda _m: None)
     assert code == 0
