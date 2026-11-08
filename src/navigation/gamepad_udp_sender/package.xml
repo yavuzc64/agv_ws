@@ -7,13 +7,16 @@
     Reads a gamepad attached to the robot PC over Bluetooth (evdev)
     and sends the signed UDP packets of udp_teleop, with the controls of the old
     laptop_gonderici.py. Shows the drive state on the light bar and detects a lost link
-    from the motion sensor stream.
+    from the motion sensor stream. In a mapping session the square/circle buttons pause and
+    resume mapping through /mapping/set_paused and the light bar shows the mapping state.
   </description>
   <maintainer email="yavuzcengiz.9304@gmail.com">agv</maintainer>
   <license>Apache-2.0</license>
 
   <depend>rclpy</depend>
   <depend>rcl_interfaces</depend>
+  <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
   <depend>udp_teleop</depend>
   <depend>python3-evdev</depend>
 

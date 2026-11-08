@@ -152,7 +152,7 @@ class Gamepad:
         self.axes: Dict[int, float] = {}
         self.last_event_s = now_s
         self._color: Optional[Tuple[int, int, int]] = None
-        self._rumble_id: Optional[int] = None
+        self._rumble_ids: Dict[int, int] = {}
         self._pad = evdev.InputDevice(paths.pad)
         self._motion = evdev.InputDevice(paths.motion) if paths.motion else None
         self._ranges = {code: (info.min, info.max)
@@ -252,13 +252,14 @@ class Gamepad:
         """
         if duration_ms <= 0:
             return
-        if self._rumble_id is None:
+        # Etki suresi yuklemede sabitlenir; her sure icin ayri etki bir kez yuklenir.
+        if duration_ms not in self._rumble_ids:
             effect = ff.Effect(
                 ecodes.FF_RUMBLE, -1, 0, ff.Trigger(0, 0), ff.Replay(duration_ms, 0),
                 ff.EffectType(ff_rumble_effect=ff.Rumble(strong_magnitude=0,
                                                          weak_magnitude=RUMBLE_MAGNITUDE)))
-            self._rumble_id = self._pad.upload_effect(effect)
-        self._pad.write(ecodes.EV_FF, self._rumble_id, 1)
+            self._rumble_ids[duration_ms] = self._pad.upload_effect(effect)
+        self._pad.write(ecodes.EV_FF, self._rumble_ids[duration_ms], 1)
 
     def close(self) -> None:
         """Aygitlari kapatir."""

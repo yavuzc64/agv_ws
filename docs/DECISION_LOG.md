@@ -223,6 +223,11 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
 8. UMBmark formülleri: işaret kuralı ölçümlerle birlikte teyit edilecek (yanlış yazma riski).
 9. Odometri zaman damgası gecikmesi gerçek seri hatta ölçülmedi (sahte: 2–15 ms).
 10. Encoder darbe hızı (2 m/s'de ~49 kHz) controller limitine karşı doğrulanmadı.
+11. **GEÇİCİ demo silinecek (K16):** asıl haritalama paketi yazılınca `slam_demo/launch/ekf_mapping.launch.py`
+    ve `slam_demo/slam_demo/mapping_pause.py` (+ `test_mapping_pause.py`, `test_ekf_mapping_launch.py`) silinir
+    ya da `slam_demo` ile birlikte `archive/`'e gider. Yeni paket aynı arayüzü sunmalı: `/mapping/state`
+    (std_msgs/String: mapping|paused|unknown, transient_local) ve `/mapping/set_paused` (std_srvs/SetBool);
+    kol düğümü ve `bringup` `view:=mapping` buna dayanır, onlar kalıcıdır.
 
 ### K8. TF, tek config ve kalibrasyon katmanı (`Sensor-Check` branch'i, 2026-10-25)
 - Tek kaynak `src/description/config/robot.yaml` (eski `mounts.yaml`): geometri, gövde ölçüleri,
@@ -333,3 +338,13 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
 - **Doğrulama durumu:** bag + duran robot. **Sürüşte canlı doğrulama, gerçek patinaj, Q ayarı yok** (saha fazı).
 - **Açık:** 2026-11-08 ilk T4 kaydında sürücü telemetrisi kesildi (UnderVoltage dahil), tekrarlamadı; neden bilinmiyor (e-stop/besleme şüphesi). `analysis/` raporuna EKF bölümü eklenmedi. Saha: T5 kare (EKF vs kalem), kaygan yama, sert kalkış; ardından `imu_calibration/docs`'a Intel kalibrasyon notu.
 - Doküman: `odom_fusion/docs/EKF_ANLATIM.md`, `docs/EKF_ile_Odom_dersi.html`, saha adımları `odom_fusion/docs/SAHA_KOSUSU.md`.
+
+### K16. EKF'li haritalama demosu, kolla duraklat/devam, ışık profili, uzak harita görünümü (`SLAM_Demo` branch'i, 2026-11-08)
+- **Kullanıcı kararları:** haritalama EKF ile (tekerlek + D455 jiroskobu) yapılır; yeni launch **geçici demo**, asıl paket gelince silinir (Bölüm 7, madde 11). Oturum haritalayarak başlar. Laptopta Ubuntu + Jazzy + workspace var.
+- **slam_toolbox duraklatma [ÖLÇÜLDÜ, sahte veri, domain 93]:** `slam_toolbox/pause_new_measurements` ayarlamaz, **tersine çevirir**; her çağrı `status: true` döner. Durum `paused_new_measurements` parametresinde (BOOL, başta false, açılıştan itibaren tanımlı) ve her çevirmeyi doğru gösterir. Async modda 12 sn duraklatmada harita 1 hücre büyüdü (kuyruktaki tek tarama), devamdan sonra 10 sn'de ~1000 hücre. Duraklatılmışken map->odom son değerinde kalır, odom (EKF) akmaya devam eder.
+- **Köprü (`slam_demo/mapping_pause`, geçici):** toggle'ı idempotent ayara çevirir: oku → farklıysa çevir → tekrar oku ve doğrula; istekler kilitle sıraya girer (aynı anda iki istek ters duruma düşürmesin). 2 Hz okur, `/mapping/state` yayınlar; 1,5 sn okuma yoksa `unknown`. Kendi durum takibi (yedek plan) gerekmedi, çünkü parametre okunabiliyor.
+- **Kol (`gamepad_udp_sender`, kalıcı):** kare `BTN_WEST` duraklat, yuvarlak `BTN_EAST` devam (hid-playstation adları; evtest ile donanımda doğrulanacak). Servis yalnız `call_async` ile çağrılır, 50 Hz sürüş döngüsü beklemez; uçuşta tek istek, 2 sn zaman aşımı. İkisi birlikte basılırsa duraklatma kazanır. Bağlanırken basılı tuş sayılmaz.
+- **Işık profili:** ilk `/mapping/state` gelince açılır. Sürüş kapalı her durumda kırmızı (kullanıcı: "teleop kırmızı"); sürüş açıkken haritalıyor = turkuaz nefes (0,255,180; 2 sn), duraklatıldı = kehribar sabit (255,110,0), bilinmiyor = macenta 4 Hz yanıp sönme (255,0,200), cevap beklenirken hedef renk 8 Hz yanıp söner. Turbo bu profilde rengi değiştirmez. Işık yazımı 20 Hz ile sınırlı (her değişim bir Bluetooth çıkış raporu). Başarılı istek kısa, başarısız uzun (3x) titreşim; titreşim etkileri süre başına bir kez yüklenir.
+- **Uzak görünüm:** `bringup/remote_viewer.launch.py view:=mapping` → `rviz/mapping_remote.rviz` (Grid, Map, RobotModel, TF; sabit çerçeve `map`, yukarıdan görünüm). Sensör ekranı yok, bu yüzden sensör verisi ağa çıkmaz. Mesh laptopun `description` paketinden yüklenir.
+- **Doğrulanmadı (donanım):** tuş kodları, ışık animasyonunun 0,2 sn bağlantı bekçisini bozmadığı, EKF'li sürüşte harita kalitesi, Wi-Fi'da büyük `/map` gecikmesi (`map_update_interval` argümanı var).
+

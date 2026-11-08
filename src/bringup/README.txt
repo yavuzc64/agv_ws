@@ -8,6 +8,7 @@ HIZLI BAŞLANGIÇ
   ros2 launch bringup manual_drive.launch.py gamepad:=true   # + robota bağlı PS4 kolu
   ros2 launch bringup roboteq.launch.py           # yalnızca sürücü (params_file:=...), config/roboteq.yaml
   ros2 launch bringup teleop_rviz.launch.py       # sürüş + model + RViz (sensors:=true localization:=true)
+  ros2 launch bringup remote_viewer.launch.py view:=mapping   # laptop: yalnız TF + model + /map
 
 DOSYALAR
   launch/manual_drive.launch.py   hız argümanları (normal_speed, boost_factor, ivmeler)
@@ -20,8 +21,12 @@ DOSYALAR
   config/gamepad_udp_sender.yaml  robottaki kol: tuşlar, bağlantı bekçisi, ışık renkleri
   config/plc.yaml                 PLC ana ışık/buzzer/heartbeat: IP, bobin adresleri, açılış rengi
   rviz/realsense.rviz             eski kamera görünümü (yeni: description/rviz/agv.rviz)
+  launch/remote_viewer.launch.py  laptop RViz; view:=full (sensörlü) veya mapping, ortam denetimi
+  rviz/remote.rviz                uzak tam görünüm (lidar, kamera, odometri, harita)
+  rviz/mapping_remote.rviz        uzak haritalama görünümü: Grid, Map, RobotModel, TF; sabit çerçeve map
 
 KISITLAR
+  Uzak RViz'de mesh laptopun description paketinden yüklenir (package://); laptopta derli olmalı.
   Sürücü ve teleop arasındaki hız sınırları yalnızca manual_drive.launch.py'den verilmeli.
   wheel_radius/track_width yalnızca description/config/robot.yaml'da durur; launch'lar sürücüye ve teleop'a iletir.
   Sensöre özgü ayar burada değil, kendi paketinde durur (CONVENTIONS §9).

@@ -5,7 +5,8 @@
   <version>0.1.0</version>
   <description>
     Temporary demo: manual slam_toolbox mapping with lidar and wheel odometry, recording and a
-    health scorecard of the current system. Moves to archive/ when the demo ends.
+    health scorecard of the current system; EKF mapping launch with gamepad pause/resume bridge.
+    Moves to archive/ when the demo ends.
   </description>
   <maintainer email="yavuzcengiz.9304@gmail.com">agv</maintainer>
   <license>Apache-2.0</license>
@@ -14,7 +15,9 @@
   <depend>geometry_msgs</depend>
   <depend>nav_msgs</depend>
   <depend>sensor_msgs</depend>
+  <depend>rcl_interfaces</depend>
   <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
   <depend>tf2_ros</depend>
   <depend>slam_toolbox</depend>
 

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Kol mantiginin ROS'suz testleri: acma/kapama, olu bolge, eksen yonleri, turbo."""
+"""Kol mantiginin ROS'suz testleri: acma/kapama, olu bolge, eksen yonleri, turbo, haritalama."""
 
 from gamepad_udp_sender.gamepad_device import normalize_axis
 from gamepad_udp_sender.sender_logic import (
@@ -20,8 +20,10 @@ from gamepad_udp_sender.sender_logic import (
 import pytest
 
 ENABLE, STOP_BUTTON, THROTTLE, TURN, BOOST = 311, 315, 1, 3, 2
+PAUSE, RESUME = 308, 305
 MAPPING = Mapping(enable_button=ENABLE, stop_button=STOP_BUTTON, throttle_axis=THROTTLE,
-                  turn_axis=TURN, boost_axis=BOOST)
+                  turn_axis=TURN, boost_axis=BOOST, mapping_pause_button=PAUSE,
+                  mapping_resume_button=RESUME)
 REST_AXES = {THROTTLE: 0.0, TURN: 0.0, BOOST: -1.0}
 
 
@@ -119,3 +121,50 @@ def test_sequence_always_increases() -> None:
     """Saat geri gitse bile sira numarasi artar."""
     assert next_sequence(100, 50) == 101
     assert next_sequence(100, 5000) == 5000
+
+
+def test_mapping_buttons_request_on_rising_edge_only() -> None:
+    """Kare duraklatir, yuvarlak surdurur; basili tutmak tekrar istek uretmez."""
+    state = make_state()
+    assert state.mapping_request({}) is None
+    assert state.mapping_request({PAUSE: 1}) is True
+    assert state.mapping_request({PAUSE: 1}) is None
+    assert state.mapping_request({}) is None
+    assert state.mapping_request({RESUME: 1}) is False
+    assert state.mapping_request({RESUME: 1}) is None
+
+
+def test_mapping_both_buttons_pause_wins() -> None:
+    """Iki tus birlikte basilirsa duraklatma istenir."""
+    state = make_state()
+    assert state.mapping_request({PAUSE: 1, RESUME: 1}) is True
+    state = make_state()
+    state.mapping_request({PAUSE: 1})
+    assert state.mapping_request({PAUSE: 1, RESUME: 1}) is True
+
+
+def test_mapping_button_held_while_connecting_is_ignored() -> None:
+    """Baglanti aninda basili haritalama tusu istek sayilmaz."""
+    state = SenderState(MAPPING, deadzone=0.12, boost_threshold=0.5)
+    state.on_connect({PAUSE: 1})
+    assert state.mapping_request({PAUSE: 1}) is None
+    assert state.mapping_request({}) is None
+    assert state.mapping_request({PAUSE: 1}) is True
+
+
+def test_mapping_buttons_do_not_touch_driving() -> None:
+    """Haritalama tuslari surusu acmaz ve kapatmaz."""
+    state = make_state()
+    press_enable(state, REST_AXES)
+    state.update({PAUSE: 1}, REST_AXES)
+    state.mapping_request({PAUSE: 1})
+    assert state.enabled
+
+
+def test_mapping_buttons_absent_give_no_request() -> None:
+    """Tus tanimli degilse istek uretilmez."""
+    plain = Mapping(enable_button=ENABLE, stop_button=STOP_BUTTON, throttle_axis=THROTTLE,
+                    turn_axis=TURN, boost_axis=BOOST)
+    state = SenderState(plain, deadzone=0.12, boost_threshold=0.5)
+    state.on_connect({})
+    assert state.mapping_request({PAUSE: 1, RESUME: 1}) is None

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Dugum testi: kol yokken udp_teleop'un kabul ettigi imzali durdurma paketleri gider."""
+"""Dugum testi: kol yokken imzali durdurma paketleri gider, haritalama durumu okunur."""
 
 import os
 from pathlib import Path
@@ -23,6 +23,8 @@ from typing import Iterator, List, Tuple
 from gamepad_udp_sender.gamepad_sender_node import GamepadSenderNode
 import pytest
 import rclpy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import String
 from udp_teleop import agvproto
 
 KEY = b'k' * 40
@@ -87,3 +89,28 @@ def test_unknown_code_name_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         start_node(tmp_path, 9, ('-p', 'enable_button:=BTN_R1'))
     rclpy.shutdown()
+
+
+def test_mapping_state_is_read_and_goes_stale(tmp_path: Path) -> None:
+    """Kopru durumu okunur; mesaj kesilince durum bilinmiyor olur, profil kapanmaz."""
+    node = start_node(tmp_path, 9, ('-p', 'mapping_state_timeout:=0.5'))
+    helper = rclpy.create_node('mapping_state_helper')
+    qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                     durability=DurabilityPolicy.TRANSIENT_LOCAL)
+    publisher = helper.create_publisher(String, '/mapping/state', qos)
+    try:
+        assert node.current_mapping_state(time.monotonic()) is None
+        publisher.publish(String(data='paused'))
+        end = time.monotonic() + 3.0
+        while node.mapping_state is None and time.monotonic() < end:
+            rclpy.spin_once(node, timeout_sec=0.05)
+            rclpy.spin_once(helper, timeout_sec=0.0)
+        assert node.current_mapping_state(time.monotonic()) == 'paused'
+        assert node.current_mapping_state(time.monotonic() + 1.0) == 'unknown'
+        node._handle_mapping_request(True, time.monotonic())
+        assert node.pending_request is None
+    finally:
+        helper.destroy_node()
+        node.shut_down()
+        node.destroy_node()
+        rclpy.shutdown()

@@ -24,3 +24,19 @@ gamepad_udp_sender:
     color_enabled: [0, 255, 0]   # light bar RGB while driving is on
     color_boost: [160, 0, 255]   # light bar RGB while boost is held
     color_exit: [0, 0, 64]       # light bar RGB after the node exits
+    # Mapping session (only once /mapping/state has arrived; slam_demo mapping_pause bridge).
+    # Driving off stays color_disabled; with driving on the colour shows the mapping state.
+    mapping_pause_button: BTN_WEST    # square: pause mapping (hid-playstation name, check with evtest)
+    mapping_resume_button: BTN_EAST   # circle: resume mapping
+    color_mapping: [0, 255, 180]  # turquoise, slowly "breathing" while mapping
+    color_paused: [255, 110, 0]   # amber, steady while paused
+    color_unknown: [255, 0, 200]  # magenta, blinking: bridge or slam_toolbox not answering
+    breath_period: 2.0           # s, one breath while mapping
+    breath_min: 0.2              # lowest brightness fraction of the breath
+    blink_rate: 4.0              # Hz, blinking while the mapping state is unknown
+    pending_blink_rate: 8.0      # Hz, target colour blinks while a pause/resume answer is awaited
+    # Every light change is one Bluetooth output report; 20 Hz keeps the animation smooth and
+    # far below the input stream, so the 0.2 s link watchdog is not disturbed (check on hardware).
+    light_rate: 20.0             # Hz, highest light bar write rate
+    mapping_state_timeout: 1.5   # s, the bridge publishes at 2 Hz; three missed messages = unknown
+    mapping_request_timeout: 2.0 # s, no answer by then = failed request (long rumble)

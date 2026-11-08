@@ -16,12 +16,13 @@
 
 Kontroller eski laptop_gonderici.py ile aynidir: surus tusu (R1) her basista surusu acar veya
 kapatir, sol cubuk Y ileri/geri, sag cubuk X donus, L2 basiliyken turbo. Durum her zaman
-KAPALI baslar ve kol degerleri yalnizca surus acikken gonderilir.
+KAPALI baslar ve kol degerleri yalnizca surus acikken gonderilir. Haritalama tuslari (kare,
+yuvarlak) surusten bagimsizdir; yalnizca duraklat/devam istegi uretir.
 """
 
 from dataclasses import dataclass
 import math
-from typing import Dict
+from typing import Dict, Optional
 
 COMMAND_SCALE = 1000
 
@@ -36,6 +37,8 @@ class Mapping:
         throttle_axis: Ileri/geri ekseni; yukari itince negatif okur.
         turn_axis: Donus ekseni; saga itince pozitif okur.
         boost_axis: Turbo tetigi; birakiliyken -1, tam basiliyken 1 okur.
+        mapping_pause_button: Haritalamayi duraklatan tus (kare); None ise yok.
+        mapping_resume_button: Haritalamayi surduren tus (yuvarlak); None ise yok.
     """
 
     enable_button: int
@@ -43,6 +46,8 @@ class Mapping:
     throttle_axis: int
     turn_axis: int
     boost_axis: int
+    mapping_pause_button: Optional[int] = None
+    mapping_resume_button: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -130,18 +135,59 @@ class SenderState:
         self.boost_threshold = boost_threshold
         self.enabled = False
         self._enable_was_pressed = False
+        self._pause_was_pressed = False
+        self._resume_was_pressed = False
 
     def on_connect(self, buttons: Dict[int, int]) -> None:
         """Yeni baglanan kolda surusu kapali baslatir.
 
-        Surus tusu baglanti aninda basiliysa bu basis acma sayilmaz; tus birakilip yeniden
-        basilinca surus acilir.
+        Surus veya haritalama tusu baglanti aninda basiliysa bu basis sayilmaz; tus birakilip
+        yeniden basilinca gecerli olur.
 
         Args:
             buttons: Kolun baglanti anindaki tus durumlari.
         """
         self.enabled = False
         self._enable_was_pressed = bool(buttons.get(self.mapping.enable_button, 0))
+        self._pause_was_pressed = self._is_pressed(buttons, self.mapping.mapping_pause_button)
+        self._resume_was_pressed = self._is_pressed(buttons, self.mapping.mapping_resume_button)
+
+    @staticmethod
+    def _is_pressed(buttons: Dict[int, int], code: Optional[int]) -> bool:
+        """Tus tanimliysa ve basiliysa True doner.
+
+        Args:
+            buttons: Tus durumlari.
+            code: evdev tus kodu; None ise tus yok.
+
+        Returns:
+            Tus basili mi.
+        """
+        return code is not None and bool(buttons.get(code, 0))
+
+    def mapping_request(self, buttons: Dict[int, int]) -> Optional[bool]:
+        """Haritalama tuslarinin yeni basilisindan istek uretir.
+
+        Yalnizca basilma ani (kenar) sayilir; basili tutmak tekrar istek gondermez. Iki tus ayni
+        anda basilirsa duraklatma kazanir: belirsiz durumda haritaya veri girmemesi tercih edilir.
+
+        Args:
+            buttons: Tus durumlari.
+
+        Returns:
+            True duraklat, False devam et, None istek yok.
+        """
+        pause_pressed = self._is_pressed(buttons, self.mapping.mapping_pause_button)
+        resume_pressed = self._is_pressed(buttons, self.mapping.mapping_resume_button)
+        pause_edge = pause_pressed and not self._pause_was_pressed
+        resume_edge = resume_pressed and not self._resume_was_pressed
+        self._pause_was_pressed = pause_pressed
+        self._resume_was_pressed = resume_pressed
+        if pause_edge or (resume_edge and pause_pressed):
+            return True
+        if resume_edge:
+            return False
+        return None
 
     def on_disconnect(self) -> None:
         """Kol kaybinda surusu kapatir."""
