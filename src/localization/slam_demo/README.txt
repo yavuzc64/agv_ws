@@ -15,6 +15,8 @@ HIZLI BAŞLANGIÇ
   ros2 launch slam_demo ekf_mapping.launch.py                   # EKF + slam + kol; 0.30 m/s, turbo yok
   ros2 run nav2_map_server map_saver_cli -f ~/agv_ws/maps/<ad>  # ekf_mapping'i KAPATMADAN önce
   ros2 service call /mapping/set_paused std_srvs/srv/SetBool "{data: true}"   # kolsuz duraklat
+  ros2 launch slam_demo ekf_mapping.launch.py gamepad:=false    # robot: kolsuz (laptop klavyesi için)
+  ros2 run slam_demo keyboard_sender --host <robot IP>          # laptop: W/S/A/D, Enter, P duraklat, R devam
 
 EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU (ekf_mapping)
   Derleme: colcon build --symlink-install --packages-select slam_demo bringup gamepad_udp_sender
@@ -22,6 +24,9 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU (ekf_mapping)
     ros2 launch slam_demo ekf_mapping.launch.py  (motor kolla sürülür, 0.30 m/s, e-stop elde)
   Laptop: export ROS_DOMAIN_ID=42 ROS_STATIC_PEERS=<robot IP>; source ~/agv_ws/install/setup.bash;
     ros2 launch bringup remote_viewer.launch.py view:=mapping
+  Laptop klavye: ~/.agv_key robottakiyle aynı olmalı (600 izin); sudo apt install python3-pygame;
+    colcon build --symlink-install --packages-select udp_teleop gamepad_udp_sender bringup slam_demo
+    ros2 run slam_demo keyboard_sender --host <robot IP> --max-stick 0.6   (0.6 ≈ 0.11 m/s)
 
 ARAYÜZ
   /scan, /wheel_odom, /tf, /map ...   bag'e kaydedilir (mapping_session.launch.py BAG_TOPICS)
@@ -30,6 +35,8 @@ ARAYÜZ
   odom_tf_relay                       düğüm; yalnız tekrarda /wheel_odom -> odom TF
   mapping_pause                       düğüm (GEÇİCİ); /mapping/set_paused (SetBool) -> slam_toolbox
                                       pause toggle'ı idempotent, /mapping/state mapping|paused|unknown
+  keyboard_sender                     düğüm (GEÇİCİ, laptop); pygame penceresi -> imzalı UDP 5005 (50 Hz)
+                                      + /mapping/set_paused; tuş bırakılınca ve odak kaybolunca durur
 
 TESTLER
   colcon test --packages-select slam_demo   (yaklaşık 3 dk; domain 93, donanım gerekmez)

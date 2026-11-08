@@ -41,6 +41,7 @@ setup(
         'console_scripts': [
             'slam_demo = slam_demo.cli:main',
             'odom_tf_relay = slam_demo.odom_tf_relay:main',
+            'keyboard_sender = slam_demo.keyboard_sender:main',
             'mapping_pause = slam_demo.mapping_pause:main',
         ],
     },

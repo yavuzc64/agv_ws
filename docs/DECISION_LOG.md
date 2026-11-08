@@ -224,7 +224,7 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
 9. Odometri zaman damgası gecikmesi gerçek seri hatta ölçülmedi (sahte: 2–15 ms).
 10. Encoder darbe hızı (2 m/s'de ~49 kHz) controller limitine karşı doğrulanmadı.
 11. **GEÇİCİ demo silinecek (K16):** asıl haritalama paketi yazılınca `slam_demo/launch/ekf_mapping.launch.py`
-    ve `slam_demo/slam_demo/mapping_pause.py` (+ `test_mapping_pause.py`, `test_ekf_mapping_launch.py`) silinir
+    ve `slam_demo/slam_demo/mapping_pause.py` (+ `test_mapping_pause.py`, `test_ekf_mapping_launch.py`) ile laptop klavye göndericisi `slam_demo/slam_demo/keyboard_sender.py` ve `keyboard_logic.py` silinir
     ya da `slam_demo` ile birlikte `archive/`'e gider. Yeni paket aynı arayüzü sunmalı: `/mapping/state`
     (std_msgs/String: mapping|paused|unknown, transient_local) ve `/mapping/set_paused` (std_srvs/SetBool);
     kol düğümü ve `bringup` `view:=mapping` buna dayanır, onlar kalıcıdır.
