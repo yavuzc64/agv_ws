@@ -41,4 +41,6 @@ KISITLAR
   hiçbir şey yayınlanmaz. Gürültü ve bias değerleri 2026-11-08 ölçümlerinden: localization/config.
 
 AYRINTI
-  docs/EKF_ANLATIM.md   EKF ve adaptif katman mantığı, ayar kararlarının dayanağı
+  docs/EKF_ANLATIM.md   EKF ve adaptif katman mantığı, ayar kararlarının dayanağı, deney sonuçları
+  docs/SAHA_KOSUSU.md   sahada kayıt ve koşu planı (kare, kaygan yama, sert kalkış), karar ölçütleri
+  ../../../docs/EKF_ile_Odom_dersi.html   başlangıç seviyesi ders (tekerlek + IMU + EKF)

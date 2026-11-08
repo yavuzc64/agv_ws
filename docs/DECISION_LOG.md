@@ -219,7 +219,7 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
 5. `agv-alici.service`'i kalıcı devre dışı bırakma (kullanıcıda).
 6. Sert durma (2 m/s'de ~0.1 sn): link kopunca anında sıfır, kol bırakılınca rampalı durma ayrımı
    düşünülmedi, kullanıcıya önerildi, karar bekleniyor.
-7. ~~EKF ve RealSense IMU entegrasyonu~~ **yazıldı (K9)**, sahada denenmedi; kovaryanslar ölçüme göre ayarlanacak.
+7. ~~EKF ve RealSense IMU entegrasyonu~~ **yazıldı (K9), çevrimdışı ve duran robotla denendi (K15)**; sürüşte denenmedi, Q ve `vx_factor` sahada ayarlanacak.
 8. UMBmark formülleri: işaret kuralı ölçümlerle birlikte teyit edilecek (yanlış yazma riski).
 9. Odometri zaman damgası gecikmesi gerçek seri hatta ölçülmedi (sahte: 2–15 ms).
 10. Encoder darbe hızı (2 m/s'de ~49 kHz) controller limitine karşı doğrulanmadı.
@@ -323,3 +323,13 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
 - `EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU` bölümü zorunlu: derleme, ortam, terminal terminal akış, tipik
   komut ve motor varsa hız/süre/e-stop. İlk uygulanan paket `odom_calibration`; diğer README'lere paket bir
   sonraki düzenlendiğinde eklenir.
+
+### K15. Tekerlek + D455 jiroskobu EKF'si: `odom_fusion`, bias izleme, patinaj kapısı (`Odometry` branch'i, 2026-11-08)
+- **Yerleşim:** yeni `src/localization/odom_fusion` (ament_python). EKF ve füzyon `localization/` altında, IMU kalibrasyonu `calibration/imu_calibration`'da; ikisi birbirine **bağlı değil** (kullanıcı kararı; `frames` ve `ImuSource` `odom_fusion`'a kopyalandı).
+- **Ölçümler [ÖLÇÜLDÜ]:** D455 seri no 146222250066; fabrika IMU kalibrasyonu yok (birim matris, cihazdan okundu). Jiroskop yaw bias −0,00250…−0,00256 rad/s (kamera ısınmadan −0,00274), örnek gürültü std 0,0028 rad/s; düzeltilmezse duran robotta **−8,7 °/dk**. Yerinde dönüşte (6 koşu) tekerlek/jiroskop = 1,002 ± 0,006 → ölçek uygulanmadı. Tekerlek–jiroskop zaman farkı −20…0 ms (düzeltilmedi). Kamera pitch +1° (kullanıcı), yaw < 5° ölçülmedi.
+- **Bias kararı:** `robot_localization` bias durumu taşımaz; bias filtre dışında, tekerlek hızı 1,5 sn sıfırken çevrimiçi izlenir (`StationaryBiasTracker`). Canlı duran robotta 5 dk: ham −43,7°, sabit bias −0,64°, izlenen **+0,07°**.
+- **EKF:** 50 Hz, yalnız hız (vx, yaw hızı). Sürücünün tekerlek yaw kovaryansı 0,01, ölçülen fark gürültüsü ~1,2e-4; yaw hızı fiilen jiroskoptan gelir. Sürücü ayarı **değiştirilmedi** (etkisi ±0,2°). Intel `rs-imu-calibration` yapılmadı: odometri yalnız gyro z kullanır; derinlik+IMU kullanılırken gerekecek.
+- **Patinaj kapısı (`slip_gate`, varsayılan KAPALI, `adaptive:=true`):** tekerlek–jiroskop yaw hızı farkı beyaz gürültü değil (ardışık korelasyon 0,92), NIS ölçülen pencere ortalaması sigma'sına (0,0081 rad/s) göre; eşik 36/6, bekleme 0,3 sn. Yapay patinajda (tekerlek ×1,35, 6 sn) kapısız ±3°, kapılı ≤0,25°; patinajsız veride yanlış alarm 0, bağımsız T4_1/T4_2'de 106 sn'de 1 kısa epizot. Jiroskop düz gidişte ortak kaymayı görmez; `vx_factor` (10) tahmin.
+- **Doğrulama durumu:** bag + duran robot. **Sürüşte canlı doğrulama, gerçek patinaj, Q ayarı yok** (saha fazı).
+- **Açık:** 2026-11-08 ilk T4 kaydında sürücü telemetrisi kesildi (UnderVoltage dahil), tekrarlamadı; neden bilinmiyor (e-stop/besleme şüphesi). `analysis/` raporuna EKF bölümü eklenmedi. Saha: T5 kare (EKF vs kalem), kaygan yama, sert kalkış; ardından `imu_calibration/docs`'a Intel kalibrasyon notu.
+- Doküman: `odom_fusion/docs/EKF_ANLATIM.md`, `docs/EKF_ile_Odom_dersi.html`, saha adımları `odom_fusion/docs/SAHA_KOSUSU.md`.
