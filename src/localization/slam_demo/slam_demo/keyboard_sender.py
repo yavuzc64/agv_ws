@@ -287,14 +287,18 @@ def parse_arguments(argv: Optional[List[str]]) -> argparse.Namespace:
     parser.add_argument('--port', type=int, default=agvproto.DEFAULT_PORT, help='UDP portu')
     parser.add_argument('--key', default=agvproto.KEY_PATH, help='ortak HMAC anahtar dosyasi')
     parser.add_argument('--rate', type=float, default=50.0, help='paket sikligi [Hz]')
-    # 0.6 cubuk orani kare egriyle yaklasik 0.11 m/s eder; ilk denemede kasitli dusuk.
-    parser.add_argument('--max-stick', type=float, default=0.6,
-                        help='tuslarin verecegi en buyuk cubuk orani, 0..1')
-    parser.add_argument('--ramp', type=float, default=1.5,
-                        help='tus basiliyken cubuk orani artisi [1/s]')
+    # Degerler ekf_mapping'in 0.30 m/s ayariyla (iz 0.518 m) hesaplandi: gaz tam = 0.30 m/s,
+    # yerinde donus 0.5 = 0.29 rad/s, giderken donus 1.0 = 0.29 rad/s (v 0.225 m/s).
+    parser.add_argument('--max-stick', type=float, default=1.0,
+                        help='ileri/geri tusunun cubuk orani, 0..1 (1.0 = azami hiz)')
+    parser.add_argument('--turn-in-place', type=float, default=0.5,
+                        help='gaz yokken donus tusunun cubuk orani, 0..1')
+    parser.add_argument('--turn-moving', type=float, default=1.0,
+                        help='gaz varken donus tusunun cubuk orani, 0..1')
     arguments = parser.parse_args(argv)
-    if not 0.0 < arguments.max_stick <= 1.0 or arguments.rate < 5.0 or arguments.ramp <= 0.0:
-        parser.error('--max-stick 0..1, --rate en az 5, --ramp pozitif olmali')
+    limits = (arguments.max_stick, arguments.turn_in_place, arguments.turn_moving)
+    if not all(0.0 < limit <= 1.0 for limit in limits) or arguments.rate < 5.0:
+        parser.error('--max-stick, --turn-in-place, --turn-moving 0..1 ve --rate en az 5 olmali')
     return arguments
 
 
@@ -314,9 +318,8 @@ def run_loop(pygame, arguments: argparse.Namespace, sender: Sender, link: Mappin
     pygame.display.set_caption('AGV klavye (GECICI DEMO)')
     font = pygame.font.Font(None, 26)
     clock = pygame.time.Clock()
-    state = KeyboardState(arguments.ramp, arguments.max_stick)
+    state = KeyboardState(arguments.max_stick, arguments.turn_in_place, arguments.turn_moving)
     notice, notice_until_s = '', 0.0
-    last_s = time.monotonic()
     running = True
     while running:
         now_s = time.monotonic()
@@ -325,8 +328,7 @@ def run_loop(pygame, arguments: argparse.Namespace, sender: Sender, link: Mappin
                 event.type == pygame.KEYDOWN and event.key == pygame.K_q)
         rclpy.spin_once(node, timeout_sec=0.0)
         keys = read_keys(pygame)
-        command = state.update(keys, now_s - last_s)
-        last_s = now_s
+        command = state.update(keys)
         sender.send(command)
         request = state.mapping_request(keys)
         if request is not None:

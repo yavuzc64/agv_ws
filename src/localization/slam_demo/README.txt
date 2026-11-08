@@ -26,7 +26,8 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU (ekf_mapping)
     ros2 launch bringup remote_viewer.launch.py view:=mapping
   Laptop klavye: ~/.agv_key robottakiyle aynı olmalı (600 izin); sudo apt install python3-pygame;
     colcon build --symlink-install --packages-select udp_teleop gamepad_udp_sender bringup slam_demo
-    ros2 run slam_demo keyboard_sender --host <robot IP> --max-stick 0.6   (0.6 ≈ 0.11 m/s)
+    ros2 run slam_demo keyboard_sender --host <robot IP>   (W = 0.30 m/s, yerinde dönüş ve giderken dönüş ≈ 0.29 rad/s;
+    ayar: --max-stick, --turn-in-place, --turn-moving; hesap ekf_mapping'in 0.30 m/s ayarına göre)
 
 ARAYÜZ
   /scan, /wheel_odom, /tf, /map ...   bag'e kaydedilir (mapping_session.launch.py BAG_TOPICS)

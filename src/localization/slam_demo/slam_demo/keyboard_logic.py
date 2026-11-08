@@ -15,9 +15,9 @@
 """Klavye tuslarindan surus komutu ve haritalama istegi ureten saf mantik; ROS ve pygame yok.
 
 GECICI DEMO: kol (gamepad) kullanilamazken laptoptan surmek icin; asil haritalama paketi gelince
-silinir (docs/DECISION_LOG.md K16). Kontroller kolun mantigiyle ayni: surus her zaman KAPALI
-baslar, Enter acar/kapatir. Tus birakilinca komut aninda sifirlanir (olu adam); basili tutulunca
-komut yumusakca artar. Pencere odagi kaybolursa surus kapanir.
+silinir (docs/DECISION_LOG.md K16). Surus her zaman KAPALI baslar, Enter acar/kapatir. Tus
+basiliyken komut hemen tam degerdedir, birakilinca hemen sifirlanir (olu adam); yumusatma yoktur,
+ivmeyi surucu kendi siniriyla uygular. Pencere odagi kaybolursa surus kapanir.
 """
 
 from dataclasses import dataclass
@@ -53,96 +53,72 @@ class Keys:
     focused: bool = True
 
 
-def approach(current: float, target: float, step: float) -> float:
-    """Gaz veya donus degerini hedefe yumusakca yaklastirir.
-
-    Birakilan tus (hedef 0) ve yon degistirme aninda sifira iner; yalnizca buyume yumusatilir.
-    Hizli birakma guvenlik icindir, yavaslamayi surucunun kendi ivme siniri yapar.
-
-    Args:
-        current: Su anki deger, -1..1.
-        target: Istenen deger, -1..1.
-        step: Bu dongude izin verilen en buyuk artis (mutlak deger).
-
-    Returns:
-        Yeni deger.
-    """
-    if target == 0.0:
-        return 0.0
-    if current * target < 0.0:
-        current = 0.0
-    if abs(target) <= abs(current):
-        return target
-    return current + min(step, abs(target) - abs(current)) * (1.0 if target > 0 else -1.0)
-
-
 class KeyboardState:
-    """Surusun acik/kapali durumunu ve yumusatilmis gaz/donusu tutar.
+    """Surusun acik/kapali durumunu tutar ve tuslardan komut uretir.
 
     Attributes:
         enabled: Surus acik mi.
     """
 
-    def __init__(self, ramp_per_s: float, max_stick: float) -> None:
+    def __init__(self, max_throttle: float, turn_in_place: float, turn_moving: float) -> None:
         """Durumu KAPALI baslatir.
 
+        Donus iki ayri tavana sahiptir: udp_teleop ileri giderken donusu yumusatir (turn_factor),
+        yerinde donusu yumusatmaz; tek tavan ya yerinde donusu cok hizli ya giderken donusu cok
+        zayif yapar.
+
         Args:
-            ramp_per_s: Tus basiliyken komutun saniyedeki artisi (cubuk orani/s).
-            max_stick: Tuslarin verebilecegi en buyuk cubuk orani, 0..1.
+            max_throttle: Ileri/geri tusunun verdigi cubuk orani, 0..1.
+            turn_in_place: Gaz yokken donus tusunun verdigi cubuk orani, 0..1.
+            turn_moving: Gaz varken donus tusunun verdigi cubuk orani, 0..1.
         """
-        self.ramp_per_s = ramp_per_s
-        self.max_stick = max_stick
+        self.max_throttle = max_throttle
+        self.turn_in_place = turn_in_place
+        self.turn_moving = turn_moving
         self.enabled = False
-        self._throttle = 0.0
-        self._turn = 0.0
         self._primed = False
         self._enable_was_pressed = False
         self._pause_was_pressed = False
         self._resume_was_pressed = False
 
-    def _remember_edges(self, keys: Keys) -> bool:
-        """Ilk cagrida basili tuslari kenar saymaz; sonra kenar var mi bakar.
+    def _enable_edge(self, keys: Keys) -> bool:
+        """Surus tusunda yeni bir basis olup olmadigina bakar.
 
-        Basili tus baslangicta (ornek komutu calistiran Enter) acma sayilmaz, birakilip yeniden
-        basilmasi gerekir.
+        Ilk cagrida basili tus kenar sayilmaz: komutu calistiran Enter pencere acilirken basiliysa
+        surus acilmaz, tusun birakilip yeniden basilmasi gerekir.
 
         Args:
             keys: Bu dongunun tus durumlari.
 
         Returns:
-            Surus tusunda yeni bir basis var mi.
+            Yeni basis var mi.
         """
-        enable_edge = keys.enable and not self._enable_was_pressed and self._primed
+        edge = keys.enable and not self._enable_was_pressed and self._primed
         self._enable_was_pressed = keys.enable
         self._primed = True
-        return enable_edge
+        return edge
 
-    def update(self, keys: Keys, dt_s: float) -> Command:
+    def update(self, keys: Keys) -> Command:
         """Bu dongunun komutunu uretir.
 
         Args:
             keys: Tus durumlari.
-            dt_s: Son cagridan beri gecen sure [s].
 
         Returns:
-            Surus kapaliysa STOP, acikken yumusatilmis gaz ve donus.
+            Surus kapaliysa STOP, acikken tuslarin verdigi gaz ve donus.
         """
-        enable_edge = self._remember_edges(keys)
+        enable_edge = self._enable_edge(keys)
         if not keys.focused or keys.disable:
             self.enabled = False
         elif enable_edge:
             self.enabled = not self.enabled
         if not self.enabled:
-            self._throttle = 0.0
-            self._turn = 0.0
             return STOP
-        step = self.ramp_per_s * dt_s
-        self._throttle = approach(
-            self._throttle, (int(keys.forward) - int(keys.backward)) * self.max_stick, step)
-        self._turn = approach(
-            self._turn, (int(keys.right) - int(keys.left)) * self.max_stick, step)
-        return Command(enable=True, throttle=round(self._throttle * COMMAND_SCALE),
-                       turn=round(self._turn * COMMAND_SCALE), boost=False)
+        throttle = (int(keys.forward) - int(keys.backward)) * self.max_throttle
+        turn_limit = self.turn_moving if throttle != 0.0 else self.turn_in_place
+        turn = (int(keys.right) - int(keys.left)) * turn_limit
+        return Command(enable=True, throttle=round(throttle * COMMAND_SCALE),
+                       turn=round(turn * COMMAND_SCALE), boost=False)
 
     def mapping_request(self, keys: Keys) -> Optional[bool]:
         """Duraklat/devam tuslarinin yeni basisini istege cevirir.
