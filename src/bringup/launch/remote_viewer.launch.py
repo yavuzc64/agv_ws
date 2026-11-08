@@ -13,6 +13,7 @@ yuklenir, bu yuzden laptopta description paketi derli ve source edilmis olmalidi
     export ROS_STATIC_PEERS=<robotun IP'si>
     ros2 launch bringup remote_viewer.launch.py
     ros2 launch bringup remote_viewer.launch.py view:=mapping
+    ros2 launch bringup remote_viewer.launch.py view:=nav2   # slam_demo nav2_demo: harita, costmap, plan, AMCL
 """
 import os
 import subprocess
@@ -29,6 +30,7 @@ CHECK_DELAY_S = 10.0       # RViz acildiktan sonra topic denetimine kadar beklem
 VIEWS = {
     "full": ("remote.rviz", "odom", ("/tf", "/robot_description")),
     "mapping": ("mapping_remote.rviz", "map", ("/tf", "/robot_description", "/map")),
+    "nav2": ("nav2_remote.rviz", "map", ("/tf", "/robot_description", "/map", "/scan")),
 }
 
 
@@ -116,7 +118,7 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription(
         [
             DeclareLaunchArgument(
-                "view", default_value="full", description="Gorunum: full veya mapping"
+                "view", default_value="full", description="Gorunum: full, mapping veya nav2"
             ),
             DeclareLaunchArgument(
                 "fixed_frame",
