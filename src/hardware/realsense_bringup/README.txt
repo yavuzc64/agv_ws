@@ -2,7 +2,7 @@ realsense_bringup
 
 BLUF: RealSense derinlik kamerasını resmi realsense2_camera sürücüsüyle başlatır; kod içermez.
 Kamera D455'tir; IMU'su (gyro + accel) EKF'nin tek IMU kaynağıdır (localization paketi).
-Durum: D455 seri numarası bilinmiyor (realsense.yaml'da serial_no boş), IMU sahada denenmedi.
+Durum: D455 seri no 146222250066 (realsense.yaml). IMU durağan ölçüldü (2026-11-08); fabrika IMU kalibrasyonu yok.
 
 HIZLI BAŞLANGIÇ
   ros2 launch realsense_bringup realsense.launch.py

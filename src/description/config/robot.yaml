@@ -49,5 +49,5 @@ camera:                     # RealSense montaj vidasi (camera_bottom_screw_frame
   y: 0.02                   # olculdu (sol)
   z: 0.90                   # olculdu; base_link'e gore oldugu teyit edilecek
   roll: 0.0
-  pitch: 0.0                # OLCULECEK; asagi bakis pozitif
-  yaw: 0.0
+  pitch: 0.017453           # kullanici olctu (2026-11-08): +1 derece, asagi bakis pozitif
+  yaw: 0.0                  # kullanici: 5 dereceden kucuk, tam olculmedi; +x yonune bakiyor

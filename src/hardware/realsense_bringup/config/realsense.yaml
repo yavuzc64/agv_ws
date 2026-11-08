@@ -3,7 +3,7 @@
 # camera_name launch'ta description/config/robot.yaml'daki camera.name'den verilir
 camera_namespace: camera          # topic'ler: /camera/camera/...
 device_type: d455
-serial_no: ""                     # SORULACAK: D455 seri no bilinmiyor; bos = takili tek kamera. rs-enumerate-devices -s ile okunur, sayisal ise basina _ konur
+serial_no: "_146222250066"       # D455 seri no (2026-11-08 surucu logundan); sayisal oldugu icin basina _ konur, surucu onu atar
 
 enable_color: true
 enable_depth: true
