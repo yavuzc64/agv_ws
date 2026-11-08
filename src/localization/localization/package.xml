@@ -3,7 +3,7 @@
 <package format="3">
   <name>localization</name>
   <version>0.1.0</version>
-  <description>Configuration and launch for the AGV pose estimation: EKF (wheel + IMU) for odom -> base_link and slam_toolbox for map -> odom.</description>
+  <description>Configuration and launch for the AGV pose estimation: EKF (wheel odometry + D455 gyro) for odom -> base_link and slam_toolbox for map -> odom.</description>
   <maintainer email="yavuzcengiz.9304@gmail.com">agv</maintainer>
   <license>Apache-2.0</license>
 
@@ -13,6 +13,7 @@
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>nav2_map_server</exec_depend>
+  <exec_depend>odom_fusion</exec_depend>
   <exec_depend>robot_localization</exec_depend>
   <exec_depend>slam_toolbox</exec_depend>
 

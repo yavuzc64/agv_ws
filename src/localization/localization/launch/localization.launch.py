@@ -14,12 +14,15 @@
 
 """Konum kestirimi: EKF ile odom -> base_link, slam_toolbox ile map -> odom.
 
-EKF girisleri: tekerlek odometrisi ve D455 jiroskobu. Lidar yalnizca slam_toolbox'a girer.
+EKF girisleri: tekerlek odometrisi ve D455 jiroskobu (odom_fusion/imu_preprocess ile duzeltilmis).
+Lidar yalnizca slam_toolbox'a girer.
 
 Kullanim:
     ros2 launch localization localization.launch.py
     ros2 launch localization localization.launch.py slam:=false
     ros2 launch localization localization.launch.py ekf:=false
+    ros2 launch localization localization.launch.py slam:=false use_sim_time:=true  # bag icin
+    ros2 launch localization localization.launch.py slam:=false adaptive:=true  # patinaj kapisi
 
 Onkosul: sensorler (hokuyo, realsense) ve robot modeli (description) ayrica calismali. EKF acikken
 surucu odom -> base_link'i yayinlamamali (bringup manual_drive odom_tf:=false); ekf:=false ise
@@ -32,12 +35,12 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
 
 def generate_launch_description() -> LaunchDescription:
-    """EKF ve slam_toolbox dugumlerini kurar.
+    """imu_preprocess, EKF ve slam_toolbox dugumlerini kurar.
 
     slam_toolbox bir lifecycle dugumudur; duz Node ile acilirsa unconfigured kalir ve harita
     uretmez. Bu yuzden configure ve activate gecislerini yapan upstream launch dahil edilir.
@@ -49,6 +52,11 @@ def generate_launch_description() -> LaunchDescription:
     slam_launch = os.path.join(
         get_package_share_directory('slam_toolbox'), 'launch', 'online_async_launch.py')
     use_sim_time = LaunchConfiguration('use_sim_time')
+    sim_time = {'use_sim_time': use_sim_time}
+    ekf = LaunchConfiguration('ekf')
+    adaptive = LaunchConfiguration('adaptive')
+    wheel_topic = {'odom0': PythonExpression(
+        ["'/wheel_odom/adaptive' if '", adaptive, "' == 'true' else '/wheel_odom'"])}
     return LaunchDescription([
         DeclareLaunchArgument(
             'slam', default_value='true', description='slam_toolbox map -> odom yayinlasin mi'),
@@ -58,18 +66,36 @@ def generate_launch_description() -> LaunchDescription:
             'use_sim_time', default_value='false',
             description='Saat /clock mu; yalnizca bag tekrarinda true'),
         DeclareLaunchArgument(
+            'adaptive', default_value='false',
+            description='Patinaj kapisi (slip_gate) acik mi; EKF /wheel_odom/adaptive okur'),
+        DeclareLaunchArgument(
             'slam_params_file', default_value=os.path.join(config, 'slam_toolbox.yaml'),
             description='slam_toolbox parametre dosyasi'),
         DeclareLaunchArgument(
             'ekf_params_file', default_value=os.path.join(config, 'ekf.yaml'),
             description='EKF parametre dosyasi'),
         Node(
+            package='odom_fusion',
+            executable='slip_gate',
+            name='slip_gate',
+            output='screen',
+            parameters=[os.path.join(config, 'slip_gate.yaml'), sim_time],
+            condition=IfCondition(adaptive),
+        ),
+        Node(
+            package='odom_fusion',
+            executable='imu_preprocess',
+            name='imu_preprocess',
+            output='screen',
+            parameters=[os.path.join(config, 'imu_preprocess.yaml'), sim_time],
+        ),
+        Node(
             package='robot_localization',
             executable='ekf_node',
             name='ekf_filter_node',
             output='screen',
-            parameters=[LaunchConfiguration('ekf_params_file'), {'use_sim_time': use_sim_time}],
-            condition=IfCondition(LaunchConfiguration('ekf')),
+            parameters=[LaunchConfiguration('ekf_params_file'), sim_time, wheel_topic],
+            condition=IfCondition(ekf),
         ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(slam_launch),

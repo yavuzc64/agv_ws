@@ -1,12 +1,12 @@
 # robot_localization EKF: odom -> base_link. Iki hiz kaynagi birlesir:
 #   odom0  tekerlek odometrisi (roboteq_driver /wheel_odom) vx, wz
-#   imu0   RealSense D455 jiroskobu                          wz
+#   imu0   D455 jiroskobu, odom_fusion/imu_preprocess ile duzeltilmis (/imu/yaw_rate)  wz
 # Lidar odometrisi simdilik yok; eklenirse yeni bir odomN girdisi olarak eklenir.
 # Mutlak poz verilmez: odom cercevesi tanimi geregi zamanla kayar, mutlak duzeltmeyi map -> odom
 # (slam_toolbox) yapar. Giris vektoru sirasi: x y z | roll pitch yaw | vx vy vz | wx wy wz | ax ay az.
 ekf_filter_node:
   ros__parameters:
-    frequency: 30.0              # [Hz] cikis hizi; en hizli girisin (tekerlek ~100 Hz) altinda
+    frequency: 50.0              # [Hz] cikis hizi; tekerlek odometrisi 50 Hz (olculdu), IMU 200 Hz
     sensor_timeout: 0.2          # [s] bu sureden uzun veri gelmezse o kaynak tahminde atlanir
     two_d_mode: true             # duzlemde gezen AGV: z, roll, pitch ve hizlari sifira zorlar
     publish_tf: true             # odom -> base_link'i bu dugum yayinlar (surucude publish_tf false)
@@ -26,15 +26,33 @@ ekf_filter_node:
     odom0_queue_size: 10
     odom0_differential: false
 
-    imu0: /camera/camera/imu     # cerceve camera_imu_optical_frame; TF base_link'e realsense2_camera verir
+    imu0: /imu/yaw_rate          # base_link cercevesinde, bias ve olcek duzeltilmis (odom_fusion)
     imu0_config: [false, false, false,
                   false, false, false,
                   false, false, false,
                   false, false, true,
                   false, false, false]
-    imu0_queue_size: 20
+    imu0_queue_size: 50
     imu0_differential: false
     imu0_remove_gravitational_acceleration: false   # ivme kullanilmadigi icin etkisiz
 
-    # process_noise_covariance varsayilan birakildi; saha verisiyle ayarlanacak.
+    # Surec gurultusu [birim/s], sira: x y z roll pitch yaw vx vy vz vroll vpitch vyaw
+    # ax ay az. Yaw hizi (vyaw) 0.05: aci ivmesi sinirimiz 1-2 rad/s^2; konum ve yaw terimleri
+    # kinematik modelin hatasi icindir. Ilk degerler tahmindir, cevrimdisi bag denemesiyle ayarlanir.
+    process_noise_covariance: [
+      0.005, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,   # x
+      0.0, 0.005, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,   # y
+      0.0, 0.0, 1e-06, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,   # z
+      0.0, 0.0, 0.0, 1e-06, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,   # roll
+      0.0, 0.0, 0.0, 0.0, 1e-06, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,   # pitch
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.002, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,   # yaw
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,   # vx
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0001, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,   # vy
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1e-06, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,   # vz
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1e-06, 0.0, 0.0, 0.0, 0.0, 0.0,   # vroll
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1e-06, 0.0, 0.0, 0.0, 0.0,   # vpitch
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0, 0.0,   # vyaw
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0,   # ax
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1e-06, 0.0,   # ay
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1e-06]   # az
     use_control: false
