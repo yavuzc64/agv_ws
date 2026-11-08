@@ -1,0 +1,23 @@
+# odom_fusion/slip_gate: tekerlek ve jiroskop yaw hizi farkina bakarak tekerlek kovaryansini uyarlar.
+# Yalniz localization.launch.py adaptive:=true ile calisir; EKF o zaman /wheel_odom/adaptive'i okur.
+slip_gate:
+  ros__parameters:
+    input_topic: /wheel_odom
+    output_topic: /wheel_odom/adaptive
+    imu_topic: /imu/yaw_rate
+    gyro_window_s: 0.05          # surucunun twist penceresi (roboteq.yaml twist_window 50 ms)
+    max_imu_age_s: 0.2           # IMU yoksa kapi karar vermez, odometri aynen gecer
+    # Olculen (2026-11-08, T4 bag, sabit hizli donus): fark beyaz gurultu degil, ardisik ornek
+    # korelasyonu 0.92 (0.2 sn'de 0.33). 0.2 sn pencere ortalamasinin gercek std'si 0.0081 rad/s
+    # (beyaz gurultu 0.003 verirdi); NIS bununla normalize edilir.
+    window_mean_sigma: 0.0081    # [rad/s]
+    window_s: 0.2                # farkin ortalama penceresi
+    # Esikler gercek veriden: 36 (6 sigma) ile ayni bag'de yanlis alarm 0, %10 patinaj %95 yakalanir;
+    # gormedigi T4_1/T4_2 verisinde 106 sn'de 1 kisa epizot (en yuksek NIS 57).
+    nis_on: 36.0
+    nis_off: 6.0
+    hold_off_s: 0.3              # patinaj bitis bekleme; titremeyi onler
+    base_wz_variance: 1.2e-4     # normalde EKF'ye yazilan yaw hizi varyansi (surucununki 0.01)
+    base_vx_variance: 0.0        # 0: surucunun degeri korunur
+    wz_factor: 100.0             # patinajda yaw hizi varyansi x100 (tekerlek fiilen devre disi)
+    vx_factor: 10.0              # TAHMIN: patinajda ileri hiz varyansi x10; sahada dogrulanacak
