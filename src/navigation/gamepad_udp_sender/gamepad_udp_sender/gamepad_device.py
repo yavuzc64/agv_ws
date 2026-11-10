@@ -69,20 +69,24 @@ def find_led_dir(pad_path: str, sys_dir: str = '/sys/class/input') -> Optional[s
 
 
 def find_gamepad(device_name: str) -> Optional[GamepadPaths]:
-    """Adi tam olarak device_name olan kolu ve ona ait hareket sensorunu bulur.
+    """Adi device_name olan kolu ve ona ait hareket sensorunu bulur.
 
     Aygit numarasi (event8) baglanma sirasina gore degistigi icin secim ada gore, hareket
-    sensoru ise ayni Bluetooth adresine (uniq) gore yapilir.
+    sensoru ise ayni Bluetooth adresine (uniq) gore yapilir. USB'de cekirdek adin onune uretici
+    ekler ("Sony Interactive Entertainment Wireless Controller"), bu yuzden "<bosluk>device_name"
+    ile biten ad da kabul edilir; "... Motion Sensors" ve "... Touchpad" bu sonla bitmez.
 
     Args:
-        device_name: Kolun cekirdekteki adi.
+        device_name: Kolun Bluetooth'taki cekirdek adi.
 
     Returns:
         Aygit yollari; kol bagli degilse None.
     """
     devices = [evdev.InputDevice(path) for path in evdev.list_devices()]
     try:
-        pad = next((device for device in devices if device.name == device_name), None)
+        pad = next((device for device in devices
+                    if device.name == device_name or device.name.endswith(' ' + device_name)),
+                   None)
         if pad is None:
             return None
         motion = next((device for device in devices
