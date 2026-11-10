@@ -16,3 +16,6 @@ test_logs/
 
 # Post-processing analysis of field test logs (scripts, figures, HTML report)
 analysis/
+
+# Map assets (.pgm/.yaml) are machine specific
+maps/
