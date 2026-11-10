@@ -71,3 +71,39 @@ def test_behavior_tree_is_valid_and_has_no_backup() -> None:
     tags = {element.tag for element in tree.iter()}
     assert 'BehaviorTree' in tags
     assert 'BackUp' not in tags
+
+
+def test_footprint_is_70_cm_square_in_both_costmaps() -> None:
+    """Kullanici karari: 0.70 x 0.70 m kare footprint, iki costmap'te de ayni."""
+    params = _load_params()
+    for costmap in ('global_costmap', 'local_costmap'):
+        footprint = yaml.safe_load(_parameters(params[costmap], costmap)['footprint'])
+        xs = {abs(x) for x, _ in footprint}
+        ys = {abs(y) for _, y in footprint}
+        assert xs == {0.35} and ys == {0.35}, costmap
+
+
+def test_inflation_covers_the_circumscribed_radius() -> None:
+    """Sisirme yaricapi footprint'in en uzak noktasindan (0.495 m) buyuktur."""
+    params = _load_params()
+    for costmap in ('global_costmap', 'local_costmap'):
+        inflation = _parameters(params[costmap], costmap)['inflation_layer']
+        assert inflation['inflation_radius'] > 0.495
+
+
+def test_lidar_and_overhang_stay_in_separate_layers() -> None:
+    """Lidar ve D455 engelleri ayri katmandadir (lidar isini kamera engelini silmesin)."""
+    params = _load_params()
+    for costmap in ('global_costmap', 'local_costmap'):
+        node = _parameters(params[costmap], costmap)
+        assert 'lidar_layer' in node['plugins'] and 'overhang_layer' in node['plugins']
+        assert node['lidar_layer']['scan']['topic'] == '/scan'
+        assert node['overhang_layer']['overhang']['topic'] == '/scan_overhang'
+
+
+def test_overhang_band_matches_robot_height() -> None:
+    """Yukseklik bandi 1.4 m robot yuksekligini (zemin z = -0.0993) kapsar."""
+    scan = yaml.safe_load((PACKAGE_ROOT / 'config' / 'overhang_scan.yaml').read_text())
+    node = scan['pointcloud_to_laserscan']['ros__parameters']
+    assert node['target_frame'] == 'base_link'
+    assert abs(node['max_height'] + 0.0993 - 1.4) < 0.01

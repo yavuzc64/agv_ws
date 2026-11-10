@@ -29,6 +29,7 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -104,6 +105,13 @@ def generate_launch_description() -> LaunchDescription:
         _nav2_node('nav2_lifecycle_manager', 'lifecycle_manager', 'lifecycle_manager_navigation',
                    [params, manager_overrides]),
     ]
+    # D455 bulutunu 0 - 1.4 m bandinda LaserScan'a indirir; paket kurulu degilse overhang:=false.
+    nodes.append(Node(
+        package='pointcloud_to_laserscan', executable='pointcloud_to_laserscan_node',
+        name='pointcloud_to_laserscan', output='screen',
+        parameters=[os.path.join(share, 'config', 'overhang_scan.yaml'), sim_time],
+        remappings=[('cloud_in', LaunchConfiguration('points_topic')), ('scan', '/scan_overhang')],
+        condition=IfCondition(LaunchConfiguration('overhang'))))
     # TODO(yavuz): twist_mux (kol > manevra > Nav2, kilit: denetleyici), cmd_vel_topic=/cmd_vel_nav
     # TODO(yavuz): kat yoneticisi ve scan kapisi dugumleri (navigation/nodes/), yazilinca buraya
     # TODO(yavuz): keepout filter maske sunucusu ve filter info sunucusu (ayri map_server ornegi)
@@ -118,6 +126,10 @@ def generate_launch_description() -> LaunchDescription:
                               description='Lifecycle yoneticileri dugumleri kendisi acsin'),
         DeclareLaunchArgument('respawn', default_value='false',
                               description='Coken Nav2 dugumu yeniden baslatilsin (DOGRULANACAK)'),
+        DeclareLaunchArgument('overhang', default_value='false',
+                              description='D455 yukseklik bandi (pointcloud_to_laserscan)'),
+        DeclareLaunchArgument('points_topic', default_value='/camera/camera/depth/color/points',
+                              description='D455 nokta bulutu konusu'),
         DeclareLaunchArgument('cmd_vel_topic', default_value='/cmd_vel',
                               description='Nav2 hiz komutunun yazildigi konu (Twist)'),
         OpaqueFunction(function=_check_domain),

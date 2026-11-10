@@ -8,6 +8,7 @@ yöneticisi ve tarama kapısı TODO'lu iskelet.
 HIZLI BAŞLANGIÇ
   ros2 launch navigation navigation.launch.py map:=/home/agv/agv_ws/maps/deneme_4.yaml
   ros2 launch navigation navigation.launch.py use_sim_time:=true      (bag oynatırken)
+  ros2 launch navigation navigation.launch.py overhang:=true          (D455 yükseklik bandı katmanı)
 
 EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
   Derleme: cd ~/agv_ws && source /opt/ros/jazzy/setup.bash && colcon build --symlink-install \
@@ -25,7 +26,8 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
   Başlangıç pozu RViz "2D Pose Estimate" ile (/initialpose); hedef "2D Goal Pose" ile.
 
 ARAYÜZ
-  /scan                  sensor_msgs/LaserScan   girdi, AMCL ve local costmap
+  /scan                  sensor_msgs/LaserScan   girdi, AMCL ve lidar_layer
+  /scan_overhang         sensor_msgs/LaserScan   girdi, overhang_layer (pointcloud_to_laserscan, overhang:=true)
   /odometry/filtered     nav_msgs/Odometry       girdi, EKF (localization)
   odom -> base_link      TF                      girdi, EKF yayınlar; map -> odom'u AMCL yayınlar
   /initialpose           PoseWithCovarianceStamped  girdi, AMCL başlangıç pozu
@@ -39,10 +41,13 @@ TESTLER
   grup "Managed nodes are active" demeli. Motor ve sensör gerekmez.
 
 KISITLAR
-  Kontrolcü eklentisi (RotationShim + RPP) demodan geldi, kesin değil (DWB aday). robot_radius 0.35
-  tahmindir (OLCULECEK). Geri gitme kapalı (G9): BT'de BackUp yok, behavior_server'da backup yok.
+  Kontrolcü eklentisi (RotationShim + RPP) demodan geldi, kesin değil (DWB aday). Footprint 0.70 x 0.70 m,
+  base_link tam merkezli (kullanıcı teyit etti). Geri gitme kapalı (G9): BT'de BackUp yok.
+  overhang:=true için ros-jazzy-pointcloud-to-laserscan gerekir (kurulu değil); D455 profili henüz
+  düşürülmedi (CPU, yol haritası S1). AMCL haritası yalnız lidardan; D455 yalnız costmap'e işlenir.
   twist_mux yok: Nav2 doğrudan /cmd_vel'e yazar, kol ile çakışabilir. respawn ve
   attempt_respawn_reconnection denenmedi. Keepout filtresi, kat yöneticisi, tarama kapısı TODO.
 
 AYRINTI
   ../../../docs/COK_KATLI_NAVIGASYON_ANALIZI.md   gereksinimler, mimari, kat değişimi (Bölüm 6, 12)
+  ../../../docs/TEK_KAT_YOL_HARITASI.md   tek kat 5 adımlı plan (S1-S5), CPU önlemleri
