@@ -1,0 +1,21 @@
+# Bina modeli SEMASI (analiz Bolum 4.1). Tum sayilar OLCULECEK: tahmin yazilmadi.
+# Gercek dosya building.yaml adiyla, haritalarin yaninda tutulur; bu dosya yalniz bicimi gosterir.
+# TODO(yavuz): building.yaml'i core/building.py okuyunca bu semayi koda gore guncelle.
+building: ornek_bina
+floors:
+  K1:
+    map: K1/map.yaml                # map_server bicimi
+    map_id: null                    # pgm ozeti; harita degisince waypoint'lerin bayatladigini yakalar
+    keepout: null                   # istege bagli maske
+    waypoints:                      # adres -> [x, y, yaw]
+      "101": [null, null, null]
+    elevators:
+      E1:
+        lobby_pose: [null, null, null]    # kapi normali uzerinde, kapiya bakar, L_approach geride
+        cabin_center: [null, null, null]  # kabin merkezi; yaw = kapidan iceri yon
+        door_line: [[null, null], [null, null]]
+        tags: {}                          # lobi AprilTag kimlikleri ve haritadaki pozlari
+elevators:
+  E1:
+    cabin_tags: {back: null, front: null}   # kabin cercevesinde
+    params: {}

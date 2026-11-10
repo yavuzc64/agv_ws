@@ -1,0 +1,28 @@
+# Copyright 2026 agv
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Paketteki tum modullerin ice aktarilabildigini denetler (iskelet yazim hatalarini yakalar)."""
+
+import importlib
+import pkgutil
+
+import elevator
+
+
+def test_all_modules_import() -> None:
+    """Hicbir modul ice aktarilirken hata vermez."""
+    names = [m.name for m in pkgutil.walk_packages(elevator.__path__, 'elevator.')]
+    assert names, 'paket bos'
+    for name in names:
+        importlib.import_module(name)
