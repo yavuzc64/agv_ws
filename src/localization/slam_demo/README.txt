@@ -13,6 +13,7 @@ HIZLI BAŞLANGIÇ
   ros2 run slam_demo slam_demo analyze S3
   ros2 launch slam_demo replay.launch.py bag:=... out:=...      # domain 93, robot hareket etmez
   ros2 launch slam_demo ekf_mapping.launch.py                   # EKF + slam + kol; 0.30 m/s, turbo yok
+  ros2 launch slam_demo nav2_demo.launch.py                     # hazır haritada AMCL + Nav2 gezinme (Nav2 /cmd_vel yazar, robot HAREKET EDER; kol kapalı, e-stop elde)
   ros2 run nav2_map_server map_saver_cli -f ~/agv_ws/maps/<ad>  # ekf_mapping'i KAPATMADAN önce
   ros2 service call /mapping/set_paused std_srvs/srv/SetBool "{data: true}"   # kolsuz duraklat
   ros2 launch slam_demo ekf_mapping.launch.py gamepad:=false    # robot: kolsuz (laptop klavyesi için)
