@@ -41,7 +41,7 @@ lidar:                      # Hokuyo UAM-05LP-T301; link adi tek burada tanimlid
   z: 0.0                    # kullanici verdi: teker hizasinda (aks yuksekligi olarak yorumlandi)
   roll: 3.141592653589793   # olculdu: sensor kismi asagi bakacak sekilde ters monte (x ekseni etrafinda 180 derece)
   pitch: 0.0
-  yaw: 0.0                  # varsayim; yerinde donus testinde kontrol edilecek
+  yaw: 0.0                  # kullanici bildirdi (2026-11-10): sabit monte, yaw ve pitch yok
 
 camera:                     # RealSense montaj vidasi (camera_bottom_screw_frame) konumu
   name: camera              # kamera launch'i buradan alir
@@ -50,4 +50,4 @@ camera:                     # RealSense montaj vidasi (camera_bottom_screw_frame
   z: 0.90                   # olculdu; base_link'e gore oldugu teyit edilecek
   roll: 0.0
   pitch: 0.017453           # kullanici olctu (2026-11-08): +1 derece, asagi bakis pozitif
-  yaw: 0.0                  # kullanici: 5 dereceden kucuk, tam olculmedi; +x yonune bakiyor
+  yaw: 0.0                  # kullanici bildirdi (2026-11-10): yaw yok; +x yonune bakiyor
