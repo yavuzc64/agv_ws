@@ -50,7 +50,8 @@ class Floor:
 
     name: str
     map_yaml_path: str
-    map_id: Optional[str]
+    map_id: Optional[str]  # cerceve kimligi; orijin degisirse degisir, waypoint'ler gecersiz olur
+    map_revision: Optional[str]  # icerik ozeti; ayni cercevede piksel guncellemesi
     keepout_yaml_path: Optional[str]
     waypoints: Dict[str, Pose2D]
     elevators: Dict[str, ElevatorAnchor]

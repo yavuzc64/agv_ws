@@ -5,7 +5,8 @@ building: ornek_bina
 floors:
   K1:
     map: K1/map.yaml                # map_server bicimi
-    map_id: null                    # pgm ozeti; harita degisince waypoint'lerin bayatladigini yakalar
+    map_id: null                    # cerceve kimligi; yeniden haritalamada degisir, waypoint'ler bayatlar
+    map_revision: null              # icerik ozeti; piksel guncellemesinde degisir, waypoint'ler gecerli kalir
     keepout: null                   # istege bagli maske
     waypoints:                      # adres -> [x, y, yaw]
       "101": [null, null, null]
