@@ -21,7 +21,7 @@ source /opt/ros/jazzy/setup.bash; source <laptop ws>/install/setup.bash
 ros2 launch bringup remote_viewer.launch.py view:=kayit
 ```
 
-Harita, AMCL parçacıkları ve AMCL konumu görünür. Araç çubuğundaki **2D Pose Estimate** ile robotun gerçek yerini haritada işaretle.
+Harita, AMCL parçacıkları ve AMCL konumu görünür (robotun TF'i `map`'e bağlı olmadığı için robot modeli ve lidar çizilmez, yalnız harita ve AMCL). Araç çubuğundaki **2D Pose Estimate** ile robotun gerçek yerini haritada işaretle.
 
 ## Sürüş sırası
 

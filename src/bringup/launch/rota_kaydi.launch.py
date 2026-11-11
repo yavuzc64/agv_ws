@@ -26,6 +26,7 @@ AMCL tf_broadcast:=false ile calisir: konumunu /amcl_pose ve /particle_cloud'a y
 /tf'e map -> odom KOYMAZ. Boylece kayit temiz kalir (S2'de bag oynatilirken canli AMCL ile
 cakisma olmaz) ve uzak RViz'de (remote_viewer.launch.py view:=kayit) "2D Pose Estimate" ile
 verilen baslangic pozu /initialpose olarak bag'e girer; /amcl_pose canli referans olur.
+RViz'in 'map' cercevesini bulabilmesi icin map -> map_view statik baglantisi yayinlanir.
 """
 from datetime import datetime
 import os
@@ -133,6 +134,12 @@ def generate_launch_description() -> LaunchDescription:
         _include('description', 'description.launch.py', {'rviz': 'false'}),
         _include('localization', 'localization.launch.py', {'slam': 'false'}),
         *_localization_nodes(),
+        # AMCL map -> odom yayinlamadigi icin TF'de 'map' cercevesi hic olmaz; RViz sabit cerceve
+        # 'map'i bulamayinca haritayi ve poz aracini calistirmaz. map -> map_view yaprak baglantisi
+        # cerceveyi var eder; AMCL'nin map -> odom'u ile cakismaz (bag'de zararsiz, S2'de de).
+        Node(package='tf2_ros', executable='static_transform_publisher',
+             name='map_frame_anchor', output='log',
+             arguments=['--frame-id', 'map', '--child-frame-id', 'map_view']),
         OpaqueFunction(function=_monitor_action),
         _include('navigation', 'record_route.launch.py', {
             'route_name': LaunchConfiguration('route_name'),
