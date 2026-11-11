@@ -10,7 +10,7 @@ HIZLI BAŞLANGIÇ
   ros2 launch navigation navigation.launch.py use_sim_time:=true      (bag oynatırken)
   ros2 launch navigation navigation.launch.py overhang:=true          (D455 yükseklik bandı katmanı)
   ros2 run navigation resource_monitor --interval 2 --csv ~/agv_ws/test_logs/cpu_taban.csv   (CPU/RSS, ROS gerekmez)
-  ros2 launch navigation record_route.launch.py route_name:=koridor_a   (S1 rota kaydı; yalnız kayıt, motor sürmez)
+  ros2 launch navigation record_route.launch.py route_name:=koridor_a   (S1 rota kaydı + /scan_overhang; Nav2 açma)
 
 EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
   Derleme: cd ~/agv_ws && source /opt/ros/jazzy/setup.bash && colcon build --symlink-install \
@@ -55,5 +55,6 @@ KISITLAR
   attempt_respawn_reconnection denenmedi. Keepout filtresi, kat yöneticisi, tarama kapısı TODO.
 
 AYRINTI
+  docs/ROTA_KAYDI.md   rota kaydı: terminaller, kontrol listesi (motorlu adım)
   ../../../docs/COK_KATLI_NAVIGASYON_ANALIZI.md   gereksinimler, mimari, kat değişimi (Bölüm 6, 12)
   ../../../docs/TEK_KAT_YOL_HARITASI.md   tek kat 5 adımlı plan (S1-S5), CPU önlemleri

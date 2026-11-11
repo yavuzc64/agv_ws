@@ -15,10 +15,13 @@
 """Rota kaydi: S2'de bag uzerinde AMCL ve costmap ayari icin gereken konulari kaydeder.
 
 Yalniz kayit yapar, motora komut vermez; rotayi kolla surmek kullanicinin isidir (motorlu adim,
-her kosu ayri onayla). Tam nokta bulutu kaydedilmez: yerine /scan_overhang (overhang:=true ile
-navigation.launch.py acikken) kaydedilir. Bag 60 sn'lik parcalara bolunur ve zstd ile sikistirilir.
+her kosu ayri onayla). Tam nokta bulutu kaydedilmez: yerine /scan_overhang kaydedilir; bunu
+overhang:=true (varsayilan) ile bu launch'in kendisi uretir, Nav2 acilmaz. Nav2 (AMCL) acik
+olursa /tf'e map -> odom girer ve S2'de bag oynatilirken canli AMCL ile cakisir; kayitta Nav2
+acma. Bag 60 sn'lik parcalara bolunur ve zstd ile sikistirilir.
 
     ros2 launch navigation record_route.launch.py route_name:=koridor_a
+    ros2 launch navigation record_route.launch.py route_name:=koridor_a overhang:=false
     ros2 launch navigation record_route.launch.py route_name:=koridor_a topics:='/scan /tf'
 
 Cikti: ~/agv_ws/test_logs/route_<ad>_<tarih_saat>/ (test_logs git'te yoktur).
@@ -26,9 +29,12 @@ Cikti: ~/agv_ws/test_logs/route_<ad>_<tarih_saat>/ (test_logs git'te yoktur).
 from datetime import datetime
 import os
 
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, LogInfo, OpaqueFunction
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 REAL_ROBOT_DOMAIN = '42'
 # docs/TEK_KAT_YOL_HARITASI.md S1 madde 4 listesi
@@ -61,7 +67,7 @@ def _record_actions(context) -> list:
     actions.append(ExecuteProcess(
         cmd=['ros2', 'bag', 'record', '--output', output,
              '--max-bag-duration', str(MAX_BAG_DURATION_S),
-             '--compression-mode', 'file', '--compression-format', 'zstd', *topics],
+             '--compression-mode', 'file', '--compression-format', 'zstd', '--topics', *topics],
         output='screen'))
     return actions
 
@@ -79,5 +85,19 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             'topics', default_value=DEFAULT_TOPICS,
             description='Bosluklarla ayrilmis kaydedilecek konular'),
+        DeclareLaunchArgument(
+            'overhang', default_value='true',
+            description='D455 bulutundan /scan_overhang uretilsin mi (kamera acik olmali)'),
+        DeclareLaunchArgument(
+            'points_topic', default_value='/camera/camera/depth/color/points',
+            description='overhang icin kullanilan nokta bulutu konusu'),
+        Node(
+            package='pointcloud_to_laserscan', executable='pointcloud_to_laserscan_node',
+            name='pointcloud_to_laserscan', output='screen',
+            parameters=[os.path.join(
+                get_package_share_directory('navigation'), 'config', 'overhang_scan.yaml')],
+            remappings=[('cloud_in', LaunchConfiguration('points_topic')),
+                        ('scan', '/scan_overhang')],
+            condition=IfCondition(LaunchConfiguration('overhang'))),
         OpaqueFunction(function=_record_actions),
     ])

@@ -8,12 +8,14 @@ HIZLI BAŞLANGIÇ
   ros2 launch bringup manual_drive.launch.py gamepad:=true   # + robota bağlı PS4 kolu
   ros2 launch bringup manual_drive.launch.py mux:=true       # + twist_mux: kol > manevra > Nav2 (Nav2: cmd_vel_topic:=/cmd_vel_nav)
   ros2 launch bringup roboteq.launch.py           # yalnızca sürücü (params_file:=...), config/roboteq.yaml
+  ros2 launch bringup sunum.launch.py             # sunum: tüm sensörler + RViz, robotu sürmez (ekf:=true, lidar:=false ...)
   ros2 launch bringup teleop_rviz.launch.py       # sürüş + model + RViz (sensors:=true localization:=true)
   ros2 launch bringup remote_viewer.launch.py view:=mapping   # laptop: yalnız TF + model + /map
 
 DOSYALAR
   launch/manual_drive.launch.py   hız argümanları (normal_speed, boost_factor, ivmeler)
                                   burada; sürücü tavanlarını bunlardan türetir
+  launch/sunum.launch.py          sensör gösterimi: modeli, Hokuyo, D455, enkoder ve RViz'i (rviz/sunum.rviz) açar; kumanda/Nav2 yok
   launch/teleop_rviz.launch.py    manual_drive + description (RViz) + isteğe bağlı sensör/localization;
                                   localization açıkken sürücüye odom_tf:=false verir (EKF yayınlar)
   launch/realsense_rviz.launch.py eski kamera + RViz denemesi; realsense_bringup + description'a devredilecek
