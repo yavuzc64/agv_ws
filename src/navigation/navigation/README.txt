@@ -18,15 +18,14 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
   Gerçek robot. HER SÜRÜŞ AYRI ONAYLA: hız tavanı 0.30 m/s (nav2_params.yaml desired_linear_vel),
   süre hedefe varana dek, e-stop elde. Her terminalde:
     export ROS_DOMAIN_ID=42; cd ~/agv_ws; source /opt/ros/jazzy/setup.bash; source install/setup.bash
-  A: ros2 launch bringup manual_drive.launch.py odom_tf:=false normal_speed:=0.30 boost_factor:=1.0 \
-       teleop_params:=$HOME/agv_ws/src/localization/slam_demo/config/udp_teleop_nav.yaml
-     (udp_teleop boştayken sıfır yayını Nav2 ile çakışır; bu dosya onu kapatır, geçici, twist_mux gelene kadar)
+  A: ros2 launch bringup manual_drive.launch.py odom_tf:=false normal_speed:=0.30 boost_factor:=1.0 mux:=true
+     (twist_mux: kol /cmd_vel_teleop, Nav2 /cmd_vel_nav, çıkış /cmd_vel; kol silahlıyken kol, değilken Nav2 sürer)
   B: ros2 launch hokuyo_bringup hokuyo.launch.py
   C: ros2 launch realsense_bringup realsense.launch.py \
        config_file:=$HOME/agv_ws/src/hardware/realsense_bringup/config/realsense_nav.yaml   (düşük CPU profili)
   D: ros2 launch description description.launch.py rviz:=false
   E: ros2 launch localization localization.launch.py slam:=false
-  F: ros2 launch navigation navigation.launch.py map:=~/agv_ws/maps/<harita>.yaml
+  F: ros2 launch navigation navigation.launch.py map:=~/agv_ws/maps/<harita>.yaml cmd_vel_topic:=/cmd_vel_nav
   Başlangıç pozu RViz "2D Pose Estimate" ile (/initialpose); hedef "2D Goal Pose" ile.
 
 ARAYÜZ
@@ -51,7 +50,8 @@ KISITLAR
   base_link tam merkezli (kullanıcı teyit etti). Geri gitme kapalı (G9): BT'de BackUp yok.
   D455 düşük CPU profili (realsense_nav.yaml) yazıldı, gerçek kamerada denenmedi; CPU tabanı henüz
   ölçülmedi (S1). AMCL haritası yalnız lidardan; D455 yalnız costmap'e işlenir.
-  twist_mux yok: Nav2 doğrudan /cmd_vel'e yazar, kol ile çakışabilir. respawn ve
+  twist_mux (bringup, mux:=true) yalnız sahte yayıncılarla denendi, robotla değil; cmd_vel_topic:=/cmd_vel_nav
+  vermezsen Nav2 mux'u atlayıp /cmd_vel'e yazar. respawn ve
   attempt_respawn_reconnection denenmedi. Keepout filtresi, kat yöneticisi, tarama kapısı TODO.
 
 AYRINTI

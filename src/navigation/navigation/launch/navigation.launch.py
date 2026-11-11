@@ -112,7 +112,8 @@ def generate_launch_description() -> LaunchDescription:
         parameters=[os.path.join(share, 'config', 'overhang_scan.yaml'), sim_time],
         remappings=[('cloud_in', LaunchConfiguration('points_topic')), ('scan', '/scan_overhang')],
         condition=IfCondition(LaunchConfiguration('overhang'))))
-    # TODO(yavuz): twist_mux (kol > manevra > Nav2, kilit: denetleyici), cmd_vel_topic=/cmd_vel_nav
+    # twist_mux: manual_drive.launch.py mux:=true ile acilir; Nav2 icin
+    # cmd_vel_topic:=/cmd_vel_nav ver
     # TODO(yavuz): kat yoneticisi ve scan kapisi dugumleri (navigation/nodes/), yazilinca buraya
     # TODO(yavuz): keepout filter maske sunucusu ve filter info sunucusu (ayri map_server ornegi)
     return LaunchDescription([

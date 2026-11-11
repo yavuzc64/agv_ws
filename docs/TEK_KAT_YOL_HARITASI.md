@@ -48,7 +48,7 @@ Tarih: 2026-11-10. İlgili: [Navigation_learn.md](Navigation_learn.md) (kavramla
 
 ## S3. İlk Nav2 sürüşü (motorlu, düşük hız)
 
-- `twist_mux`: `udp_teleop` → `/cmd_vel_teleop`, Nav2 → `/cmd_vel_nav` (`bringup` tarafı + `cmd_vel_topic`). Kol her zaman önce gelir.
+- `twist_mux`: `udp_teleop` → `/cmd_vel_teleop`, Nav2 → `/cmd_vel_nav` (`bringup` tarafı + `cmd_vel_topic`). Kol her zaman önce gelir. **Yazıldı (2026-11-11):** `manual_drive.launch.py mux:=true`, `bringup/config/twist_mux.yaml`; sahte yayıncılarla öncelik ve zaman aşımı doğrulandı, robotla denenmedi. `mux:=true` `publish_idle_zero`'yu kapatır (yoksa kolun boşta sıfırı Nav2'yi bastırırdı); `use_stamped: false` gerekli (varsayılan true).
 - Local controller: **DWB** ve **RotationShim + RPP** aynı sabit parkurda (düz, 90° köşe, dar geçit, hedefe yaklaşma, önüne engel çıkması). Metrik: yanal sapma, hedef hatası, süre, salınım, duruş sayısı. Geri hareket kapalı (`allow_reversing: false`, DWB `min_vel_x: 0`).
 - İlk koşular 0.15–0.20 m/s, boş koridor, e-stop elde; sonra 0.30.
 

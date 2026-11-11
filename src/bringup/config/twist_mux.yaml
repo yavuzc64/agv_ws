@@ -1,0 +1,22 @@
+# twist_mux: kol, manevra ve Nav2 hiz komutlarindan en yuksek oncelikli aktif olani /cmd_vel'e iletir.
+# Kullanim: manual_drive.launch.py mux:=true (udp_teleop cikisi /cmd_vel_teleop'a yonlenir, Nav2 icin
+# navigation.launch.py cmd_vel_topic:=/cmd_vel_nav verilir). docs/TEK_KAT_YOL_HARITASI.md S3.
+# Konu adlari mutlak yazilir; baska bir isim alani (namespace) altinda calisirsa kaymasin.
+twist_mux:
+  ros__parameters:
+    # Varsayilan true (TwistStamped); roboteq_driver, udp_teleop ve Nav2 (enable_stamped_cmd_vel false) Twist kullanir.
+    use_stamped: false
+    topics:
+      teleop:
+        topic: /cmd_vel_teleop
+        timeout: 0.2      # [s] udp_teleop 50 Hz yayinlar; 10 paket kacinca kol sessiz sayilir ve Nav2 devralir
+        priority: 100     # kol her zaman once gelir
+      maneuver:
+        topic: /cmd_vel_maneuver
+        timeout: 0.5      # [s] asansore giris gibi manevralar icin ayrildi, henuz yayinlayan yok
+        priority: 50
+      nav:
+        topic: /cmd_vel_nav
+        timeout: 0.5      # [s] Nav2 20 Hz civari yayinlar; sessiz kalirsa sifir hiz cikar
+        priority: 10
+    # TODO(yavuz): locks (denetleyiciden gelen kilit konusu); bu surumde bos birakildi, S4'te karar verilir
