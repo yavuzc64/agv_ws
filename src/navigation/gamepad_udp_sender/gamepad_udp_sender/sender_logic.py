@@ -68,6 +68,8 @@ class Command:
 
 
 STOP = Command(enable=False, throttle=0, turn=0, boost=False)
+# Kol kopunca surus acik kaldiysa gonderilir: udp_teleop silahli kalir, hiz sifir olur.
+HOLD = Command(enable=True, throttle=0, turn=0, boost=False)
 
 
 def apply_deadzone(value: float, deadzone: float) -> float:
@@ -122,32 +124,41 @@ class SenderState:
         enabled: Surus acik mi.
     """
 
-    def __init__(self, mapping: Mapping, deadzone: float, boost_threshold: float) -> None:
+    def __init__(self, mapping: Mapping, deadzone: float, boost_threshold: float,
+                 hold_on_link_loss: bool = False) -> None:
         """Durumu KAPALI baslatir.
 
         Args:
             mapping: Tus ve eksen numaralari.
             deadzone: Cubuk olu bolgesi, 0..1.
             boost_threshold: Turbonun acildigi tetik basilma orani, 0..1.
+            hold_on_link_loss: True ise acik surus kol kopunca kapanmaz; kol donunce cubuk
+                nota gelince devam eder. Kullanici surusu kendisi kapatirsa (R1, Options) kapanir.
         """
         self.mapping = mapping
         self.deadzone = deadzone
         self.boost_threshold = boost_threshold
+        self.hold_on_link_loss = hold_on_link_loss
         self.enabled = False
+        self._held = False
+        self._resume_gate = False
         self._enable_was_pressed = False
         self._pause_was_pressed = False
         self._resume_was_pressed = False
 
     def on_connect(self, buttons: Dict[int, int]) -> None:
-        """Yeni baglanan kolda surusu kapali baslatir.
+        """Yeni baglanan kolda surusu kapali baslatir (kopmada tutulan surus haric).
 
         Surus veya haritalama tusu baglanti aninda basiliysa bu basis sayilmaz; tus birakilip
-        yeniden basilinca gecerli olur.
+        yeniden basilinca gecerli olur. Kopmada tutulan surus acik kalir ama cubuk nota gelene
+        kadar sifir hiz gonderilir.
 
         Args:
             buttons: Kolun baglanti anindaki tus durumlari.
         """
-        self.enabled = False
+        self._resume_gate = self._held
+        self._held = False
+        self.enabled = self._resume_gate
         self._enable_was_pressed = bool(buttons.get(self.mapping.enable_button, 0))
         self._pause_was_pressed = self._is_pressed(buttons, self.mapping.mapping_pause_button)
         self._resume_was_pressed = self._is_pressed(buttons, self.mapping.mapping_resume_button)
@@ -190,8 +201,22 @@ class SenderState:
         return None
 
     def on_disconnect(self) -> None:
-        """Kol kaybinda surusu kapatir."""
-        self.enabled = False
+        """Kol kaybinda surusu kapatir; hold_on_link_loss acik ve surus aciksa tutar."""
+        self._held = self.hold_on_link_loss and self.enabled
+        self.enabled = self._held
+
+    @property
+    def is_held(self) -> bool:
+        """Kol yokken surus tutuluyor mu."""
+        return self._held
+
+    def idle_command(self) -> Command:
+        """Kol yokken gonderilecek komut: tutulan surus icin HOLD, aksi halde STOP.
+
+        Returns:
+            HOLD ya da STOP.
+        """
+        return HOLD if self._held else STOP
 
     def update(self, buttons: Dict[int, int], axes: Dict[int, float]) -> Command:
         """Kol degerlerinden bu dongunun komutunu uretir.
@@ -211,9 +236,14 @@ class SenderState:
         if buttons.get(mapping.stop_button, 0):
             self.enabled = False
         if not self.enabled:
+            self._resume_gate = False
             return STOP
         throttle = apply_deadzone(-axes.get(mapping.throttle_axis, 0.0), self.deadzone)
         turn = apply_deadzone(axes.get(mapping.turn_axis, 0.0), self.deadzone)
+        if self._resume_gate:
+            if throttle != 0.0 or turn != 0.0:
+                return HOLD
+            self._resume_gate = False
         boost = trigger_fraction(axes.get(mapping.boost_axis, -1.0)) > self.boost_threshold
         return Command(enable=True, throttle=int(throttle * COMMAND_SCALE),
                        turn=int(turn * COMMAND_SCALE), boost=boost)

@@ -3,7 +3,7 @@ gamepad_udp_sender
 BLUF: Robota Bluetooth ile bağlı PS4 kolunu (DualShock 4) okuyup udp_teleop'a imzalı UDP paketi
 gönderir; laptop_gonderici.py'nin robotta çalışan karşılığıdır, kontroller aynıdır. Işık çubuğu
 sürüş durumunu, haritalama oturumunda haritalama durumunu da gösterir. Kol koparsa ya da 0.2 sn veri
-gelmezse sürüş kapanır.
+gelmezse: hold_on_link_loss=0 sürüşü kapatır; 1 (bringup yaml'ı) sürüşü açık tutar, sıfır hız yollar, kol dönünce çubuk nötrken devam eder.
 
 HIZLI BAŞLANGIÇ
   ros2 launch bringup manual_drive.launch.py gamepad:=true    # sürücü + teleop + bu node
@@ -35,6 +35,7 @@ TESTLER
   haritalama durumunun okunması) var.
 
 KISITLAR
+  hold_on_link_loss=1 donanımda denenmedi (yalnız birim testi); R1/Options sürüşü yine kapatır.
   Kullanıcı input grubunda olmalı; ışık için ~/config/99-agv-devices.rules kuralı yüklü olmalı.
   Kol eşleme: bluetoothctl ile pair + trust; sonra PS tuşu kolu kendisi bağlar.
   gamepad:=true iken udp_teleop yalnızca 127.0.0.1'i dinler; laptop göndericisi yok sayılır.

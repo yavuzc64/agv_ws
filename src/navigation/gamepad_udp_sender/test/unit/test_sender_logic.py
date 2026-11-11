@@ -16,7 +16,7 @@
 
 from gamepad_udp_sender.gamepad_device import normalize_axis
 from gamepad_udp_sender.sender_logic import (
-    apply_deadzone, Mapping, next_sequence, SenderState, STOP, trigger_fraction)
+    apply_deadzone, HOLD, Mapping, next_sequence, SenderState, STOP, trigger_fraction)
 import pytest
 
 ENABLE, STOP_BUTTON, THROTTLE, TURN, BOOST = 311, 315, 1, 3, 2
@@ -168,3 +168,50 @@ def test_mapping_buttons_absent_give_no_request() -> None:
     state = SenderState(plain, deadzone=0.12, boost_threshold=0.5)
     state.on_connect({})
     assert state.mapping_request({PAUSE: 1, RESUME: 1}) is None
+
+
+def make_holding_state() -> SenderState:
+    """Kopmada surusu tutan, baglanmis ve surusu acik bir kol durumu kurar."""
+    state = SenderState(MAPPING, deadzone=0.12, boost_threshold=0.5, hold_on_link_loss=True)
+    state.on_connect({})
+    press_enable(state, REST_AXES)
+    return state
+
+
+def test_disconnect_keeps_drive_and_sends_hold_when_enabled() -> None:
+    """Tutma acikken kopma surusu kapatmaz; kol yokken HOLD (acik, nota) gider."""
+    state = make_holding_state()
+    state.on_disconnect()
+    assert state.enabled and state.is_held and state.idle_command() == HOLD
+
+
+def test_reconnect_waits_for_stick_at_rest_before_driving() -> None:
+    """Kol donunce cubuk nota gelene kadar sifir, sonra normal surus."""
+    state = make_holding_state()
+    state.on_disconnect()
+    state.on_connect({})
+    pushed = {THROTTLE: -1.0, TURN: 0.0, BOOST: -1.0}
+    assert state.update({}, pushed) == HOLD
+    assert state.update({}, REST_AXES) == HOLD
+    assert state.update({}, pushed).throttle > 0
+
+
+def test_stop_button_after_reconnect_disables_and_hands_over() -> None:
+    """Kol donunce Options (kullanici kapatmasi) surusu kapatir; STOP gider."""
+    state = make_holding_state()
+    state.on_disconnect()
+    state.on_connect({})
+    assert state.update({STOP_BUTTON: 1}, REST_AXES) == STOP
+    assert not state.enabled
+
+
+def test_disconnect_disables_by_default_and_when_not_enabled() -> None:
+    """Varsayilan (tutma kapali) ve surus kapaliyken kopma eski gibi KAPALI birakir."""
+    legacy = make_state()
+    press_enable(legacy, REST_AXES)
+    legacy.on_disconnect()
+    assert not legacy.enabled and legacy.idle_command() == STOP
+    idle = SenderState(MAPPING, deadzone=0.12, boost_threshold=0.5, hold_on_link_loss=True)
+    idle.on_connect({})
+    idle.on_disconnect()
+    assert idle.idle_command() == STOP

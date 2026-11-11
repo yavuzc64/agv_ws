@@ -16,3 +16,8 @@ udp_teleop:
     turn_factor: 0.5             # turning softened at full throttle
     arm_threshold: 50            # stick must read below this (of 1000) before driving
     timeout: 0.25                # s without a valid packet -> stop at once
+    # Link silent past `timeout`: output stays zero, but the drive stays ARMED and teleop keeps the
+    # cmd_vel authority until the link returns (-1) and the stick is at rest. 0 = old behaviour
+    # (disarm at once, re-arm with R1). Pressing R1/Options on the pad still disarms and hands
+    # the authority back to Nav2 (twist_mux). 0.30 m/s: the robot stops within ~0.25 s regardless.
+    link_hold_s: -1.0

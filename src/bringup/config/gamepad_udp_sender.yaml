@@ -12,6 +12,9 @@ gamepad_udp_sender:
     # gamepad lies still, so 0.2 s of silence is a lost link; the kernel's Bluetooth timeout
     # would take seconds.
     link_timeout: 0.2            # s
+    # 1: a pad dropout (Bluetooth) does NOT disable driving; zero speed keeps being sent, and driving
+    # resumes when the pad returns and the sticks are at rest. 0: old behaviour (drive disabled).
+    hold_on_link_loss: 1
     enable_button: BTN_TR        # R1: toggles driving, always starts disabled
     stop_button: BTN_START       # Options: disables driving
     throttle_axis: ABS_Y         # left stick Y, up is forward

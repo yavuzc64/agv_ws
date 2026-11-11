@@ -117,6 +117,9 @@ class GamepadSenderNode(Node):
         # bu yuzden kesin kopma demektir, cekirdegin Bluetooth zaman asimini beklemeye gerek yok.
         self.link_timeout_s = self._declare(
             'link_timeout', 0.2, 'Bu kadar sure olay gelmezse kol kopmus sayilir [s]', 0.05, 1.0)
+        self.hold_on_link_loss = bool(self._declare(
+            'hold_on_link_loss', 0,
+            'Kol kopunca acik surus kapanmasin (1); kol donunce cubuk notrken devam eder', 0, 1))
         self.rumble_ms = self._declare(
             'rumble_ms', 150, 'Surus acilip kapaninca titresim suresi; 0 kapali [ms]', 0, 1000)
         self.colors = {
@@ -153,7 +156,8 @@ class GamepadSenderNode(Node):
             mapping,
             deadzone=self._declare('deadzone', 0.12, 'Cubuk olu bolgesi (oran)', 0.0, 0.5),
             boost_threshold=self._declare(
-                'boost_threshold', 0.5, 'Turbonun acildigi tetik orani', 0.05, 0.95))
+                'boost_threshold', 0.5, 'Turbonun acildigi tetik orani', 0.05, 0.95),
+            hold_on_link_loss=self.hold_on_link_loss)
 
         self.key = agvproto.load_key(os.path.expanduser(key_path))
         self.target = (host, port)
@@ -253,7 +257,8 @@ class GamepadSenderNode(Node):
         now_s = time.monotonic()
         if self.gamepad is None:
             self._try_connect(now_s)
-        command = self._read_command(now_s) if self.gamepad is not None else STOP
+        command = (self._read_command(now_s) if self.gamepad is not None
+                   else self.state.idle_command())
         self.send(command)
         if self.gamepad is not None:
             self._handle_mapping_request(self.state.mapping_request(self.gamepad.buttons), now_s)
@@ -367,12 +372,11 @@ class GamepadSenderNode(Node):
         try:
             self.gamepad.poll(now_s)
         except OSError as error:
-            self._drop_gamepad(f'kol koptu, surus kapatildi: {error}')
-            return STOP
+            self._drop_gamepad(f'kol koptu: {error}')
+            return self.state.idle_command()
         if self.gamepad.is_silent(now_s, self.link_timeout_s):
-            self._drop_gamepad(f'koldan {self.link_timeout_s:.2f} s veri gelmedi, '
-                               'surus kapatildi')
-            return STOP
+            self._drop_gamepad(f'koldan {self.link_timeout_s:.2f} s veri gelmedi')
+            return self.state.idle_command()
         return self.state.update(self.gamepad.buttons, self.gamepad.axes)
 
     def _drop_gamepad(self, reason: str) -> None:
@@ -381,10 +385,12 @@ class GamepadSenderNode(Node):
         Args:
             reason: Log satiri.
         """
-        self.get_logger().warning(reason)
         self.gamepad.close()
         self.gamepad = None
         self.state.on_disconnect()
+        outcome = 'surus beklemede (kol donunce cubuk notrken devam)' if self.state.is_held \
+            else 'surus kapatildi'
+        self.get_logger().warning(f'{reason}, {outcome}')
 
     def _show_state(self, command: Command, now_s: float) -> None:
         """Durumu log, isik cubugu ve titresimle gosterir.

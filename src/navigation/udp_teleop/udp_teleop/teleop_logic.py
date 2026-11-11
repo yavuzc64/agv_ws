@@ -15,7 +15,12 @@ class Params:
     hard_limit: float = 0.80        # m/s per wheel, absolute cap (old HARD_LIMIT 400/1000)
     turn_factor: float = 0.5        # how much turning is softened at full throttle
     arm_threshold: int = 50         # |throttle| and |turn| must be below this to arm
-    timeout: float = 0.25           # s without a valid packet -> stop at once
+    timeout: float = 0.25           # s without a valid packet -> output zero at once
+    # What happens to the ARMED state when the link stays silent past `timeout`: 0 disarms at
+    # once (old behaviour); > 0 keeps it armed (zero output, authority held) for that many
+    # seconds on top of `timeout`; < 0 keeps it armed until the link returns. Driving resumes
+    # only after the stick is seen at rest again. An explicit disable packet always disarms.
+    link_hold_s: float = 0.0
     track_width: float = 0.50       # m; only used to turn wheel speeds into (v, w)
 
     def validate(self):
@@ -68,6 +73,7 @@ class Teleop:
         self._throttle = 0
         self._turn = 0
         self._boost = False
+        self._resume_gate = False
 
     def on_packet(self, now, seq, enable, boost, throttle, turn):
         """Feed one authenticated packet. Returns False if it was a stale or replayed one."""
@@ -77,6 +83,7 @@ class Teleop:
         self.last_rx = now
         if not enable:
             self.armed = False
+            self._resume_gate = False
             self._throttle = self._turn = 0
             self._boost = False
         elif not self.armed:
@@ -85,6 +92,12 @@ class Teleop:
             self._boost = False
             if abs(throttle) < self.p.arm_threshold and abs(turn) < self.p.arm_threshold:
                 self.armed = True
+        elif self._resume_gate:
+            # The link came back while armed: stay at zero until the stick is at rest again.
+            self._throttle = self._turn = 0
+            self._boost = False
+            if abs(throttle) < self.p.arm_threshold and abs(turn) < self.p.arm_threshold:
+                self._resume_gate = False
         else:
             self._throttle, self._turn, self._boost = throttle, turn, boost
         return True
@@ -93,10 +106,7 @@ class Teleop:
         """(v, w, state). Anything but an armed, live link is an immediate zero."""
         link_ok = self.last_rx is not None and (now - self.last_rx) < self.p.timeout
         if not link_ok:
-            self.armed = False
-            self._throttle = self._turn = 0
-            self._boost = False
-            return 0.0, 0.0, "LINK LOST"
+            return self._link_silent(now)
         if not self.armed:
             return 0.0, 0.0, "DISARMED"
         vl, vr = wheel_speeds(self._throttle, self._turn, self._boost, self.p)
@@ -106,3 +116,17 @@ class Teleop:
         else:
             state = "READY"
         return v, w, state
+
+    def _link_silent(self, now):
+        """Zero output while the link is silent; LINK HOLD keeps the armed state, else disarm."""
+        self._throttle = self._turn = 0
+        self._boost = False
+        hold = self.p.link_hold_s
+        still_holding = hold < 0 or (
+            self.last_rx is not None and now - self.last_rx < self.p.timeout + hold)
+        if self.armed and hold != 0 and still_holding:
+            self._resume_gate = True
+            return 0.0, 0.0, "LINK HOLD"
+        self.armed = False
+        self._resume_gate = False
+        return 0.0, 0.0, "LINK LOST"
