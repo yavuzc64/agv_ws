@@ -24,10 +24,12 @@ from dataclasses import dataclass
 import os
 from typing import Dict, List, Optional, Sequence, Tuple
 
+# 'bag record' basta: kayitcinin komut satirinda konu adlari (/amcl_pose, /scan) gecer ve ilk
+# eslesen etiket kazanir; basta olmazsa kayitci 'amcl' sayilir.
 DEFAULT_PATTERNS = (
-    'amcl', 'controller_server', 'planner_server', 'bt_navigator', 'behavior_server',
+    'bag record', 'amcl', 'controller_server', 'planner_server', 'bt_navigator', 'behavior_server',
     'map_server', 'realsense2_camera_node', 'urg_node', 'pointcloud_to_laserscan',
-    'ekf_node', 'roboteq', 'udp_teleop', 'bag record',
+    'ekf_node', 'roboteq', 'udp_teleop',
 )
 SYSTEM_LABEL = 'SYSTEM'
 

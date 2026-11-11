@@ -17,7 +17,7 @@
 from pathlib import Path
 
 from navigation.core.process_stats import (
-    compute_label_usage, parse_cpu_jiffies, parse_rss_bytes, parse_system_jiffies,
+    compute_label_usage, DEFAULT_PATTERNS, parse_cpu_jiffies, parse_rss_bytes, parse_system_jiffies,
     parse_used_memory_bytes, ProcessSnapshot, system_cpu_percent, take_snapshots, UsageSummary)
 from navigation.tools.resource_monitor import build_parser, format_summary, format_table
 
@@ -109,3 +109,11 @@ def test_formatters_produce_text_with_labels() -> None:
     assert 'amcl' in format_table(2.0, 12.5, 2 * 1048576, usage, 4)
     assert 'amcl' in format_summary(summary)
     assert build_parser().parse_args([]).interval == 2.0
+
+
+def test_recorder_with_topic_names_is_not_counted_as_amcl(tmp_path: Path) -> None:
+    """Kayitcinin komut satirindaki /amcl_pose konusu onu amcl etiketine sokmaz."""
+    _make_process(tmp_path, 20, 'python3 ros2 bag record --topics /scan /amcl_pose', 100, 50)
+    _make_process(tmp_path, 21, '/opt/ros/lib/nav2_amcl/amcl --ros-args', 100, 50)
+    snaps = take_snapshots(DEFAULT_PATTERNS, PAGE_SIZE, str(tmp_path))
+    assert snaps[20].label == 'bag record' and snaps[21].label == 'amcl'
