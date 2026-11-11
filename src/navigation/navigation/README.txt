@@ -9,6 +9,8 @@ HIZLI BAŞLANGIÇ
   ros2 launch navigation navigation.launch.py map:=/home/agv/agv_ws/maps/deneme_4.yaml
   ros2 launch navigation navigation.launch.py use_sim_time:=true      (bag oynatırken)
   ros2 launch navigation navigation.launch.py overhang:=true          (D455 yükseklik bandı katmanı)
+  ros2 run navigation resource_monitor --interval 2 --csv ~/agv_ws/test_logs/cpu_taban.csv   (CPU/RSS, ROS gerekmez)
+  ros2 launch navigation record_route.launch.py route_name:=koridor_a   (S1 rota kaydı; yalnız kayıt, motor sürmez)
 
 EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
   Derleme: cd ~/agv_ws && source /opt/ros/jazzy/setup.bash && colcon build --symlink-install \
@@ -19,7 +21,9 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
   A: ros2 launch bringup manual_drive.launch.py odom_tf:=false normal_speed:=0.30 boost_factor:=1.0 \
        teleop_params:=$HOME/agv_ws/src/localization/slam_demo/config/udp_teleop_nav.yaml
      (udp_teleop boştayken sıfır yayını Nav2 ile çakışır; bu dosya onu kapatır, geçici, twist_mux gelene kadar)
-  B: ros2 launch hokuyo_bringup hokuyo.launch.py    C: ros2 launch realsense_bringup realsense.launch.py
+  B: ros2 launch hokuyo_bringup hokuyo.launch.py
+  C: ros2 launch realsense_bringup realsense.launch.py \
+       config_file:=$HOME/agv_ws/src/hardware/realsense_bringup/config/realsense_nav.yaml   (düşük CPU profili)
   D: ros2 launch description description.launch.py rviz:=false
   E: ros2 launch localization localization.launch.py slam:=false
   F: ros2 launch navigation navigation.launch.py map:=~/agv_ws/maps/<harita>.yaml
@@ -37,14 +41,16 @@ ARAYÜZ
 
 TESTLER
   colcon test --packages-select navigation   (ayar tutarlılığı + lint; ROS ve donanım gerekmez)
+  Kayıt: test_logs/route_<ad>_<tarih>/ altına 60 sn'lik zstd parçalar; konular: /scan /scan_overhang
+  /odometry/filtered /wheel_odom /tf /tf_static /cmd_vel /diagnostics (topics:= ile değişir).
   Duman testi: domain 94 + localhost, iki static TF (map->odom, odom->base_link) ile launch; her iki
   grup "Managed nodes are active" demeli. Motor ve sensör gerekmez.
 
 KISITLAR
   Kontrolcü eklentisi (RotationShim + RPP) demodan geldi, kesin değil (DWB aday). Footprint 0.70 x 0.70 m,
   base_link tam merkezli (kullanıcı teyit etti). Geri gitme kapalı (G9): BT'de BackUp yok.
-  overhang:=true için ros-jazzy-pointcloud-to-laserscan gerekir (kurulu değil); D455 profili henüz
-  düşürülmedi (CPU, yol haritası S1). AMCL haritası yalnız lidardan; D455 yalnız costmap'e işlenir.
+  D455 düşük CPU profili (realsense_nav.yaml) yazıldı, gerçek kamerada denenmedi; CPU tabanı henüz
+  ölçülmedi (S1). AMCL haritası yalnız lidardan; D455 yalnız costmap'e işlenir.
   twist_mux yok: Nav2 doğrudan /cmd_vel'e yazar, kol ile çakışabilir. respawn ve
   attempt_respawn_reconnection denenmedi. Keepout filtresi, kat yöneticisi, tarama kapısı TODO.
 

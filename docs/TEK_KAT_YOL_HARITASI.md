@@ -34,6 +34,8 @@ Tarih: 2026-11-10. İlgili: [Navigation_learn.md](Navigation_learn.md) (kavramla
 3. **Taban ölçümü:** tüm yığın açıkken `top` ile CPU ve bellek (öneri: kalıcı CPU %70 altı).
 4. **Rota kaydı:** hedef rotayı kolla sür ve kaydet (`/scan /scan_overhang /odometry/filtered /wheel_odom /tf /tf_static /cmd_vel /diagnostics`). Bu S2'nin veri seti. EKF'in rota boyunca sapmasına da burada bak.
 
+**Durum (2026-11-11):** yazıldı ve motorsuz denendi: `realsense_nav.yaml` (424×240@15, decimation 2, hizalama kapalı; kamerada denenmedi), `resource_monitor` (CPU ve RSS tablosu, CSV, özet), `record_route.launch.py` (60 sn zstd parça). Kullanıcıda kalan: madde 3 (taban ölçümü) ve madde 4 (kolla rota kaydı, motorlu, onayla).
+
 **Çıkış:** önlemler uygulandı, CPU tabanı biliniyor, rota kaydı var.
 
 ## S2. Çevrimdışı ayar (bag, motorsuz)

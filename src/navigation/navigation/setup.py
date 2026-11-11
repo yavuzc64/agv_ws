@@ -39,6 +39,8 @@ setup(
     license='Apache-2.0',
     tests_require=['pytest'],
     entry_points={
-        'console_scripts': [],
+        'console_scripts': [
+            'resource_monitor = navigation.tools.resource_monitor:main',
+        ],
     },
 )
