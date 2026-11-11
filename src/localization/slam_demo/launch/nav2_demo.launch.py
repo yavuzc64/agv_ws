@@ -110,5 +110,11 @@ def generate_launch_description() -> LaunchDescription:
         _include('localization', 'localization.launch.py', {'slam': 'false'}),
         _include('hokuyo_bringup', 'hokuyo.launch.py'),
         _include('realsense_bringup', 'realsense.launch.py'),
+        # AMCL poz alana kadar map -> odom yayinlamaz; TF'de 'map' hic olmayinca uzak RViz haritayi
+        # cizmez ve 2D Pose Estimate robota gitmez. map -> map_view yaprak baglantisi cerceveyi
+        # var eder, AMCL'nin map -> odom'u ile cakismaz (bringup rota_kaydi.launch.py ile ayni).
+        Node(package='tf2_ros', executable='static_transform_publisher',
+             name='map_frame_anchor', output='log',
+             arguments=['--frame-id', 'map', '--child-frame-id', 'map_view']),
         *nav2_nodes,
     ])
