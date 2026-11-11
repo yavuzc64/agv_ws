@@ -8,6 +8,7 @@ HIZLI BAŞLANGIÇ
   ros2 launch bringup manual_drive.launch.py gamepad:=true   # + robota bağlı PS4 kolu
   ros2 launch bringup manual_drive.launch.py mux:=true       # + twist_mux: kol > manevra > Nav2 (Nav2: cmd_vel_topic:=/cmd_vel_nav)
   ros2 launch bringup roboteq.launch.py           # yalnızca sürücü (params_file:=...), config/roboteq.yaml
+  ros2 launch bringup rota_kaydi.launch.py route_name:=<ad>   # S1 rota kaydı, tek komut (MOTORLU; ayrıntı navigation/docs/ROTA_KAYDI.md)
   ros2 launch bringup sunum.launch.py             # sunum: tüm sensörler + RViz, robotu sürmez (ekf:=true, lidar:=false ...)
   ros2 launch bringup teleop_rviz.launch.py       # sürüş + model + RViz (sensors:=true localization:=true)
   ros2 launch bringup remote_viewer.launch.py view:=mapping   # laptop: yalnız TF + model + /map

@@ -1,41 +1,34 @@
 # Rota kaydı (S1 madde 4, D3'ün veri seti)
 
-**BLUF:** Hedef rotayı kolla bir kez sürüp kaydedersin; D3'te (AMCL ve costmap ayarı) robotu tekrar sürmeden bu bag üzerinde denersin. Bu bir **motorlu adımdır**: her koşu ayrı onayla, e-stop elde. Kayıtta **Nav2 çalışmaz** (yoksa `/tf`'e `map -> odom` girer ve D3'te canlı AMCL ile çakışır).
+**BLUF:** Robotta **tek komut** her şeyi açar ve kaydı başlatır; laptopta ikinci bir komut haritalı RViz'i açar. Bu bir **motorlu adımdır**: e-stop elde, hız tavanı 0.30 m/s, rota boş. Kayıtta Nav2 yoktur; AMCL `map -> odom` yayınlamadan çalışır, bag temiz kalır.
 
-## Önce
-
-- E-stop elde, rota boş, çevrede insan yok. Hız **0.30 m/s** (tavan, `boost_factor:=1.0`).
-- Süre: rotanın tamamı. Öneri 2-5 dk; bag 60 sn'lik parçalara bölünür.
-- Başlangıç noktasını zemine işaretle ve **haritadaki koordinatını not et** (D3'te AMCL'ye başlangıç pozu vereceksin). Harita: `~/agv_ws/maps/deneme_5.yaml`.
-- Başta ve sonda robot **5 sn sabit** dursun (EKF ve AMCL için).
-- Her terminalde: `export ROS_DOMAIN_ID=42; cd ~/agv_ws; source /opt/ros/jazzy/setup.bash; source install/setup.bash`.
-
-## Terminaller
-
-| | Komut | Ne yapar |
-|---|---|---|
-| 1 | `ros2 launch bringup manual_drive.launch.py odom_tf:=false gamepad:=true normal_speed:=0.30 boost_factor:=1.0` | sürücü + kol (`gamepad:=true` kol robot PC'ye bağlıysa; değilse bunu çıkar ve laptoptan gönder) |
-| 2 | `ros2 launch hokuyo_bringup hokuyo.launch.py` | `/scan` |
-| 3 | `ros2 launch realsense_bringup realsense.launch.py config_file:=$HOME/agv_ws/src/hardware/realsense_bringup/config/realsense_nav.yaml` | D455, düşük CPU profili |
-| 4 | `ros2 launch description description.launch.py rviz:=false` | TF (sensör montajları) |
-| 5 | `ros2 launch localization localization.launch.py slam:=false` | EKF: `/odometry/filtered` ve `odom -> base_link` |
-| 6 | `ros2 run navigation resource_monitor --interval 2 --csv ~/agv_ws/test_logs/cpu_kayit.csv` | isteğe bağlı: CPU/RSS (S1 madde 3 taban ölçümü, Nav2 olmadan) |
-| 7 | `ros2 launch navigation record_route.launch.py route_name:=<ad>` | kayıt (+ `/scan_overhang` üretimi) |
-
-Sıra: 1-5 açık ve veri akarken 7'yi başlat (kayıt klasörü log'da yazar). Rotayı sür. Bitince 7'de **Ctrl-C**, sonra 6'da.
-
-## Sonra: kontrol
+## 1. Robot (ssh)
 
 ```
-ros2 bag info ~/agv_ws/test_logs/route_<ad>_<tarih>/
+ssh <kullanici>@<robot-ip>
+export ROS_DOMAIN_ID=42; cd ~/agv_ws; source /opt/ros/jazzy/setup.bash; source install/setup.bash
+ros2 launch bringup rota_kaydi.launch.py route_name:=<ad>            # kol laptoptan (UDP)
+ros2 launch bringup rota_kaydi.launch.py route_name:=<ad> gamepad:=true   # kol robot PC'de
 ```
 
-- `/scan`, `/scan_overhang`, `/odometry/filtered`, `/wheel_odom`, `/tf`, `/tf_static`, `/cmd_vel` mesaj sayısı sıfır olmamalı. `/scan` ve `/scan_overhang` yaklaşık aynı sürede dolmalı.
-- `/diagnostics` boş olabilir (yayınlayan düğüm yoksa).
-- `/tf` içinde `map -> odom` **olmamalı** (Nav2 çalışmadığı için).
-- `resource_monitor` özeti: kalıcı CPU %70'in altında mı (not: Nav2 açık değil, gerçek taban D3-D4'ten sonra daha yüksek çıkar).
+Açılanlar: sürücü ve kumanda, Hokuyo, D455 (düşük CPU profili), robot modeli, EKF, harita sunucusu (`maps/deneme_5.yaml`, `map:=` ile değişir), AMCL, CPU izleyici (`test_logs/cpu_<ad>_<tarih>.csv`) ve bag kaydı (`test_logs/route_<ad>_<tarih>/`). Durdurmak için **Ctrl-C** (CPU özeti ekrana yazılır).
 
-## Notlar
+## 2. Laptop (RViz)
 
-- Aynı rotayı farklı koşullarda (insanlı, kapı açık) ayrıca kaydetmek D3'ü zenginleştirir; her biri ayrı `route_name`.
-- Kayıt `test_logs/` altına gider (git'te yok); bag büyük olabilir.
+```
+export ROS_DOMAIN_ID=42; export ROS_STATIC_PEERS=<robot-ip>
+source /opt/ros/jazzy/setup.bash; source <laptop ws>/install/setup.bash
+ros2 launch bringup remote_viewer.launch.py view:=kayit
+```
+
+Harita, AMCL parçacıkları ve AMCL konumu görünür. Araç çubuğundaki **2D Pose Estimate** ile robotun gerçek yerini haritada işaretle.
+
+## Sürüş sırası
+
+1. Robot sabit, kayıt başladı: **başlangıç pozunu** 2D Pose Estimate ile ver (bag'e `/initialpose` olarak girer). Parçacıklar robotun etrafında toplanmalı; toplanmıyorsa tekrar tıkla.
+2. 5 sn bekle, rotayı kolla sür.
+3. Bitişte 5 sn dur, **bitiş pozunu** da aynı araçla ver. Ctrl-C.
+
+## Sonra
+
+`ros2 bag info ~/agv_ws/test_logs/route_<ad>_<tarih>/`: `/scan`, `/scan_overhang`, `/odometry/filtered`, `/wheel_odom`, `/tf`, `/amcl_pose`, `/initialpose` sayıları sıfır olmamalı; `/tf` içinde `map -> odom` **olmamalı**.

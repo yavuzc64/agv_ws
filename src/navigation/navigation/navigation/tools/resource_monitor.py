@@ -48,6 +48,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--duration', type=float, default=0.0,
                         help='toplam sure [s]; 0 = Ctrl-C ile durdurulana dek')
     parser.add_argument('--csv', default='', help='CSV dosyasi; bos = yazma')
+    parser.add_argument('--quiet', action='store_true',
+                        help='olcum tablolarini basma; yalniz cikista ozet')
     parser.add_argument('--patterns', nargs='+', default=list(DEFAULT_PATTERNS),
                         help='komut satirinda aranan metinler (ilk eslesen etiket olur)')
     return parser
@@ -151,8 +153,9 @@ def run_monitor(
         system, used_bytes = _read_system()
         usage = compute_label_usage(previous, current, now - previous_time, clk_tck)
         percent = system_cpu_percent(previous_system, system)
-        print(format_table(now - start, percent, used_bytes, usage, os.cpu_count() or 1),
-              flush=True)
+        if not args.quiet:
+            print(format_table(now - start, percent, used_bytes, usage, os.cpu_count() or 1),
+                  flush=True)
         if writer:
             _write_csv_rows(writer, now - start, percent, used_bytes, usage)
             csv_file.flush()
