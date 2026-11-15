@@ -80,6 +80,12 @@ class Tool {
   /** Arac birakilinca veya Esc ile yarim is iptal edilir. */
   cancel() {}
 
+  /** Baska araca gecilirken cagrilir (imlec gibi ogeleri gizlemek icin). */
+  deactivate() {}
+
+  /** Kamera veya ayar degisince imleci yeniler. */
+  refreshCursor() {}
+
   /** Isaretci basildi. */
   onDown() {}
 
@@ -97,8 +103,10 @@ class Tool {
     return false;
   }
 
-  /** Arac onizlemesini ekran koordinatinda cizer. */
-  drawOverlay() {}
+  /** Arac onizlemesini ekran koordinatinda cizer; bir sey cizdiyse true dondurur. */
+  drawOverlay() {
+    return false;
+  }
 
   /** Kenar panelinde gosterilecek kisa kullanim ipucu. */
   hint() {
@@ -168,8 +176,8 @@ export class BrushTool extends Tool {
   /** Son noktadan yeni noktaya kalin cizgi cekerek bosluksuz iz birakir. */
   onMove(cell) {
     this.hover = cell;
+    this.refreshCursor();
     if (!this.recorder) {
-      this.editor.requestRender();
       return;
     }
     const [lastX, lastY] = this.points.at(-1);
@@ -200,20 +208,22 @@ export class BrushTool extends Tool {
     this.onUp();
   }
 
-  /** Firca izini imlecin altinda daire olarak gosterir. */
-  drawOverlay(ctx, view) {
-    if (!this.hover) {
+  /** Firca izini imlecin altinda daire olarak gosterir (HTML ogesi; canvas boyanmaz). */
+  refreshCursor() {
+    const view = this.editor.view;
+    if (!this.hover || !view.grid) {
+      view.hideBrushCursor();
       return;
     }
     const center = cellCenter(view, [this.hover.x, this.hover.y]);
-    const radius = Math.max(2, (this.editor.settings.width * view.scale) / 2);
-    ctx.beginPath();
-    ctx.arc(center.x, center.y, radius, 0, 2 * Math.PI);
-    ctx.fillStyle = previewFill(this.value(), 0.35);
-    ctx.fill();
-    ctx.strokeStyle = ACCENT;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    view.placeBrushCursor(center.x, center.y, this.editor.settings.width * view.scale,
+      previewFill(this.value(), 0.35));
+  }
+
+  /** Araci birakinca imleci gizler. */
+  deactivate() {
+    this.hover = null;
+    this.editor.view.hideBrushCursor();
   }
 
   /** Ipucu. */
@@ -319,6 +329,7 @@ export class LineTool extends DragShapeTool {
     const resolution = view.meta.resolution;
     const length = Math.hypot(this.end[0] - this.start[0], this.end[1] - this.start[1]) * resolution;
     drawLabel(ctx, b.x + 12, b.y - 12, `${length.toFixed(2)} m`);
+    return true;
   }
 
   /** Ipucu. */
@@ -425,6 +436,7 @@ export class RectTool extends DragShapeTool {
     const toMeters = (px) => ((px / view.scale) * resolution).toFixed(2);
     drawLabel(ctx, Math.max(...corners.map((p) => p.x)) + 8,
       Math.max(...corners.map((p) => p.y)) + 8, `${toMeters(sideA)} × ${toMeters(sideB)} m`);
+    return true;
   }
 
   /** Ipucu. */
@@ -554,6 +566,7 @@ export class PolygonTool extends Tool {
       ctx.arc(p.x, p.y, k === 0 ? 5 : 3, 0, 2 * Math.PI);
       ctx.fill();
     }
+    return true;
   }
 
   /** Ipucu. */
@@ -671,6 +684,7 @@ export class AlignTool extends Tool {
     ctx.beginPath();
     ctx.arc(a.x, a.y, 4, 0, 2 * Math.PI);
     ctx.fill();
+    return true;
   }
 
   /** Ipucu. */

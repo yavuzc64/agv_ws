@@ -44,6 +44,8 @@ const ROTATE_STEP_DEG = 1;
 const ROTATE_BIG_STEP_DEG = 15;
 /** Kaydedilmemis degisikliklerin tarayici taslagina yazilma araligi [ms]. */
 const DRAFT_INTERVAL_MS = 30000;
+/** Olcum panelinin guncellenme araligi [ms]. */
+const PERF_REPORT_MS = 1000;
 /** Tarayicida saklanan ayarlarin anahtari. */
 const SETTINGS_KEY = 'map_editor.settings.v1';
 
@@ -108,9 +110,20 @@ class Editor {
       filled: stored.filled ?? true,
     };
     this.lastMapId = stored.mapId ?? null;
-    this.view = new MapView($('map-canvas'));
-    this.view.drawOverlay = (ctx, view) => this.tool && this.tool.drawOverlay(ctx, view);
-    this.view.onCameraChange = () => this.updateZoomLabel();
+    this.view = new MapView({
+      surface: $('map-canvas'),
+      layer: $('map-layer'),
+      gridCanvas: $('grid-canvas'),
+      overlayCanvas: $('overlay-canvas'),
+      cursorElement: $('brush-cursor'),
+    });
+    this.view.drawOverlay = (ctx, view) => Boolean(this.tool && this.tool.drawOverlay(ctx, view));
+    this.view.onCameraChange = () => {
+      this.updateZoomLabel();
+      if (this.tool) {
+        this.tool.refreshCursor();
+      }
+    };
     this.grid = null;
     this.mapId = null;
     this.mapInfo = null;
@@ -158,7 +171,57 @@ class Editor {
       }
     });
     setInterval(() => this.saveDraftNow(), DRAFT_INTERVAL_MS);
+    if (new URLSearchParams(location.search).has('perf')) {
+      this.startPerfMonitor();
+    }
     this.refreshMaps(this.lastMapId);
+  }
+
+  /**
+   * Teshis icin kare suresi ve cizim maliyetini sag ustte gosterir (?perf ile acilir).
+   * Kare araligi tarayicinin gercek boyama hizini, cizim suresi bu sayfanin JS payini verir.
+   */
+  startPerfMonitor() {
+    this.inputStats = { events: 0, ms: 0, max: 0 };
+    const surface = $('map-canvas');
+    const originalMove = this.onPointerMove.bind(this);
+    surface.removeEventListener('pointermove', this.boundPointerMove);
+    this.boundPointerMove = (event) => {
+      const started = performance.now();
+      originalMove(event);
+      const spent = performance.now() - started;
+      this.inputStats.events += 1;
+      this.inputStats.ms += spent;
+      this.inputStats.max = Math.max(this.inputStats.max, spent);
+    };
+    surface.addEventListener('pointermove', this.boundPointerMove);
+    const panel = document.createElement('div');
+    panel.className = 'perf-panel';
+    $('stage').append(panel);
+    const frames = [];
+    let last = performance.now();
+    let reported = last;
+    const tick = (now) => {
+      frames.push(now - last);
+      last = now;
+      if (now - reported >= PERF_REPORT_MS) {
+        const stats = this.view.stats;
+        const sorted = [...frames].sort((a, b) => a - b);
+        const average = sorted.reduce((sum, v) => sum + v, 0) / sorted.length;
+        const worst = sorted[Math.floor(sorted.length * 0.95)];
+        const input = this.inputStats;
+        panel.textContent = `kare ort ${average.toFixed(1)} ms · p95 ${worst.toFixed(1)} ms · en kötü ${sorted.at(-1).toFixed(0)} ms\n`
+          + `olay ${input.events}/sn, işleme ${input.ms.toFixed(1)} ms/sn (en uzun ${input.max.toFixed(1)})\n`
+          + `boyama ${stats.paintMs.toFixed(1)} ms/sn · kamera ${stats.cameraUpdates} · önizleme ${stats.overlayDraws}\n`
+          + `${navigator.userAgent.match(/(Firefox|Chrome)\/[\d.]+/)?.[0] ?? ''} · dpr ${devicePixelRatio} · ${this.rendererName()}`;
+        frames.length = 0;
+        this.view.stats = { frames: 0, paintMs: 0, cameraUpdates: 0, overlayDraws: 0 };
+        this.inputStats = { events: 0, ms: 0, max: 0 };
+        reported = now;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   }
 
   // ---- Araclarin kullandigi arayuz -------------------------------------------------
@@ -253,7 +316,8 @@ class Editor {
   bindCanvas() {
     const canvas = $('map-canvas');
     canvas.addEventListener('pointerdown', (event) => this.onPointerDown(event));
-    canvas.addEventListener('pointermove', (event) => this.onPointerMove(event));
+    this.boundPointerMove = (event) => this.onPointerMove(event);
+    canvas.addEventListener('pointermove', this.boundPointerMove);
     canvas.addEventListener('pointerup', (event) => this.onPointerUp(event));
     canvas.addEventListener('pointercancel', (event) => this.onPointerUp(event));
     canvas.addEventListener('pointerleave', () => this.onPointerLeave());
@@ -281,6 +345,7 @@ class Editor {
       this.spaceHeld = false;
       this.updateCursor();
     });
+    window.addEventListener('resize', () => this.view.updateCanvasRect());
   }
 
   /** Diyaloglarin kapatma dugmelerini ve form gonderimlerini baglar. */
@@ -327,6 +392,7 @@ class Editor {
   selectTool(name) {
     if (this.tool) {
       this.tool.cancel();
+      this.tool.deactivate();
     }
     if (name === 'align' && this.toolName && this.toolName !== 'align') {
       this.previousToolName = this.toolName;
@@ -390,6 +456,9 @@ class Editor {
       button.classList.toggle('active', (button.dataset.filled === 'true') === this.settings.filled);
     }
     this.persist();
+    if (this.tool) {
+      this.tool.refreshCursor();
+    }
     this.view.requestRender();
   }
 
@@ -402,7 +471,7 @@ class Editor {
 
   /** Olayin canvas'a gore CSS piksel konumu. */
   localPoint(event) {
-    const rect = $('map-canvas').getBoundingClientRect();
+    const rect = this.view.canvasRect;
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
 
@@ -442,7 +511,7 @@ class Editor {
       return;
     }
     const [cell, args] = this.toolArgs(event);
-    this.updateCursorStatus(cell);
+    this.scheduleCursorStatus(cell);
     if (this.panDrag) {
       this.view.panBy(args.screenX - this.panDrag.x, args.screenY - this.panDrag.y);
       this.panDrag = { x: args.screenX, y: args.screenY };
@@ -467,8 +536,10 @@ class Editor {
 
   /** Imlec canvas'tan cikinca firca onizlemesini gizler. */
   onPointerLeave() {
+    this.pendingStatusCell = null;
     if (this.tool && 'hover' in this.tool && this.drawingButton === null) {
       this.tool.hover = null;
+      this.tool.refreshCursor();
       this.view.requestRender();
     }
     $('status-world').textContent = 'x —  y —';
@@ -572,6 +643,21 @@ class Editor {
 
   // ---- Durum gostergeleri -----------------------------------------------------------
 
+  /** Durum cubugu guncellemesini bir sonraki kareye birakir; karede en fazla bir DOM yazimi. */
+  scheduleCursorStatus(cell) {
+    const pending = this.pendingStatusCell;
+    this.pendingStatusCell = cell;
+    if (pending === undefined || pending === null) {
+      requestAnimationFrame(() => {
+        const latest = this.pendingStatusCell;
+        this.pendingStatusCell = null;
+        if (latest && this.grid) {
+          this.updateCursorStatus(latest);
+        }
+      });
+    }
+  }
+
   /** Imlecin dunya konumunu, hucresini ve degerini gosterir. */
   updateCursorStatus(cell) {
     const world = this.view.cellToWorld(cell.x + 0.5, cell.y + 0.5);
@@ -584,6 +670,20 @@ class Editor {
     }
     $('status-cell').textContent = `hücre ${cell.x}, ${cell.y}`;
     $('status-value').textContent = VALUE_NAMES[value] ?? `değer ${value}`;
+  }
+
+  /** Tarayicinin grafik yolunu (WebGL renderer adi) verir; yazilimsal ciziciyi teshis icin. */
+  rendererName() {
+    if (this.cachedRenderer === undefined) {
+      try {
+        const gl = document.createElement('canvas').getContext('webgl');
+        const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
+        this.cachedRenderer = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'webgl yok';
+      } catch {
+        this.cachedRenderer = 'bilinmiyor';
+      }
+    }
+    return this.cachedRenderer.slice(0, 60);
   }
 
   /** Yakinlik etiketini gunceller (yuzde 100 = hucre basina 1 piksel). */
