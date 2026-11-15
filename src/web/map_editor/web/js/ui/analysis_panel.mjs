@@ -75,6 +75,15 @@ export class AnalysisPanel {
     return null;
   }
 
+  /** Analiz kipine gecilince raporu ve aday gosterimini tazeler. */
+  onShown() {
+    const gate = this.gateInfo();
+    this.reportCard.setReport(gate.report, !gate.fresh);
+    if (this.activeCard) {
+      this.showCandidates(this.activeCard);
+    }
+  }
+
   /** Yeni harita/revizyon yuklendi: baseline'i kaydeder ve analizi baslatir. */
   onMapLoaded() {
     const grid = this.editor.grid;
@@ -262,11 +271,11 @@ export class AnalysisPanel {
   async findCandidates(card) {
     const { grid, view } = this.editor;
     if (!grid || !view.meta || view.meta.mode !== 'trinary' || !hasCanonicalValues(view.meta)) {
-      card.setStatus('Harita trinary değil veya eşikler alışılmadık; filtreler kapalı.');
+      card.setStatus('Harita trinary değil; filtreler kapalı.');
       return;
     }
     if (card.step.needsProfile && !this.profileCard.profile.can_reach) {
-      card.setStatus(`Önce robot profilini doldur (eksik: ${this.profileCard.profile.missing.join('; ')}).`);
+      card.setStatus('Önce robot profilini doldur.');
       return;
     }
     const version = this.editVersion;
@@ -281,7 +290,7 @@ export class AnalysisPanel {
         outsideSeeds: [...this.outsideSeeds],
       });
       if (version !== this.editVersion) {
-        card.setStatus('Hesap sırasında harita değişti; yeniden “Aday bul”.');
+        card.setStatus('Harita değişti; yeniden bul.');
         return;
       }
       card.setResult(result);

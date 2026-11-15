@@ -14,7 +14,7 @@ EN COK KULLANILAN CALISTIRMA KONFIGURASYONU
     ros2 launch map_editor map_editor.launch.py
   Tarayıcı (aynı ağdaki PC): http://<robot-ip>:8080
     1. "İçe aktar": maps/ kökündeki eski haritayı yeni klasöre KOPYALAR.
-    2. Hücreleri düzelt (B fırça, E silgi, L/R/P/G şekiller; A hizala, , . döndür).
+    2. Hücreleri düzelt (B fırça, E silgi, L/R/P/G şekiller; A hizala, ← → döndür, ↑ ↓ kalınlık).
     3. Bölgeler: sağ panel "+ Katman" (şablon, ad, renk, maske 0-100, özellikler), sonra
        Bölge kipinde (M ya da araç çubuğundaki Böl) R dikdörtgen / P çokgen ile çiz, V ile seç/taşı/köşe düzenle.
     4. "Kaydet" -> revisions/rNNNN/. Kaydete kadar her şey tarayıcıda; 30 sn'de bir taslak.

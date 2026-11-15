@@ -40,10 +40,10 @@ const TOOLBAR = [
   { name: 'zone-rect', label: 'Bölge dikdörtgeni', key: 'R', mode: 'zone', zone: true, icon: '<rect x="4" y="6" width="16" height="12" rx="1" stroke-dasharray="3 2.5"/><circle cx="4" cy="6" r="1.6"/><circle cx="20" cy="18" r="1.6"/>' },
   null,
   { name: 'protect', label: 'Koruma fırçası', key: 'K', mode: 'analysis', icon: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>' },
-  { name: 'seed', label: 'İç alan tohumu', key: 'S', mode: 'analysis', icon: '<circle cx="12" cy="12" r="3"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>' },
-  { name: 'outside', label: 'Dış nokta', key: 'O', mode: 'analysis', icon: '<circle cx="12" cy="12" r="7" stroke-dasharray="3 3"/><path d="M9 9l6 6M15 9l-6 6"/>' },
-  { name: 'wall', label: 'Sanal duvar', key: 'W', mode: 'analysis', icon: '<path d="M4 18L20 6"/><path d="M4 14v8M20 2v8"/>' },
-  { name: 'footprint', label: 'Footprint imleci', key: 'T', mode: 'analysis', icon: '<rect x="5" y="5" width="14" height="14" rx="1"/><circle cx="12" cy="12" r="9" stroke-dasharray="2 3"/>' },
+  { name: 'seed', label: 'İç alan tohumu', key: 'T', mode: 'analysis', icon: '<circle cx="12" cy="12" r="3"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>' },
+  { name: 'outside', label: 'Dış nokta', key: 'D', mode: 'analysis', icon: '<circle cx="12" cy="12" r="7" stroke-dasharray="3 3"/><path d="M9 9l6 6M15 9l-6 6"/>' },
+  { name: 'wall', label: 'Sanal duvar', key: 'S', mode: 'analysis', icon: '<path d="M4 18L20 6"/><path d="M4 14v8M20 2v8"/>' },
+  { name: 'footprint', label: 'Footprint imleci', key: 'Y', mode: 'analysis', icon: '<rect x="5" y="5" width="14" height="14" rx="1"/><circle cx="12" cy="12" r="9" stroke-dasharray="2 3"/>' },
   null,
   { name: 'align', label: 'Hizala', key: 'A', icon: '<path d="M3 20L21 4"/><path d="M3 12h18" stroke-dasharray="2 3"/><path d="M16 4h5v5"/>' },
 ];
@@ -67,6 +67,11 @@ const DRAFT_INTERVAL_MS = 30000;
 const PERF_REPORT_MS = 1000;
 /** Tarayicida saklanan ayarlarin anahtari. */
 const SETTINGS_KEY = 'map_editor.settings.v1';
+/** Sag panel genisligi: saklama anahtari, sinirlar [piksel] ve pencereye oran. */
+const PANEL_WIDTH_KEY = 'map_editor.panelWidth.v1';
+const PANEL_MIN_WIDTH = 240;
+const PANEL_DEFAULT_WIDTH = 300;
+const PANEL_MAX_RATIO = 0.7;
 
 const $ = (id) => document.getElementById(id);
 
@@ -263,6 +268,7 @@ class Editor {
     this.bindKeyboard();
     this.bindDialogs();
     this.bindZonesPanel();
+    this.bindPanelResizer();
     this.analysis = new AnalysisPanel(this, {
       section: $('analysis-section'), layer: $('analysis-layer'), toast,
     });
@@ -527,10 +533,9 @@ class Editor {
       button.classList.toggle('active', button.dataset.tool === name);
     }
     this.view.requestZonesRender();
-    document.querySelector('.panel').classList.toggle('zone-mode', ZONE_TOOLS.includes(name));
     const item = TOOLBAR.find((entry) => entry && entry.name === name);
     $('tool-title').textContent = item.label;
-    $('tool-hint').textContent = this.tool.hint();
+    $('tool-title').title = this.tool.hint();
     this.updateCursor();
     this.persist();
     this.view.requestRender();
@@ -551,6 +556,84 @@ class Editor {
     }
   }
 
+  /**
+   * Sag paneli aktif kipe gore yeniler: yalniz o kipin bolumleri gorunur, baslik kipi
+   * gosterir; kip degisince panel basa kayar ve kipin icerigi yeniden cizilir.
+   */
+  refreshPanel() {
+    const panel = document.querySelector('.panel');
+    const changed = this.panelMode !== this.mode;
+    this.panelMode = this.mode;
+    for (const section of panel.querySelectorAll('[data-modes]')) {
+      section.hidden = !section.dataset.modes.split(' ').includes(this.mode);
+    }
+    const head = $('panel-head');
+    head.dataset.mode = this.mode;
+    head.textContent = { pixel: 'Piksel kipi', zone: 'Bölge kipi', analysis: 'Analiz kipi' }[this.mode];
+    if (!changed) {
+      return;
+    }
+    panel.scrollTop = 0;
+    if (this.mode === 'zone') {
+      this.renderZonesPanel();
+    } else if (this.mode === 'analysis') {
+      this.analysis.onShown();
+    } else {
+      this.applySettingsToPanel();
+    }
+  }
+
+  /** Sag panelin genisligini surukleyerek ayarlar (sola dogru genisler); genislik saklanir. */
+  bindPanelResizer() {
+    const app = document.querySelector('.app');
+    const handle = $('panel-resizer');
+    const apply = (width) => {
+      const clamped = Math.min(Math.round(window.innerWidth * PANEL_MAX_RATIO),
+        Math.max(PANEL_MIN_WIDTH, Math.round(width)));
+      app.style.setProperty('--panel-width', `${clamped}px`);
+      return clamped;
+    };
+    const save = (width) => {
+      try {
+        localStorage.setItem(PANEL_WIDTH_KEY, String(width));
+      } catch (error) {
+        // Depolama kapaliysa genislik yalniz bu oturumda gecerli olur.
+      }
+    };
+    let stored = null;
+    try {
+      stored = Number(localStorage.getItem(PANEL_WIDTH_KEY));
+    } catch (error) {
+      stored = null;
+    }
+    if (stored) {
+      apply(stored);
+    }
+    handle.addEventListener('pointerdown', (event) => {
+      handle.setPointerCapture(event.pointerId);
+      handle.classList.add('dragging');
+    });
+    handle.addEventListener('pointermove', (event) => {
+      if (handle.classList.contains('dragging')) {
+        apply(window.innerWidth - event.clientX);
+      }
+    });
+    const finish = () => {
+      handle.classList.remove('dragging');
+      save(Math.round(document.querySelector('.panel').getBoundingClientRect().width));
+    };
+    handle.addEventListener('pointerup', finish);
+    handle.addEventListener('pointercancel', finish);
+    handle.addEventListener('dblclick', () => {
+      app.style.removeProperty('--panel-width');
+      save(PANEL_DEFAULT_WIDTH);
+    });
+    window.addEventListener('resize', () => {
+      const current = document.querySelector('.panel').getBoundingClientRect().width;
+      apply(current);
+    });
+  }
+
   /** Yalnizca gecerli kipte kullanilabilen arac dugmelerini gosterir. */
   updateToolbarMode() {
     const toolbar = $('toolbar');
@@ -559,6 +642,7 @@ class Editor {
       button.setAttribute('aria-pressed', String(button.dataset.mode === this.mode));
     }
     document.body.dataset.mode = this.mode;
+    this.refreshPanel();
     const layer = this.mode === 'zone' ? this.activeZoneLayer({ warn: false }) : null;
     const banners = {
       zone: `BÖLGE KİPİ · katman: ${layer ? layer.name : 'yok (+ Katman ile aç)'}`,
@@ -761,13 +845,20 @@ class Editor {
     if (ctrl || event.altKey) {
       return;
     }
-    if (event.code === 'Comma' || event.code === 'Period') {
+    if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') {
       event.preventDefault();
       const step = event.shiftKey ? ROTATE_BIG_STEP_DEG : ROTATE_STEP_DEG;
-      this.rotateBy(event.code === 'Comma' ? -step : step);
+      this.rotateBy(event.code === 'ArrowLeft' ? -step : step);
       return;
     }
-    this.handlePlainKey(event, key);
+    if (event.code === 'ArrowUp' || event.code === 'ArrowDown') {
+      event.preventDefault();
+      this.setWidth(this.settings.width + (event.code === 'ArrowUp' ? 1 : -1));
+      return;
+    }
+    // Harfler fiziksel tusa gore okunur: Turkce Q ve diger duzenlerde ayni tus calisir.
+    const letter = /^Key[A-Z]$/.test(event.code) ? event.code.slice(3).toLowerCase() : null;
+    this.handlePlainKey(event, letter ?? key);
   }
 
   /** Degistiricisiz tek tus kisayollari. */
@@ -782,19 +873,15 @@ class Editor {
       this.selectTool(toolItem.name);
     } else if (VALUE_KEYS[key] !== undefined) {
       this.setValue(VALUE_KEYS[key]);
-    } else if (key === '[') {
-      this.setWidth(this.settings.width - 1);
-    } else if (key === ']') {
-      this.setWidth(this.settings.width + 1);
-    } else if (key === 'x') {
+    } else if (key === 'c') {
       this.setFilled(!this.settings.filled);
     } else if (key === 'f') {
       this.view.fit();
     } else if (key === '0') {
       this.view.setRotation(0);
-    } else if (key === '+' || key === '=') {
+    } else if (key === 'z' || key === '+') {
       this.zoomCenter(ZOOM_STEP);
-    } else if (key === '-') {
+    } else if (key === 'x' || key === '-') {
       this.zoomCenter(1 / ZOOM_STEP);
     } else {
       return;

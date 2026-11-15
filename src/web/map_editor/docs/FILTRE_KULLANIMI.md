@@ -4,14 +4,16 @@
 
 ## İş akışı
 
-1. **Profil (F1).** `nav2_params_file` parametresindeki dosya otomatik okunur; yoksa "Nav2 dosyası yükle…" ya da formla elle gir ve "Profili kaydet" (`maps/robot_profile.yaml`). Boş alan uydurulmaz. `T` aracı footprint'i imlecin altında haritayla aynı ölçekte çizer (içteki çember inscribed, dıştaki circumscribed).
+1. **Profil (F1).** `nav2_params_file` parametresindeki dosya otomatik okunur; yoksa "Nav2 dosyası yükle…" ya da formla elle gir ve "Profili kaydet" (`maps/robot_profile.yaml`). Boş alan uydurulmaz. `Y` aracı footprint'i imlecin altında haritayla aynı ölçekte çizer (içteki çember inscribed, dıştaki circumscribed).
 2. **Baseline.** Harita yüklenince rapor otomatik hesaplanır; sonraki fark ve erişim kaybı bu yüklü revizyona göredir.
 3. **F2 küçük iz silme.** Mavi = muhtemel mobilya ayağı (seçili değil, korunur), turuncu = insan izi, kırmızı = tekil nokta. `K` koruma fırçasıyla boyadığın alan hiç aday olmaz (Shift: sil).
-4. **F3 duvar boşluğu.** Yalnız robotun geçemeyeceği darlıktaki boşluklar aday olur; kapılar olmaz. Elle için `W` sanal duvar: iki tık, uçlar duvara yapışır, kapı genişliğinde açıklık uyarılır, haritaya mı keepout bölgesine mi yazılacağı her seferinde sorulur (keepout için `purpose: keepout` katmanı gerekir).
-5. **F4 dış sızıntı.** `S` ile iç alana tohum koy (yoksa en büyük boş bölge). İç alana bağlı olmayan boş bölgeler tek tek aday olur (toplu kabul yok). Aday çıkmıyorsa `O` ile "burası dış" noktası koy: iç alanla bağlıysa cyan **sızıntı yolu** kapatılmamış açıklığı gösterir. Sarı çizgiler unknown'a açık kenarlardır.
+4. **F3 duvar boşluğu.** Yalnız robotun geçemeyeceği darlıktaki boşluklar aday olur; kapılar olmaz. Elle için `S` sanal duvar: iki tık, uçlar duvara yapışır, kapı genişliğinde açıklık uyarılır, haritaya mı keepout bölgesine mi yazılacağı her seferinde sorulur (keepout için `purpose: keepout` katmanı gerekir).
+5. **F4 dış sızıntı.** `T` ile iç alana tohum koy (yoksa en büyük boş bölge). İç alana bağlı olmayan boş bölgeler aday olur (gerçek ama kapalı odalar da çıkabilir; seçmeden önce listeye bak). Aday çıkmıyorsa `D` ile "burası dış" noktası koy: iç alanla bağlıysa cyan **sızıntı yolu** kapatılmamış açıklığı gösterir. Sarı çizgiler unknown'a açık kenarlardır.
 6. **F5 iç cep.** Oda ortasındaki küçük unknown lekeler boş yapılır; büyük veya duvar içi unknown aday olmaz.
 7. **Rapor.** Kırmızı: ulaşılamayan bölge, erişim kaybı, çıkmaz sokak. Sarı: dar geçit, yüksek maliyet, duvar kaybı/yakını değişim. Katmanlar rapor kartındaki onay kutularıyla açılır (fark, costmap önizleme dahil).
 8. **Kaydet.** Diyalog raporu gösterir. Kırmızı uyarı varsa onay kutusu zorunludur; onay `edits.json`'a yazılır. Etkinleştirirken kırmızı raporlu revizyon ayrıca uyarılır.
+
+Aday listelerinde **Tümünü seç / Hiçbiri / Tersine çevir** bulunur. Kısayollar Türkçe Q düzeninde doğrudan basılan tuşlardır (harfler fiziksel tuşa göre okunur): `↑ ↓` kalınlık, `← →` döndürme (Shift: 15°), `Z X F` yakınlaş / uzaklaş / sığdır, `C` dolu/çerçeve. Sağ panel sol kenarından sürüklenerek genişletilir (çift tık: sıfırla).
 
 ## Kayıt çıktısı
 

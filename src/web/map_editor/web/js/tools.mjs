@@ -145,7 +145,7 @@ export class PanTool extends Tool {
 
   /** Ipucu. */
   hint() {
-    return 'Sürükleyerek kaydır. Her araçta Boşluk tuşu basılıyken veya orta tuşla da kaydırabilirsin.';
+    return 'Sürükle: kaydır. Boşluk veya orta tuş her araçta kaydırır.';
   }
 }
 
@@ -230,8 +230,8 @@ export class BrushTool extends Tool {
   /** Ipucu. */
   hint() {
     return this.eraser
-      ? 'Sürükleyerek sil. Silgi hücreleri her zaman “Boş” yapar. Boyut: [ ve ]'
-      : 'Sürükleyerek seçili değeri boya. Boyut: [ ve ]';
+      ? 'Sürükle: “Boş” yap. Boyut: ↑ ↓'
+      : 'Sürükle: seçili değeri boya. Boyut: ↑ ↓';
   }
 }
 
@@ -335,7 +335,7 @@ export class LineTool extends DragShapeTool {
 
   /** Ipucu. */
   hint() {
-    return 'Sürükleyerek çizgi çek. Shift: 45° yönlere kilitle. Kalınlık: [ ve ]';
+    return 'Sürükle: çizgi. Shift: 45°. Kalınlık: ↑ ↓';
   }
 }
 
@@ -442,8 +442,7 @@ export class RectTool extends DragShapeTool {
 
   /** Ipucu. */
   hint() {
-    return 'Sürükleyerek dikdörtgen çiz. Shift: kare. X: dolu / çerçeve. Görünüm döndürülmüşse '
-      + 'dikdörtgen ekrana hizalı çizilir (önce "Hizala" ile duvara hizala).';
+    return 'Sürükle: dikdörtgen. Shift: kare. C: dolu / çerçeve. Ekrana hizalı çizilir (önce A ile hizala).';
   }
 }
 
@@ -573,8 +572,7 @@ export class PolygonTool extends Tool {
 
   /** Ipucu. */
   hint() {
-    return 'Tıklayarak köşe ekle. Bitirmek için ilk köşeye tıkla, çift tıkla, sağ tıkla '
-      + 'veya Enter’a bas. Backspace: son köşeyi sil. Esc: iptal. Shift: 45°.';
+    return 'Tık: köşe. Bitir: ilk köşe, çift tık, sağ tık veya Enter. Backspace: geri. Esc: iptal. Shift: 45°.';
   }
 }
 
@@ -596,8 +594,7 @@ export class FillTool extends Tool {
 
   /** Ipucu. */
   hint() {
-    return 'Tıkla: aynı değerdeki bitişik bölgeyi seçili değerle doldur. '
-      + 'Dikkat: duvarda boşluk varsa dolgu taşabilir, Ctrl+Z ile geri al.';
+    return 'Tık: bitişik aynı değerli alanı doldur. Duvarda boşluk varsa taşar (Ctrl+Z).';
   }
 }
 
@@ -691,9 +688,7 @@ export class AlignTool extends Tool {
 
   /** Ipucu. */
   hint() {
-    return 'Bir duvar veya koridor kenarı boyunca iki noktaya tıkla; görünüm o kenar yatay '
-      + '(ya da dikey) olacak şekilde döner. Harita değişmez, yalnızca bakış açısı. '
-      + 'Döndürme: , ve . (Shift ile 15°), sıfırla: 0';
+    return 'Duvar kenarında iki noktaya tık: görünüm o kenar yatay olacak şekilde döner. Harita değişmez. ← →: döndür, 0: sıfırla.';
   }
 }
 
@@ -865,8 +860,7 @@ export class ZonePolygonTool extends ZoneDrawTool {
 
   /** Ipucu. */
   hint() {
-    return 'Seçili bölge katmanına çokgen bölge çiz: tıklayarak köşe ekle; ilk köşeye tıkla, '
-      + 'çift tıkla, sağ tıkla veya Enter ile bitir. Backspace: son köşe. Esc: iptal. Shift: 45°.';
+    return 'Tık: köşe. Bitir: ilk köşe, çift tık, sağ tık veya Enter. Backspace: geri. Esc: iptal. Shift: 45°.';
   }
 }
 
@@ -952,8 +946,7 @@ export class ZoneRectTool extends ZoneDrawTool {
 
   /** Ipucu. */
   hint() {
-    return 'Seçili bölge katmanına sürükleyerek dikdörtgen bölge çiz. Shift: kare. '
-      + 'Görünüm döndürülmüşse ekrana hizalı çizilir.';
+    return 'Sürükle: dikdörtgen bölge. Shift: kare.';
   }
 }
 
@@ -1144,8 +1137,7 @@ export class SelectTool extends Tool {
 
   /** Ipucu. */
   hint() {
-    return 'Bölgeye tıkla: seç. İçinden sürükle: taşı. Köşe kutusunu sürükle: şekli değiştir. '
-      + 'Kenara çift tıkla: köşe ekle. Köşeye sağ tıkla: köşe sil. Delete: bölgeyi sil. Esc: bırak.';
+    return 'Tık: seç. İçinden sürükle: taşı. Köşeyi sürükle: şekil. Kenara çift tık: köşe ekle. Köşeye sağ tık: sil. Delete: bölgeyi sil.';
   }
 }
 

@@ -58,13 +58,13 @@
       <div id="brush-cursor" class="brush-cursor" hidden></div>
       <div id="map-canvas" class="map-surface"></div>
       <div class="zoom-controls">
-        <button class="icon-btn" id="rotate-left-btn" type="button" title="Sola döndür 15° (Shift: 1°) · kısayol , ve Shift+,"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+        <button class="icon-btn" id="rotate-left-btn" type="button" title="Sola döndür (←, Shift: 15°)"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
         <button class="rotation-label" id="rotation-label" type="button" title="Görünüm açısı · tıkla veya 0: sıfırla">0°</button>
-        <button class="icon-btn" id="rotate-right-btn" type="button" title="Sağa döndür 15° (Shift: 1°) · kısayol . ve Shift+."><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
+        <button class="icon-btn" id="rotate-right-btn" type="button" title="Sağa döndür (→, Shift: 15°)"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
         <span class="zoom-sep"></span>
-        <button class="icon-btn" id="zoom-out-btn" type="button" title="Uzaklaş (-)"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+        <button class="icon-btn" id="zoom-out-btn" type="button" title="Uzaklaş (X)"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
         <span id="zoom-label">100%</span>
-        <button class="icon-btn" id="zoom-in-btn" type="button" title="Yakınlaş (+)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="icon-btn" id="zoom-in-btn" type="button" title="Yakınlaş (Z)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
         <button class="icon-btn" id="fit-btn" type="button" title="Sığdır (F)"><svg viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/></svg></button>
       </div>
       <div class="empty-state" id="empty-state" hidden>
@@ -78,12 +78,14 @@
       </div>
     </main>
 
+    <div class="panel-resizer" id="panel-resizer" role="separator" aria-orientation="vertical" title="Sürükle: paneli genişlet / daralt · çift tık: sıfırla"></div>
     <aside class="panel">
-      <section class="analysis-section" id="analysis-section"></section>
-      <section class="zones-section">
+      <header class="panel-head" id="panel-head"></header>
+      <section class="analysis-section" id="analysis-section" data-modes="analysis"></section>
+      <section class="zones-section" data-modes="zone">
         <h2>Bölgeler <button class="mini-btn" id="add-layer-btn" type="button" title="Yeni bölge katmanı">+ Katman</button></h2>
         <ul class="layer-list" id="layer-list"></ul>
-        <p class="muted" id="layers-empty">Henüz bölge katmanı yok. “+ Katman” ile girilmez bölge, güvenli bölge gibi bir katman aç; sonra Bölge kipinde (<kbd>M</kbd>) <kbd>P</kbd> (çokgen) veya <kbd>R</kbd> (dikdörtgen) ile çiz.</p>
+        <p class="muted" id="layers-empty" title="Girilmez, güvenli gibi bir katman aç; sonra P (çokgen) veya R (dikdörtgen) ile çiz.">Katman yok. “+ Katman” ile ekle.</p>
         <div class="zone-editor" id="zone-editor" hidden>
           <h3>Seçili bölge</h3>
           <label class="stack"><span>Ad</span><input id="zone-name" maxlength="120" placeholder="örn. şarj istasyonu önü"></label>
@@ -94,7 +96,7 @@
           <button class="btn danger" type="button" id="zone-delete">Bölgeyi sil</button>
         </div>
       </section>
-      <section class="pixel-section">
+      <section class="pixel-section" data-modes="pixel">
         <h2>Değer</h2>
         <div class="value-picker" id="value-picker">
           <button type="button" data-value="0"><span class="swatch occupied"></span>Dolu<kbd>1</kbd></button>
@@ -102,55 +104,48 @@
           <button type="button" data-value="205"><span class="swatch unknown"></span>Bilinmeyen<kbd>3</kbd></button>
         </div>
       </section>
-      <section class="pixel-section">
-        <h2>Kalınlık <span class="hint-inline"><kbd>[</kbd> <kbd>]</kbd></span></h2>
+      <section class="pixel-section" data-modes="pixel analysis">
+        <h2>Kalınlık <span class="hint-inline"><kbd>↑</kbd> <kbd>↓</kbd></span></h2>
         <div class="row">
           <input type="range" id="width-range" min="1" max="60" value="3">
           <input type="number" id="width-number" min="1" max="200" value="3">
         </div>
         <p class="muted" id="width-meters"></p>
       </section>
-      <section class="pixel-section">
-        <h2>Şekil <span class="hint-inline"><kbd>X</kbd></span></h2>
+      <section class="pixel-section" data-modes="pixel">
+        <h2 title="Dikdörtgen ve çokgen için">Şekil <span class="hint-inline"><kbd>C</kbd></span></h2>
         <div class="segmented" id="fill-mode">
           <button type="button" data-filled="true">Dolu</button>
           <button type="button" data-filled="false">Çerçeve</button>
         </div>
-        <p class="muted">Dikdörtgen ve çokgen için.</p>
       </section>
-      <section>
-        <h2 id="tool-title">Araç</h2>
-        <p id="tool-hint" class="hint"></p>
+      <section data-modes="pixel zone analysis">
+        <h2 id="tool-title" title="">Araç</h2>
       </section>
-      <section>
+      <section data-modes="pixel zone analysis">
         <h2>Revizyon</h2>
         <dl class="info" id="revision-info"></dl>
       </section>
-      <section>
+      <section data-modes="pixel zone analysis">
         <details>
           <summary>Kısayollar</summary>
           <table class="shortcuts">
-            <tr><td><kbd>H</kbd></td><td>El (kaydır)</td></tr>
-            <tr><td><kbd>B</kbd> / <kbd>E</kbd></td><td>Fırça / Silgi</td></tr>
-            <tr><td><kbd>L</kbd> / <kbd>R</kbd> / <kbd>P</kbd></td><td>Çizgi / Dikdörtgen / Çokgen</td></tr>
-            <tr><td><kbd>G</kbd></td><td>Kova</td></tr>
+            <tr><td><kbd>H</kbd> <kbd>B</kbd> <kbd>E</kbd></td><td>El · Fırça · Silgi</td></tr>
+            <tr><td><kbd>L</kbd> <kbd>R</kbd> <kbd>P</kbd> <kbd>G</kbd></td><td>Çizgi · Dikdörtgen · Çokgen · Kova</td></tr>
             <tr><td><kbd>A</kbd></td><td>Hizala (duvara göre döndür)</td></tr>
-            <tr><td><kbd>V</kbd></td><td>Bölge seç / taşı / köşe düzenle</td></tr>
-            <tr><td><kbd>M</kbd></td><td>Piksel / Bölge kipi</td></tr>
-            <tr><td><kbd>N</kbd></td><td>Analiz kipi (filtreler, doğrulama)</td></tr>
-            <tr><td><kbd>K</kbd> <kbd>S</kbd> <kbd>O</kbd> <kbd>W</kbd> <kbd>T</kbd></td><td>Analiz: koruma / tohum / dış nokta / sanal duvar / footprint</td></tr>
-            <tr><td><kbd>R</kbd> / <kbd>P</kbd></td><td>Kipe göre dikdörtgen / çokgen</td></tr>
-            <tr><td><kbd>Delete</kbd></td><td>Seçili bölgeyi sil</td></tr>
-            <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>Görünümü döndür 1° (Shift: 15°)</td></tr>
+            <tr><td><kbd>V</kbd></td><td>Bölge seç / taşı (Bölge kipi: <kbd>R</kbd> <kbd>P</kbd> çizer)</td></tr>
+            <tr><td><kbd>K</kbd> <kbd>T</kbd> <kbd>D</kbd> <kbd>S</kbd> <kbd>Y</kbd></td><td>Analiz: koruma · tohum · dış nokta · sanal duvar · footprint</td></tr>
+            <tr><td><kbd>M</kbd> <kbd>N</kbd></td><td>Piksel ↔ Bölge · Analiz kipi</td></tr>
+            <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Dolu · Boş · Bilinmeyen</td></tr>
+            <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Kalınlık artır / azalt</td></tr>
+            <tr><td><kbd>C</kbd></td><td>Dolu / çerçeve</td></tr>
+            <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Görünümü döndür (Shift: 15°)</td></tr>
             <tr><td><kbd>0</kbd></td><td>Döndürmeyi sıfırla</td></tr>
-            <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Dolu / Boş / Bilinmeyen</td></tr>
-            <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Kalınlık −/+</td></tr>
-            <tr><td><kbd>Boşluk</kbd> + sürükle</td><td>Kaydır</td></tr>
-            <tr><td>Tekerlek</td><td>Yakınlaş / uzaklaş</td></tr>
-            <tr><td><kbd>F</kbd></td><td>Sığdır</td></tr>
+            <tr><td><kbd>Z</kbd> <kbd>X</kbd> <kbd>F</kbd></td><td>Yakınlaş · Uzaklaş · Sığdır</td></tr>
+            <tr><td><kbd>Boşluk</kbd></td><td>Basılıyken sürükle: kaydır</td></tr>
             <tr><td><kbd>Shift</kbd></td><td>45° / kare kilidi</td></tr>
-            <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Geri al / Yinele</td></tr>
-            <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Kaydet</td></tr>
+            <tr><td><kbd>Delete</kbd></td><td>Seçili bölgeyi sil</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> <kbd>Y</kbd> <kbd>S</kbd></td><td>Geri al · Yinele · Kaydet</td></tr>
           </table>
         </details>
       </section>

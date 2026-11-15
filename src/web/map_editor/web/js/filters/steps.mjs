@@ -11,12 +11,12 @@ import { findLeaks, LEAK_DEFAULTS } from './leaks.mjs';
 import { findPockets, POCKET_DEFAULTS } from './pockets.mjs';
 import { findSpeckles, SPECKLE_DEFAULTS } from './speckles.mjs';
 
-/** Adim kayitlari; bulk false ise toplu secim dugmesi gosterilmez (F4: bolge bolge karar). */
+/** Adim kayitlari. */
 export const STEPS = {
   f2: {
     id: 'f2',
     title: 'F2 · Küçük iz silme',
-    help: 'Boş alandaki izole gürültüyü siler; masa/sandalye ayağı gibi kümelenenler seçili gelmez.',
+    help: 'Boş alandaki izole gürültüyü siler. Kümelenen noktalar (masa ayağı) seçili gelmez. K: koruma fırçası.',
     defaults: SPECKLE_DEFAULTS,
     params: [
       { key: 'max_speckle_area_m2', label: 'En büyük iz alanı', unit: 'm²', step: 0.005, min: 0.0025 },
@@ -34,7 +34,7 @@ export const STEPS = {
   f3: {
     id: 'f3',
     title: 'F3 · Duvar boşluğu kapatma',
-    help: 'Yalnız robotun geçemeyeceği darlıktaki boşlukları kapatır; kapılara dokunmaz. Elle çizim için Sanal duvar aracı (W).',
+    help: 'Duvardaki dar boşlukları kapatır (robotun geçemeyeceği darlıkta); kapılara dokunmaz. Elle: S sanal duvar.',
     defaults: GAP_DEFAULTS,
     params: [
       { key: 'max_gap_m', label: 'En büyük boşluk', unit: 'm', step: 0.05, min: 0.05 },
@@ -50,20 +50,20 @@ export const STEPS = {
   f4: {
     id: 'f4',
     title: 'F4 · Dış sızıntı temizliği',
-    help: 'İç alana bağlı olmayan boş bölgeleri unknown yapar. İç alanı Tohum aracıyla (S) seç; sızıntı yolu için Dış nokta aracı (O).',
+    help: 'İç alana bağlı olmayan boş bölgeleri unknown yapar. T: iç alan tohumu, D: dış nokta (sızıntı yolu).',
     defaults: LEAK_DEFAULTS,
     params: [
       { key: 'max_open_edge_m', label: 'Açık kenar uyarı sınırı', unit: 'm', step: 0.05, min: 0.05 },
       { key: 'clear_outer_occupied', label: 'Dış dolu yapıları da aday yap', unit: '', type: 'boolean' },
     ],
     categories: { leak: 'Dış boş bölge', outer_occ: 'Dış dolu yapı (varsayılan korunur)' },
-    bulk: false,
+    bulk: true,
     run: findLeaks,
   },
   f5: {
     id: 'f5',
     title: 'F5 · İç unknown cep doldurma',
-    help: 'Oda ortasındaki küçük taranmamış lekeleri boş yapar. Büyük taranmamış alanlar aday olmaz.',
+    help: 'Oda içindeki küçük taranmamış lekeleri boş yapar.',
     defaults: POCKET_DEFAULTS,
     params: [
       { key: 'max_pocket_area_m2', label: 'En büyük cep alanı', unit: 'm²', step: 0.05, min: 0.0025 },

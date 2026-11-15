@@ -44,8 +44,7 @@ export class StepCard {
       return h('label', { className: 'an-row' }, h('span', { text: `${spec.label}${spec.unit ? ` [${spec.unit}]` : ''}` }), input);
     });
     return h('details', { className: 'an-card step-card', dataset: { step: this.step.id } },
-      h('summary', { text: this.step.title }),
-      h('p', { className: 'muted', text: this.step.help }),
+      h('summary', { text: this.step.title, title: this.step.help }),
       ...rows,
       h('div', { className: 'row an-buttons' },
         h('button', { className: 'mini-btn', type: 'button', text: 'Aday bul', onClick: () => this.handlers.onFind(this) }),
@@ -78,7 +77,7 @@ export class StepCard {
     this.selected = new Set();
     this.stale = true;
     this.list.replaceChildren();
-    this.setStatus('Harita değişti; adaylar eskidi. Yeniden “Aday bul”.');
+    this.setStatus('Adaylar eski; yeniden bul.');
     this.updateApply();
   }
 
@@ -97,9 +96,16 @@ export class StepCard {
   /** Aday listesini kategorilere ayirarak cizer. */
   renderList() {
     const total = this.candidates.length;
-    this.setStatus(total === 0 ? 'Aday yok.' : `${total} aday. İşaretli olanlar uygulanır; hiçbir şey otomatik değişmez.`);
+    this.setStatus(total === 0 ? 'Aday yok.' : `${total} aday`);
     const groups = Object.entries(this.step.categories).map(([key, label]) => this.renderGroup(key, label));
-    this.list.replaceChildren(...groups.filter(Boolean));
+    const bar = total === 0 ? null : h('div', { className: 'an-listbar' },
+      h('button', { className: 'link-btn', type: 'button', text: 'Tümünü seç', onClick: () => this.setAll(() => true) }),
+      ' · ',
+      h('button', { className: 'link-btn', type: 'button', text: 'Hiçbiri', onClick: () => this.setAll(() => false) }),
+      ' · ',
+      h('button', { className: 'link-btn', type: 'button', text: 'Tersine çevir',
+        onClick: () => this.setAll((candidate) => !this.selected.has(candidate.id)) }));
+    this.list.replaceChildren(...[bar, ...groups].filter(Boolean));
     this.updateApply();
   }
 
@@ -120,13 +126,21 @@ export class StepCard {
       return h('li', { onClick: (event) => { if (event.target !== box) this.handlers.onFocus(candidate); } },
         box, h('span', { text: ` ${k + 1}. ${describeCandidate(candidate)}` }));
     });
-    const bulk = this.step.bulk ? h('span', { className: 'an-bulk' },
+    const bulk = Object.keys(this.step.categories).length > 1 ? h('span', { className: 'an-bulk' },
       h('button', { className: 'link-btn', type: 'button', text: 'hepsi', onClick: () => this.setGroup(items, checkboxes, true) }),
       ' · ',
       h('button', { className: 'link-btn', type: 'button', text: 'hiçbiri', onClick: () => this.setGroup(items, checkboxes, false) })) : null;
     const more = items.length > MAX_ROWS_PER_CATEGORY
       ? h('li', { className: 'muted', text: `… ve ${items.length - MAX_ROWS_PER_CATEGORY} aday daha (yalnız ilk ${MAX_ROWS_PER_CATEGORY} listelenir)` }) : null;
     return h('div', { className: 'an-group' }, h('h4', {}, `${label} (${items.length}) `, bulk), h('ul', {}, ...rows, more));
+  }
+
+  /** Tum adaylarin secimini kural fonksiyonuna gore yeniden belirler ve listeyi tazeler. */
+  setAll(rule) {
+    const next = new Set(this.candidates.filter(rule).map((candidate) => candidate.id));
+    this.selected = next;
+    this.renderList();
+    this.handlers.onSelection(this);
   }
 
   /** Bir kategorideki tum adaylari secer veya birakir. */

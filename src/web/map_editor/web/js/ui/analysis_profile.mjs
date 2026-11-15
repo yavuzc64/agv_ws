@@ -82,15 +82,15 @@ export class ProfileCard {
   async load() {
     try {
       const data = await api.getProfile();
-      this.setRaw(data.raw, data.source === 'manual' ? 'elle kaydedilmiş profil'
-        : data.source === 'nav2_params' ? `Nav2 dosyası: ${data.nav2_params_file}` : 'profil yok');
+      this.setRaw(data.raw, data.source === 'manual' ? 'elle kaydedilmiş'
+        : data.source === 'nav2_params' ? 'Nav2 dosyası' : 'yok', data.nav2_params_file);
     } catch (error) {
       this.status.textContent = error.message;
     }
   }
 
   /** Ham profili forma yazar ve turetilmis degerleri yeniler. */
-  setRaw(raw, sourceText) {
+  setRaw(raw, sourceText, detail = '') {
     this.raw = { ...emptyRawProfile(), ...raw };
     this.footprintInput.value = this.raw.footprint ? JSON.stringify(this.raw.footprint) : '';
     for (const [key] of NUMBER_FIELDS) {
@@ -99,7 +99,8 @@ export class ProfileCard {
     for (const [key] of BOOLEAN_FIELDS) {
       this.inputs[key].value = this.raw[key] === null ? '' : String(this.raw[key]);
     }
-    this.status.textContent = `Kaynak: ${sourceText}. Varsayılan değer uydurulmaz; boş alan ilgili özelliği kapatır.`;
+    this.status.textContent = `Kaynak: ${sourceText}`;
+    this.status.title = `${detail ? `${detail}\n` : ''}Varsayılan değer uydurulmaz; boş alan ilgili özelliği kapatır.`;
     this.refresh();
   }
 
@@ -141,7 +142,7 @@ export class ProfileCard {
     ];
     this.derived.replaceChildren(...rows.flatMap(([term, value]) => [h('dt', { text: term }), h('dd', { text: value })]));
     this.warning.hidden = p.can_reach;
-    this.warning.textContent = p.can_reach ? '' : `F6 analizi kapalı, eksik: ${p.missing.join('; ')}`;
+    this.warning.textContent = p.can_reach ? '' : `Analiz kapalı, eksik: ${p.missing.join('; ')}`;
     this.onChange(p);
   }
 
@@ -154,7 +155,7 @@ export class ProfileCard {
     }
     try {
       const data = await api.parseProfile(await file.text());
-      this.setRaw(data.raw, `yüklenen dosya ${file.name} (henüz kaydedilmedi)`);
+      this.setRaw(data.raw, `${file.name} (kaydedilmedi)`);
     } catch (error) {
       this.status.textContent = error.message;
     }
@@ -164,7 +165,8 @@ export class ProfileCard {
   async save() {
     try {
       await api.saveProfile(this.raw);
-      this.status.textContent = 'Profil kaydedildi (maps/robot_profile.yaml).';
+      this.status.textContent = 'Profil kaydedildi.';
+      this.status.title = 'maps/robot_profile.yaml';
     } catch (error) {
       this.status.textContent = error.message;
     }

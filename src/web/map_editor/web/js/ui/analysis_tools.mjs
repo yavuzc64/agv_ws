@@ -88,8 +88,7 @@ export class ProtectTool extends Tool {
 
   /** Ipucu. */
   hint() {
-    return 'Boyadığın alandaki hiçbir hücre F2-F5 adayı olmaz (kolon, direk gibi gerçek engelleri koru). '
-      + 'Shift ile boya: sil. Boyut: [ ve ]';
+    return 'Boyanan alan F2-F5 adayı olmaz (kolon, direk). Shift: sil. Boyut: ↑ ↓';
   }
 }
 
@@ -126,8 +125,7 @@ export class SeedTool extends PointListTool {
 
   /** Ipucu. */
   hint() {
-    return 'İç alan tohumu: bina içinde boş bir noktaya tıkla (birden fazla olabilir). Shift+tık yakındakini siler. '
-      + 'Tohum yoksa en büyük boş bölge iç alan sayılır.';
+    return 'Bina içinde boş bir noktaya tık. Shift+tık: yakındakini sil. Tohum yoksa en büyük boş bölge iç alandır.';
   }
 }
 
@@ -140,8 +138,7 @@ export class OutsideTool extends PointListTool {
 
   /** Ipucu. */
   hint() {
-    return 'Bina dışında kalması gereken boş bir noktaya tıkla; iç alanla bağlıysa sızıntı yolu çizilir. '
-      + 'Shift+tık yakındakini siler.';
+    return 'Bina dışı bir boş noktaya tık: iç alanla bağlıysa sızıntı yolu çizilir. Shift+tık: sil.';
   }
 }
 
@@ -212,8 +209,7 @@ export class WallTool extends Tool {
 
   /** Ipucu. */
   hint() {
-    return 'İki noktaya tıkla; uçlar en yakın duvara yapışır. Robotun geçebileceği genişlikte bir açıklık '
-      + 'kapatılıyorsa uyarılırsın. Yazmadan önce haritaya mı keepout bölgesine mi yazılacağı sorulur.';
+    return 'İki noktaya tık; uçlar duvara yapışır. Kapı genişliğinde açıklıkta uyarır. Haritaya mı keepout’a mı yazılacağı sorulur.';
   }
 }
 
@@ -273,7 +269,6 @@ export class FootprintTool extends Tool {
 
   /** Ipucu. */
   hint() {
-    return 'Robot footprint’i imlecin altında (haritayla aynı ölçekte; içteki çember inscribed, dıştaki '
-      + 'circumscribed yarıçap). Koridor ve kapı genişliğini ölçmek için kullan.';
+    return 'Robot footprint’i imlecin altında (iç çember inscribed, dış çember circumscribed). Koridor ve kapı ölçmek için.';
   }
 }
