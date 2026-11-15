@@ -32,6 +32,7 @@ ice aktarilir, kendilerine dokunulmaz.
 """
 
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -41,7 +42,8 @@ import tempfile
 import threading
 
 from map_editor.core.map_files import (
-    load_map, MAP_IMAGE_NAME, MAP_YAML_NAME, MapMeta, save_map, write_yaml_atomic)
+    load_map, MAP_IMAGE_NAME, MAP_YAML_NAME, MapMeta, save_map, trinary_labels,
+    write_yaml_atomic)
 from map_editor.core.pgm import GrayImage
 from map_editor.core.zones import empty_zones, mask_meta, rasterize_layer, validate_zones
 import yaml
@@ -55,6 +57,8 @@ SOURCE_META_NAME = 'source.yaml'
 ACTIVE_NAME = 'active.yaml'
 ACTIVATION_LOG_NAME = 'activation_log.yaml'
 ZONES_NAME = 'zones.yaml'
+EDITS_NAME = 'edits.json'
+MAX_EDITS_BYTES = 2 * 1024 * 1024
 MASKS_DIR_NAME = 'masks'
 MASK_INDEX_NAME = 'index.yaml'
 MAX_NOTE_LENGTH = 500
@@ -69,6 +73,10 @@ class StoreError(ValueError):
 
 class NotFoundError(StoreError):
     """Istenen harita veya revizyon yoksa atilir."""
+
+
+class ConflictError(StoreError):
+    """Kayit onay gerektiren bir uyari tasiyorsa (kirmizi rapor onaysiz) atilir."""
 
 
 def _now_iso() -> str:
@@ -343,7 +351,8 @@ class MapStore:
         return validate_zones(yaml.safe_load(path.read_text(encoding='utf-8')))
 
     def save_revision(self, map_id: str, parent: str, image: GrayImage, note: str,
-                      operations: list | dict, zones: dict | None = None) -> dict:
+                      operations: list | dict, zones: dict | None = None,
+                      edits: dict | None = None) -> dict:
         """Duzenlenmis goruntuyu yeni bir revizyon olarak kaydeder.
 
         Ust revizyon en son revizyon degilse (baska biri arada kaydetmisse) kayit yine
@@ -356,15 +365,21 @@ class MapStore:
             note: Kullanici notu.
             operations: Arayuzun kaydettigi cizim islemleri (gecmis icin saklanir).
             zones: Bolge belgesi; None ise ust revizyonun bolgeleri aynen tasinir.
+            edits: Filtre / dogrulama kaydi (edits.json'a yazilir); None ise yazilmaz.
 
         Returns:
             Yeni revizyonun revision.yaml icerigi.
+
+        Raises:
+            ConflictError: Rapor kirmizi uyari tasiyor ve onay verilmemisse.
+            StoreError: Yazilan harita yeniden okununca etiketler degisiyorsa (round-trip).
         """
         meta, parent_image = self.load_revision(map_id, parent)
         zones = self.load_zones(map_id, parent) if zones is None else validate_zones(zones)
         if (image.width, image.height) != (parent_image.width, parent_image.height):
             raise StoreError('goruntu boyutu ust revizyonla ayni olmali')
         note = str(note or '').strip()[:MAX_NOTE_LENGTH]
+        edits_record = self._build_edits(map_id, parent, image, edits)
         revisions_dir = self._map_dir(map_id) / 'revisions'
         with self._write_lock:
             latest = self.latest_revision(map_id)
@@ -380,14 +395,92 @@ class MapStore:
             staging = Path(tempfile.mkdtemp(dir=revisions_dir, prefix='.tmp-'))
             try:
                 save_map(staging, meta, image)
+                self._verify_round_trip(staging, image)
                 self._write_zones(staging, zones, meta, image)
                 (staging / OPERATIONS_NAME).write_text(json.dumps(operations))
+                if edits_record is not None:
+                    (staging / EDITS_NAME).write_text(
+                        json.dumps(edits_record, indent=1, ensure_ascii=False), encoding='utf-8')
                 write_yaml_atomic(staging / REVISION_META_NAME, record)
                 os.rename(staging, revisions_dir / revision)
             except BaseException:
                 shutil.rmtree(staging, ignore_errors=True)
                 raise
         return record
+
+    def _build_edits(self, map_id: str, parent: str, image: GrayImage,
+                     edits: dict | None) -> dict | None:
+        """Gelen filtre kaydini denetler ve edits.json icerigini hazirlar.
+
+        Args:
+            map_id: Harita kimligi.
+            parent: Ust revizyon.
+            image: Kaydedilecek goruntu.
+            edits: Tarayicinin gonderdigi kayit; None ise kayit yazilmaz.
+
+        Returns:
+            Sunucu alanlariyla (hash, tarih) zenginlestirilmis kayit veya None.
+
+        Raises:
+            ConflictError: Kirmizi rapor onaysizsa.
+        """
+        if edits is None:
+            return None
+        if not isinstance(edits, dict):
+            raise StoreError('edits bir nesne olmali')
+        try:
+            encoded = json.dumps(edits)
+        except (TypeError, ValueError) as error:
+            raise StoreError('edits JSON olarak yazilamiyor') from error
+        if len(encoded) > MAX_EDITS_BYTES:
+            raise StoreError('edits cok buyuk')
+        report = edits.get('report')
+        if isinstance(report, dict) and report.get('red') and not edits.get('approved_red'):
+            raise ConflictError(
+                'Raporda kirmizi uyari var; kaydetmek icin acik onay gerekir (approved_red)')
+        raw_pgm = self._map_dir(map_id) / RAW_REVISION / MAP_IMAGE_NAME
+        return {
+            'version': 1,
+            'created': _now_iso(),
+            'parent': parent,
+            'raw_pgm_sha256': hashlib.sha256(raw_pgm.read_bytes()).hexdigest(),
+            'saved_pixels_sha256': hashlib.sha256(image.pixels).hexdigest(),
+            **edits,
+        }
+
+    @staticmethod
+    def _verify_round_trip(directory: Path, image: GrayImage) -> None:
+        """Yazilan haritayi yeniden okuyup her hucrenin etiketinin ayni kaldigini denetler.
+
+        Args:
+            directory: Hazirlanan revizyon klasoru (map.yaml + map.pgm yazilmis).
+            image: Yazilmasi beklenen goruntu.
+
+        Raises:
+            StoreError: Herhangi bir hucrenin etiketi degismisse.
+        """
+        meta, reloaded = load_map(directory / MAP_YAML_NAME)
+        if (reloaded.width, reloaded.height) != (image.width, image.height) or \
+                trinary_labels(reloaded.pixels, meta) != trinary_labels(image.pixels, meta):
+            raise StoreError('round-trip testi basarisiz: yazilan harita beklenenle ayni degil')
+
+    def load_edits_summary(self, map_id: str, revision: str) -> dict | None:
+        """Revizyonun edits.json'undan etkinlestirme uyarisi icin kisa ozet verir.
+
+        Args:
+            map_id: Harita kimligi.
+            revision: raw veya rNNNN.
+
+        Returns:
+            level, red ve approved_red alanlari; kayit yoksa None.
+        """
+        path = self._revision_dir(map_id, revision) / EDITS_NAME
+        if not path.is_file():
+            return None
+        record = json.loads(path.read_text(encoding='utf-8'))
+        report = record.get('report') or {}
+        return {'level': report.get('level'), 'red': bool(report.get('red')),
+                'approved_red': bool(record.get('approved_red'))}
 
     @staticmethod
     def _write_zones(directory: Path, zones: dict, meta: MapMeta, image: GrayImage) -> None:

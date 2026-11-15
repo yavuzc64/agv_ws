@@ -69,7 +69,7 @@ function viewAlignedCorners(view, start, end) {
 }
 
 /** Tum araclarin ortak, bos davranisli tabani. */
-class Tool {
+export class Tool {
   /** Araci editore baglar. */
   constructor(editor) {
     this.editor = editor;

@@ -67,3 +67,12 @@ export function bytesToBase64(bytes) {
   }
   return btoa(binary);
 }
+
+/** Robot profili: elle kayit varsa o, yoksa Nav2 param dosyasindan, yoksa bos. */
+export const getProfile = () => request('GET', '/api/profile');
+
+/** Yuklenen Nav2 param dosyasi metninden ham profil cikarir. */
+export const parseProfile = (yamlText) => request('POST', '/api/profile/parse', { yaml_text: yamlText });
+
+/** Ham profili maps_dir/robot_profile.yaml dosyasina yazar. */
+export const saveProfile = (raw) => request('POST', '/api/profile', { raw });

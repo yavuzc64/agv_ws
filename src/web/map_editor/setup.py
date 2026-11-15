@@ -31,6 +31,8 @@ setup(
         ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
         ('share/' + package_name + '/web', glob('web/*.html') + glob('web/*.css')),
         ('share/' + package_name + '/web/js', glob('web/js/*.mjs')),
+        ('share/' + package_name + '/web/js/filters', glob('web/js/filters/*.mjs')),
+        ('share/' + package_name + '/web/js/ui', glob('web/js/ui/*.mjs')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,

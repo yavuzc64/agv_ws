@@ -6,6 +6,10 @@
  */
 
 import * as api from './api.mjs';
+import { AnalysisPanel } from './ui/analysis_panel.mjs';
+import {
+  FootprintTool, OutsideTool, ProtectTool, SeedTool, WallTool,
+} from './ui/analysis_tools.mjs';
 import { deleteDraft, loadDraft, saveDraft } from './drafts.mjs';
 import { EditRecorder, FREE, Grid, OCCUPIED, UNKNOWN, VALUE_NAMES } from './grid.mjs';
 import { History } from './history.mjs';
@@ -34,6 +38,12 @@ const TOOLBAR = [
   { name: 'select', label: 'Bölge seç', key: 'V', mode: 'zone', zone: true, icon: '<path d="M5 3l14 8-6 1.5L10 19z"/>' },
   { name: 'zone-polygon', label: 'Bölge çokgeni', key: 'P', mode: 'zone', zone: true, icon: '<path d="M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z" stroke-dasharray="3 2.5"/><circle cx="12" cy="3" r="1.6"/><circle cx="20.5" cy="9.2" r="1.6"/><circle cx="3.5" cy="9.2" r="1.6"/>' },
   { name: 'zone-rect', label: 'Bölge dikdörtgeni', key: 'R', mode: 'zone', zone: true, icon: '<rect x="4" y="6" width="16" height="12" rx="1" stroke-dasharray="3 2.5"/><circle cx="4" cy="6" r="1.6"/><circle cx="20" cy="18" r="1.6"/>' },
+  null,
+  { name: 'protect', label: 'Koruma fırçası', key: 'K', mode: 'analysis', icon: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>' },
+  { name: 'seed', label: 'İç alan tohumu', key: 'S', mode: 'analysis', icon: '<circle cx="12" cy="12" r="3"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>' },
+  { name: 'outside', label: 'Dış nokta', key: 'O', mode: 'analysis', icon: '<circle cx="12" cy="12" r="7" stroke-dasharray="3 3"/><path d="M9 9l6 6M15 9l-6 6"/>' },
+  { name: 'wall', label: 'Sanal duvar', key: 'W', mode: 'analysis', icon: '<path d="M4 18L20 6"/><path d="M4 14v8M20 2v8"/>' },
+  { name: 'footprint', label: 'Footprint imleci', key: 'T', mode: 'analysis', icon: '<rect x="5" y="5" width="14" height="14" rx="1"/><circle cx="12" cy="12" r="9" stroke-dasharray="2 3"/>' },
   null,
   { name: 'align', label: 'Hizala', key: 'A', icon: '<path d="M3 20L21 4"/><path d="M3 12h18" stroke-dasharray="2 3"/><path d="M16 4h5v5"/>' },
 ];
@@ -190,6 +200,7 @@ class Editor {
       zonesCanvas: $('zones-canvas'),
       overlayCanvas: $('overlay-canvas'),
       cursorElement: $('brush-cursor'),
+      extraLayers: [$('analysis-layer')],
     });
     this.view.drawOverlay = (ctx, view) => Boolean(this.tool && this.tool.drawOverlay(ctx, view));
     this.view.zonesSource = () => ({
@@ -221,6 +232,11 @@ class Editor {
       select: new SelectTool(this),
       'zone-polygon': new ZonePolygonTool(this),
       'zone-rect': new ZoneRectTool(this),
+      protect: new ProtectTool(this),
+      seed: new SeedTool(this),
+      outside: new OutsideTool(this),
+      wall: new WallTool(this),
+      footprint: new FootprintTool(this),
     };
     this.tool = null;
     this.toolName = null;
@@ -247,6 +263,9 @@ class Editor {
     this.bindKeyboard();
     this.bindDialogs();
     this.bindZonesPanel();
+    this.analysis = new AnalysisPanel(this, {
+      section: $('analysis-section'), layer: $('analysis-layer'), toast,
+    });
     this.selectTool(this.tools[stored.tool] ? stored.tool : 'brush');
     this.applySettingsToPanel();
     this.updateEditState();
@@ -334,6 +353,7 @@ class Editor {
     if (entry) {
       this.history.push(entry);
       this.changeCounter += 1;
+      this.analysis.onEdited();
     }
     this.updateEditState();
     this.view.requestRender();
@@ -521,7 +541,7 @@ class Editor {
     if (mode === this.mode) {
       return;
     }
-    const fallback = mode === 'zone' ? 'select' : 'brush';
+    const fallback = { zone: 'select', analysis: 'pan' }[mode] ?? 'brush';
     this.mode = mode;
     const current = TOOLBAR.find((entry) => entry && entry.name === this.toolName);
     if (current && current.mode && current.mode !== mode) {
@@ -540,9 +560,12 @@ class Editor {
     }
     document.body.dataset.mode = this.mode;
     const layer = this.mode === 'zone' ? this.activeZoneLayer({ warn: false }) : null;
-    $('mode-banner').textContent = this.mode === 'zone'
-      ? `BÖLGE KİPİ · katman: ${layer ? layer.name : 'yok (+ Katman ile aç)'}`
-      : 'PİKSEL KİPİ · harita hücreleri';
+    const banners = {
+      zone: `BÖLGE KİPİ · katman: ${layer ? layer.name : 'yok (+ Katman ile aç)'}`,
+      analysis: 'ANALİZ KİPİ · filtreler ve doğrulama',
+      pixel: 'PİKSEL KİPİ · harita hücreleri',
+    };
+    $('mode-banner').textContent = banners[this.mode];
     let lastVisible = null;
     for (const element of toolbar.children) {
       if (element.classList.contains('tool-btn')) {
@@ -753,6 +776,8 @@ class Editor {
     const toolItem = matches.find((item) => !item.mode || item.mode === this.mode) ?? matches[0];
     if (key === 'm') {
       this.setMode(this.mode === 'zone' ? 'pixel' : 'zone');
+    } else if (key === 'n') {
+      this.setMode(this.mode === 'analysis' ? 'pixel' : 'analysis');
     } else if (toolItem) {
       this.selectTool(toolItem.name);
     } else if (VALUE_KEYS[key] !== undefined) {
@@ -1007,6 +1032,7 @@ class Editor {
     this.baseRevision = draft.baseRevision;
     this.restoredOperations = draft.operations;
     this.history.markUnsaved();
+    this.analysis.onEdited();
     // loadRevision taslagi sildi; geri yuklenen durum hemen yeniden yazilir.
     this.draftCounter = -1;
     await this.saveDraftNow();
@@ -1082,6 +1108,7 @@ class Editor {
     await deleteDraft(this.mapId);
     this.grid = new Grid(data.width, data.height, api.base64ToBytes(data.pixels_b64));
     this.zones = data.zones ?? emptyZones();
+    this.revisionEdits = data.edits ?? null;
     this.selectedZone = null;
     this.draggedZone = null;
     if (!findLayer(this.zones, this.activeLayerId)) {
@@ -1106,6 +1133,7 @@ class Editor {
     this.applySettingsToPanel();
     this.zonesChanged();
     this.updateEditState();
+    this.analysis.onMapLoaded();
   }
 
   // ---- Duzenleme --------------------------------------------------------------------
@@ -1141,6 +1169,9 @@ class Editor {
       this.view.updateRegion(entry.bounds);
     }
     this.changeCounter += 1;
+    if (entry.kind !== 'zones') {
+      this.analysis.onEdited();
+    }
     this.updateEditState();
   }
 
@@ -1463,10 +1494,15 @@ class Editor {
   // ---- Kaydetme ve etkinlestirme ----------------------------------------------------
 
   /** Kaydet diyalogunu acar. */
-  openSaveDialog() {
+  async openSaveDialog() {
     if (!this.grid || !this.history.isDirty()) {
       return;
     }
+    await this.analysis.ensureFresh();
+    const gate = this.analysis.gateInfo();
+    $('save-report-text').textContent = gate.text;
+    $('save-approve-row').hidden = !gate.red;
+    $('save-approve-red').checked = false;
     $('save-parent').textContent = `Üst revizyon: ${this.revision}. Eski revizyonlar silinmez.`;
     const warning = $('save-branch-warning');
     warning.hidden = this.mapInfo.latest === this.revision;
@@ -1480,6 +1516,11 @@ class Editor {
 
   /** Izgarayi yeni revizyon olarak kaydeder. */
   async save(note) {
+    const gate = this.analysis.gateInfo();
+    const approvedRed = $('save-approve-red').checked;
+    if (gate.red && !approvedRed) {
+      throw new Error('Raporda kırmızı uyarı var; kaydetmek için onay kutusunu işaretle.');
+    }
     const record = await api.saveRevision(this.mapId, {
       parent: this.revision,
       note,
@@ -1488,7 +1529,9 @@ class Editor {
       pixels_b64: api.bytesToBase64(this.grid.data),
       operations: this.collectOperations(),
       zones: this.zones,
+      edits: this.analysis.buildEdits(approvedRed),
     });
+    this.revisionEdits = { level: gate.report ? gate.report.level : null, red: gate.red, approved_red: approvedRed };
     this.history.markSaved();
     await deleteDraft(this.mapId);
     this.draftSavedAt = null;
@@ -1509,9 +1552,12 @@ class Editor {
     if (!this.grid || this.history.isDirty()) {
       return;
     }
+    const redNote = this.revisionEdits && this.revisionEdits.red
+      ? ` DİKKAT: bu revizyonun kayıt raporunda kırmızı uyarı var (${this.revisionEdits.approved_red ? 'kaydederken onaylandı' : 'onaysız'}).`
+      : '';
     const ok = await this.confirm(`${this.revision} etkinleştirilsin mi?`,
       `Nav2'nin okuduğu ${this.mapId}/map.yaml bu revizyona yönlendirilecek. `
-      + 'Çalışan navigasyon yeni haritayı bir sonraki açılışında kullanır. Eski revizyonlar silinmez.',
+      + `Çalışan navigasyon yeni haritayı bir sonraki açılışında kullanır. Eski revizyonlar silinmez.${redNote}`,
       'Etkinleştir');
     if (!ok) {
       return;

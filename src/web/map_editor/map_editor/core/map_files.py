@@ -73,6 +73,38 @@ class MapMeta:
         }
 
 
+LABEL_OCCUPIED = 0
+LABEL_FREE = 1
+LABEL_UNKNOWN = 2
+
+
+def trinary_labels(pixels: bytes, meta: MapMeta) -> bytes:
+    """Pikselleri map_server trinary mantigiyla dolu (0), bos (1) veya bilinmeyen (2) yapar.
+
+    Editor negate 0 ile calisir: p = (255 - v) / 255; p > occupied_thresh dolu,
+    p < free_thresh bos.
+    Tarayicidaki web/js/filters/labels.mjs ile ayni olmalidir. Jazzy nav2_map_server ile
+    256 degerin tamami karsilastirildi (2026-11-15), fark yok.
+
+    Args:
+        pixels: negate 0 bicimindeki piksel degerleri.
+        meta: Harita esikleri.
+
+    Returns:
+        Piksel basina bir etiket baytli dizi.
+    """
+    table = bytearray(256)
+    for value in range(256):
+        probability = (255 - value) / 255
+        if probability > meta.occupied_thresh:
+            table[value] = LABEL_OCCUPIED
+        elif probability < meta.free_thresh:
+            table[value] = LABEL_FREE
+        else:
+            table[value] = LABEL_UNKNOWN
+    return pixels.translate(bytes(table))
+
+
 def write_atomic(path: Path, content: bytes) -> None:
     """Dosyayi once gecici adla yazip sonra yerine tasir.
 

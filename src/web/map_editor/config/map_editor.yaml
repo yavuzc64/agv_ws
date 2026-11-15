@@ -4,3 +4,4 @@ map_editor:
     bind_address: "0.0.0.0"     # Dinlenecek adres; 0.0.0.0 robotla ayni agdaki her bilgisayara acar
     port: 8080                  # HTTP portu (0-65535); 0 bos bir port secer
     web_root: ""                # Statik dosya klasoru; bos ise kurulu paketin share/map_editor/web'i
+    nav2_params_file: "~/agv_ws/src/navigation/navigation/config/nav2_params.yaml"  # Robot profili (footprint, inflation) buradan okunur; bos ise form/yukleme

@@ -25,7 +25,7 @@ JS_TEST_DIR = Path(__file__).resolve().parents[1] / 'js'
 @pytest.mark.skipif(shutil.which('node') is None, reason='node kurulu degil')
 def test_js_core() -> None:
     """test/js altindaki node:test dosyalari gecer."""
-    files = sorted(str(path) for path in JS_TEST_DIR.glob('*.test.mjs'))
+    files = sorted(str(path) for path in JS_TEST_DIR.rglob('*.test.mjs'))
     result = subprocess.run(
         ['node', '--test', *files], capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr

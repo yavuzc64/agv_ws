@@ -91,12 +91,13 @@ export class MapView {
    * Gorunumu sahne ogelerine baglar.
    *
    * surface: isaretci olaylarini alan, sahneyi kaplayan oge (boyut buradan okunur).
-   * layer: parca canvas'larinin kabi. gridCanvas: izgara/sinir/eksen. overlayCanvas:
+   * layer: parca canvas'larinin kabi. extraLayers: ayni kamera donusumunu alan ek kaplar (analiz). gridCanvas: izgara/sinir/eksen. overlayCanvas:
    * sekil onizlemeleri. cursorElement: firca imleci.
    */
-  constructor({ surface, layer, gridCanvas, zonesCanvas, overlayCanvas, cursorElement }) {
+  constructor({ surface, layer, gridCanvas, zonesCanvas, overlayCanvas, cursorElement, extraLayers = [] }) {
     this.surface = surface;
     this.layer = layer;
+    this.extraLayers = extraLayers;
     this.gridCanvas = gridCanvas;
     this.gridCtx = gridCanvas.getContext('2d');
     this.zonesCanvas = zonesCanvas;
@@ -390,7 +391,11 @@ export class MapView {
   applyLayerTransform() {
     const c = Math.cos(this.rotation) * this.scale;
     const s = Math.sin(this.rotation) * this.scale;
-    this.layer.style.transform = `matrix(${c}, ${s}, ${-s}, ${c}, ${this.offsetX}, ${this.offsetY})`;
+    const transform = `matrix(${c}, ${s}, ${-s}, ${c}, ${this.offsetX}, ${this.offsetY})`;
+    this.layer.style.transform = transform;
+    for (const extra of this.extraLayers) {
+      extra.style.transform = transform;
+    }
   }
 
   /** Kamera donusumunu (piksel orani dahil) baglama uygular. */

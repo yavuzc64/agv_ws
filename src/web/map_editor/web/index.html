@@ -29,6 +29,8 @@
           <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg>Harita pikselleri</button>
         <button type="button" class="mode-btn" data-mode="zone">
           <svg viewBox="0 0 24 24"><path d="M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z" stroke-dasharray="3 2.5"/></svg>Bölgeler</button>
+        <button type="button" class="mode-btn" data-mode="analysis" title="Filtreler ve doğrulama (N)">
+          <svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Analiz</button>
       </div>
       <div class="spacer"></div>
       <button id="new-map-btn" class="btn ghost" type="button">Yeni harita</button>
@@ -49,6 +51,7 @@
     <main class="stage" id="stage">
       <div id="mode-banner" class="mode-banner" aria-live="polite"></div>
       <div id="map-layer" class="map-layer" aria-hidden="true"></div>
+      <div id="analysis-layer" class="map-layer analysis-layer" aria-hidden="true"></div>
       <canvas id="grid-canvas" class="stage-canvas" aria-hidden="true"></canvas>
       <canvas id="zones-canvas" class="stage-canvas" aria-hidden="true"></canvas>
       <canvas id="overlay-canvas" class="stage-canvas" aria-hidden="true"></canvas>
@@ -76,6 +79,7 @@
     </main>
 
     <aside class="panel">
+      <section class="analysis-section" id="analysis-section"></section>
       <section class="zones-section">
         <h2>Bölgeler <button class="mini-btn" id="add-layer-btn" type="button" title="Yeni bölge katmanı">+ Katman</button></h2>
         <ul class="layer-list" id="layer-list"></ul>
@@ -133,6 +137,8 @@
             <tr><td><kbd>A</kbd></td><td>Hizala (duvara göre döndür)</td></tr>
             <tr><td><kbd>V</kbd></td><td>Bölge seç / taşı / köşe düzenle</td></tr>
             <tr><td><kbd>M</kbd></td><td>Piksel / Bölge kipi</td></tr>
+            <tr><td><kbd>N</kbd></td><td>Analiz kipi (filtreler, doğrulama)</td></tr>
+            <tr><td><kbd>K</kbd> <kbd>S</kbd> <kbd>O</kbd> <kbd>W</kbd> <kbd>T</kbd></td><td>Analiz: koruma / tohum / dış nokta / sanal duvar / footprint</td></tr>
             <tr><td><kbd>R</kbd> / <kbd>P</kbd></td><td>Kipe göre dikdörtgen / çokgen</td></tr>
             <tr><td><kbd>Delete</kbd></td><td>Seçili bölgeyi sil</td></tr>
             <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>Görünümü döndür 1° (Shift: 15°)</td></tr>
@@ -169,6 +175,8 @@
         <span>Not (ne değişti?)</span>
         <textarea id="save-note" rows="3" maxlength="500" placeholder="örn. koridordaki lidar gürültüsü temizlendi"></textarea>
       </label>
+      <p class="an-savereport" id="save-report-text"></p>
+      <label class="an-inline" id="save-approve-row" hidden><input type="checkbox" id="save-approve-red"> Kırmızı uyarıları gördüm, yine de kaydet (onay edits.json'a yazılır)</label>
       <p class="error" data-error></p>
       <div class="dialog-actions">
         <button class="btn ghost" type="button" data-close>Vazgeç</button>
@@ -242,6 +250,21 @@
       <div class="dialog-actions">
         <button class="btn ghost" type="button" id="confirm-cancel" data-close>Vazgeç</button>
         <button class="btn primary" type="submit" id="confirm-ok">Tamam</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="wall-dialog">
+    <form method="dialog">
+      <h2>Sanal duvar nereye yazılsın?</h2>
+      <p id="wall-summary" class="muted"></p>
+      <p id="wall-door" class="an-warning" hidden></p>
+      <p><b>Haritaya çiz:</b> hücreler dolu olur; AMCL de görür. Cam duvar gibi lidarın içinden geçtiği yerlerde AMCL eşleşmesini bozabilir.</p>
+      <p><b>Keepout bölgesi:</b> haritaya dokunulmaz, AMCL etkilenmez; yalnızca robotta Nav2 keepout filtresi kullanılıyorsa anlamlıdır. <i>purpose: keepout</i> katmanı gerekir.</p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="submit" value="cancel">Vazgeç</button>
+        <button class="btn" type="submit" value="keepout">Keepout bölgesi</button>
+        <button class="btn primary" type="submit" value="map">Haritaya çiz</button>
       </div>
     </form>
   </dialog>

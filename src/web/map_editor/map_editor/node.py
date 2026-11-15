@@ -58,11 +58,16 @@ class MapEditorNode(Node):
             'web_root', '',
             ParameterDescriptor(
                 description='Statik dosya klasoru; bos ise paketin share/web')).value
+        nav2_params_file = self.declare_parameter(
+            'nav2_params_file', '',
+            ParameterDescriptor(
+                description='Robot profili icin Nav2 param dosyasi; bos ise form/yukleme')).value
         if not web_root:
             web_root = str(Path(get_package_share_directory('map_editor')) / 'web')
 
         store = MapStore(Path(maps_dir))
-        self.server = create_server(EditorApi(store), Path(web_root), bind_address, port)
+        self.server = create_server(
+            EditorApi(store, nav2_params_file), Path(web_root), bind_address, port)
         self.port = self.server.server_address[1]
         self._thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self._thread.start()

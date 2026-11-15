@@ -23,8 +23,12 @@ Yollar:
     GET  /api/maps/<id>                            revizyonlar, etkin ve en son revizyon
     GET  /api/maps/<id>/revisions/<rev>            metadata + base64 piksel
     POST /api/maps/<id>/revisions  {parent, note, width, height, pixels_b64, operations,
-                                    zones (istege bagli; yoksa ust revizyonunki)}
+                                    zones (istege bagli; yoksa ust revizyonunki),
+                                    edits (istege bagli; filtre/dogrulama kaydi, edits.json)}
     POST /api/maps/<id>/active     {revision}
+    GET  /api/profile                              robot profili (elle kayit > Nav2 dosyasi)
+    POST /api/profile/parse {yaml_text}            yuklenen Nav2 dosyasindan ham profil
+    POST /api/profile      {raw}                   profili maps_dir/robot_profile.yaml'a yazar
 """
 
 import base64
@@ -36,7 +40,9 @@ import re
 
 from map_editor.core.map_files import FREE_VALUE, MapFileError, OCCUPIED_VALUE, UNKNOWN_VALUE
 from map_editor.core.pgm import GrayImage, PgmError
-from map_editor.core.store import MapStore, NotFoundError, StoreError
+from map_editor.core.profile import (
+    load_profile, parse_nav2_params, ProfileError, save_profile, validate_raw)
+from map_editor.core.store import ConflictError, MapStore, NotFoundError, StoreError
 from map_editor.core.zones import ZoneError
 
 FILL_VALUES = {'free': FREE_VALUE, 'occupied': OCCUPIED_VALUE, 'unknown': UNKNOWN_VALUE}
@@ -71,13 +77,15 @@ class ApiResponse:
 class EditorApi:
     """Editor API'sinin yonlendiricisi ve istek dogrulayicisi."""
 
-    def __init__(self, store: MapStore) -> None:
+    def __init__(self, store: MapStore, nav2_params_file: str = '') -> None:
         """Depoya baglanir.
 
         Args:
             store: Harita deposu.
+            nav2_params_file: Robot profili icin Nav2 param dosyasi yolu; bos olabilir.
         """
         self.store = store
+        self.nav2_params_file = nav2_params_file
 
     def handle(self, method: str, path: str, body: bytes) -> ApiResponse:
         """Bir istegi isler; beklenen hatalari 4xx cevaba cevirir.
@@ -98,7 +106,9 @@ class EditorApi:
             return ApiResponse(405, {'error': 'desteklenmeyen yontem'})
         except NotFoundError as error:
             return ApiResponse(404, {'error': str(error)})
-        except (StoreError, MapFileError, PgmError, ZoneError) as error:
+        except ConflictError as error:
+            return ApiResponse(409, {'error': str(error)})
+        except (StoreError, MapFileError, PgmError, ZoneError, ProfileError) as error:
             return ApiResponse(400, {'error': str(error)})
 
     def _route_get(self, path: str) -> dict:
@@ -116,6 +126,8 @@ class EditorApi:
                 'importable': self.store.list_importable(),
                 'maps_dir': str(self.store.maps_dir),
             }
+        if path == '/api/profile':
+            return load_profile(self.store.maps_dir, self.nav2_params_file)
         match = _REVISION_ROUTE.match(path)
         if match:
             return self._get_revision(*match.groups())
@@ -139,6 +151,11 @@ class EditorApi:
                 _require(data, 'source', str), _require(data, 'map_id', str))
         if path == '/api/maps/new':
             return self._create_blank(data)
+        if path == '/api/profile/parse':
+            return {'raw': parse_nav2_params(_require(data, 'yaml_text', str)),
+                    'source': 'nav2_params_upload'}
+        if path == '/api/profile':
+            return save_profile(self.store.maps_dir, validate_raw(data.get('raw')))
         match = _REVISIONS_ROUTE.match(path)
         if match:
             return self._save_revision(match.group(1), data)
@@ -182,6 +199,7 @@ class EditorApi:
             'meta': meta.to_dict(),
             'pixels_b64': base64.b64encode(image.pixels).decode('ascii'),
             'zones': self.store.load_zones(map_id, revision),
+            'edits': self.store.load_edits_summary(map_id, revision),
         }
 
     def _create_blank(self, data: dict) -> dict:
@@ -225,7 +243,7 @@ class EditorApi:
             raise StoreError('operations liste veya nesne olmali')
         return self.store.save_revision(
             map_id, _require(data, 'parent', str), image, str(data.get('note', '')), operations,
-            data.get('zones'))
+            data.get('zones'), data.get('edits'))
 
 
 def _parse_json(body: bytes) -> dict:
