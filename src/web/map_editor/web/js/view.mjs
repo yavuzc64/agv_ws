@@ -17,8 +17,10 @@
  *      degisince yalnizca kabin CSS donusumu degisir (yeniden boyama yok); duzenleme
  *      yalnizca dokundugu parcalari gunceller.
  *   2. Izgara/sinir/eksen canvas'i: yalnizca kamera degisince cizilir.
- *   3. Onizleme canvas'i: yalnizca sekil araci istediginde cizilir.
- *   4. Firca imleci: CSS ile tasinan bir HTML ogesi; imlec hareketi hicbir sey boyamaz.
+ *   3. Bolge canvas'i: yalnizca kamera veya bolgeler degisince cizilir; surukleme
+ *      sirasinda tasinan bolge bu katmandan cikarilip onizlemede cizilir.
+ *   4. Onizleme canvas'i: yalnizca arac istediginde cizilir.
+ *   5. Firca imleci: CSS ile tasinan bir HTML ogesi; imlec hareketi hicbir sey boyamaz.
  */
 
 import { FREE, OCCUPIED, UNKNOWN } from './grid.mjs';
@@ -41,6 +43,10 @@ const TILE_SIZE = 256;
  * kenar yumusatmasiyla cizilir; ortusen ayni icerik sac teli gibi bosluklari gizler.
  */
 const TILE_OVERLAP = 1;
+/** Bolge dolgusunun saydamligi (0-1). */
+const ZONE_FILL_ALPHA = 0.28;
+/** Bolge adinin yazilacagi en kucuk ekran boyu [piksel]. */
+const ZONE_LABEL_MIN_PX = 60;
 /** Bu acidan kucuk dondurme sifir sayilir [rad]; tamsayi hucre yolu kullanilir. */
 export const ROTATION_EPSILON_RAD = 1e-6;
 
@@ -88,11 +94,15 @@ export class MapView {
    * layer: parca canvas'larinin kabi. gridCanvas: izgara/sinir/eksen. overlayCanvas:
    * sekil onizlemeleri. cursorElement: firca imleci.
    */
-  constructor({ surface, layer, gridCanvas, overlayCanvas, cursorElement }) {
+  constructor({ surface, layer, gridCanvas, zonesCanvas, overlayCanvas, cursorElement }) {
     this.surface = surface;
     this.layer = layer;
     this.gridCanvas = gridCanvas;
     this.gridCtx = gridCanvas.getContext('2d');
+    this.zonesCanvas = zonesCanvas;
+    this.zonesCtx = zonesCanvas.getContext('2d');
+    this.zonesSource = null;
+    this.zonesDirty = true;
     this.overlayCanvas = overlayCanvas;
     this.overlayCtx = overlayCanvas.getContext('2d');
     this.cursorElement = cursorElement;
@@ -175,7 +185,7 @@ export class MapView {
   resize() {
     const ratio = window.devicePixelRatio || 1;
     this.updateCanvasRect();
-    for (const canvas of [this.gridCanvas, this.overlayCanvas]) {
+    for (const canvas of [this.gridCanvas, this.zonesCanvas, this.overlayCanvas]) {
       canvas.width = Math.max(1, Math.round(this.canvasRect.width * ratio));
       canvas.height = Math.max(1, Math.round(this.canvasRect.height * ratio));
     }
@@ -322,6 +332,12 @@ export class MapView {
     this.cursorElement.hidden = true;
   }
 
+  /** Bolge katmaninin bir sonraki karede yeniden cizilmesini ister. */
+  requestZonesRender() {
+    this.zonesDirty = true;
+    this.scheduleFrame();
+  }
+
   /** Onizleme katmaninin bir sonraki karede yeniden cizilmesini ister. */
   requestRender() {
     this.overlayDirty = true;
@@ -357,7 +373,12 @@ export class MapView {
       this.stats.cameraUpdates += 1;
       this.applyLayerTransform();
       this.drawGridLayer();
+      this.zonesDirty = true;
       this.overlayDirty = true;
+    }
+    if (this.zonesDirty) {
+      this.zonesDirty = false;
+      this.drawZonesLayer();
     }
     if (this.overlayDirty) {
       this.overlayDirty = false;
@@ -396,6 +417,71 @@ export class MapView {
     const ratio = window.devicePixelRatio || 1;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     this.drawOriginAxes(ctx);
+  }
+
+  /** Gorunur katmanlardaki bolgeleri cizer; surukleme sirasinda tasinan bolgeyi atlar. */
+  drawZonesLayer() {
+    const ctx = this.zonesCtx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.zonesCanvas.width, this.zonesCanvas.height);
+    const source = this.zonesSource ? this.zonesSource() : null;
+    if (!source || !this.meta) {
+      return;
+    }
+    const ratio = window.devicePixelRatio || 1;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    for (const layer of source.zones.layers) {
+      if (layer.visible === false) {
+        continue;
+      }
+      const dimmed = Boolean(source.activeLayerId) && layer.id !== source.activeLayerId;
+      for (const zone of layer.zones) {
+        const hidden = source.hidden && source.hidden.layerId === layer.id
+          && source.hidden.zoneId === zone.id;
+        if (!hidden) {
+          this.drawZone(ctx, zone.polygon, layer.color, { dimmed, label: zone.name || layer.name });
+        }
+      }
+    }
+  }
+
+  /** Tek bir bolgeyi (metre koseleriyle) verilen renkte doldurur, kenarlar ve adini yazar. */
+  drawZone(ctx, polygon, color, { dimmed = false, label = '', width = 1.5, dash = null } = {}) {
+    const points = polygon.map(([x, y]) => {
+      const cell = this.worldToCell(x, y);
+      return this.cellToScreen(cell.x, cell.y);
+    });
+    ctx.beginPath();
+    points.forEach((p, k) => (k === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.globalAlpha = dimmed ? ZONE_FILL_ALPHA / 2 : ZONE_FILL_ALPHA;
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.globalAlpha = dimmed ? 0.5 : 1;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash ?? []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
+    const spanX = Math.max(...xs) - Math.min(...xs);
+    const spanY = Math.max(...ys) - Math.min(...ys);
+    if (label && spanX >= ZONE_LABEL_MIN_PX && spanY >= ZONE_LABEL_MIN_PX / 3) {
+      const cx = xs.reduce((a, v) => a + v, 0) / xs.length;
+      const cy = ys.reduce((a, v) => a + v, 0) / ys.length;
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(10, 14, 20, 0.75)';
+      ctx.strokeText(label, cx, cy);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, cx, cy);
+      ctx.textAlign = 'start';
+      ctx.textBaseline = 'alphabetic';
+    }
   }
 
   /** Onizleme katmanini temizler ve aracin onizlemesini cizer; bos katmani tekrar silmez. */

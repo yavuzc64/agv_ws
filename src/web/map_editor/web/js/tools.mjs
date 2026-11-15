@@ -17,6 +17,7 @@ import {
   stampDisc, strokePolygon, strokeRect,
 } from './raster.mjs';
 import { VALUE_COLORS } from './view.mjs';
+import { hitTestZone, nearestEdge } from './zones.mjs';
 
 /** Cokgeni kapatmak icin ilk koseye tiklama yaricapi [ekran pikseli]. */
 const CLOSE_RADIUS_PX = 10;
@@ -452,6 +453,7 @@ export class PolygonTool extends Tool {
   constructor(editor) {
     super(editor);
     this.cursor = 'crosshair';
+    this.acceptsRightClick = true;
     this.points = [];
     this.hover = null;
   }
@@ -703,4 +705,456 @@ function drawLabel(ctx, x, y, text) {
   ctx.fillRect(x, y - 14, width, 20);
   ctx.fillStyle = '#e2e8f0';
   ctx.fillText(text, x + 5, y + 1);
+}
+
+// ---- Bolge araclari ------------------------------------------------------------------
+//
+// Bolge araclari izgarayi degistirmez; editor uzerinden bolge belgesini degistirir:
+//   editor.zones, editor.activeZoneLayer(), editor.addZone(polygonMeters),
+//   editor.updateZone(ref, polygonMeters, action), editor.deleteZone(ref),
+//   editor.selectedZone, editor.selectZone(ref), editor.setDraggedZone(ref | null).
+// Koseler map cercevesinde metredir; ekrana view.worldToCell + cellToScreen ile cevrilir.
+
+/** Secim tutamaci yakalama yaricapi [ekran pikseli]. */
+const HANDLE_RADIUS_PX = 8;
+/** Kenara cift tiklayarak kose ekleme yakalama mesafesi [ekran pikseli]. */
+const EDGE_PICK_PX = 8;
+
+/** Surekli hucre noktasini map cercevesinde [x, y] metreye cevirir. */
+function cellPointToWorld(view, point) {
+  const world = view.cellToWorld(point.x, point.y);
+  return [world.x, world.y];
+}
+
+/** map cercevesindeki [x, y] metre noktasinin ekran konumunu verir. */
+function worldToScreen(view, [x, y]) {
+  const cell = view.worldToCell(x, y);
+  return view.cellToScreen(cell.x, cell.y);
+}
+
+/** Bolge cizim araclarinin ortak tabani: aktif katman yoksa uyarir. */
+class ZoneDrawTool extends Tool {
+  /** Arac imlecini ayarlar. */
+  constructor(editor) {
+    super(editor);
+    this.cursor = 'crosshair';
+  }
+
+  /** Aktif katmani verir; yoksa kullaniciyi uyarir ve null dondurur. */
+  requireLayer() {
+    return this.editor.activeZoneLayer({ warn: true });
+  }
+}
+
+/** Tiklayarak kose eklenen bolge cokgeni. */
+export class ZonePolygonTool extends ZoneDrawTool {
+  /** Bos kose listesiyle baslar. */
+  constructor(editor) {
+    super(editor);
+    this.points = [];
+    this.hover = null;
+  }
+
+  /** Kose ekler; ilk koseye tiklama veya sag tik bitirir. */
+  onDown(cell, event) {
+    if (this.points.length === 0 && !this.requireLayer()) {
+      return;
+    }
+    if (event.button === 2) {
+      this.finish();
+      return;
+    }
+    let point = { ...cell.point };
+    if (this.points.length >= 3 && this.isNearFirst(point)) {
+      this.finish();
+      return;
+    }
+    if (cell.shift && this.points.length > 0) {
+      point = snapPointInView(this.editor.view, this.points.at(-1), point);
+    }
+    this.points.push(point);
+    this.editor.requestRender();
+  }
+
+  /** Imlec ilk koseye yakinsa true. */
+  isNearFirst(point) {
+    const view = this.editor.view;
+    const first = view.cellToScreen(this.points[0].x, this.points[0].y);
+    const here = view.cellToScreen(point.x, point.y);
+    return Math.hypot(first.x - here.x, first.y - here.y) <= CLOSE_RADIUS_PX;
+  }
+
+  /** Onizleme icin imleci tutar. */
+  onMove(cell) {
+    this.hover = { ...cell.point };
+    if (this.points.length > 0) {
+      this.editor.requestRender();
+    }
+  }
+
+  /** Cift tiklama bitirir. */
+  onDoubleClick() {
+    this.finish();
+  }
+
+  /** Enter bitirir, Esc iptal eder, Backspace son koseyi siler. */
+  onKey(event) {
+    if (this.points.length === 0) {
+      return false;
+    }
+    if (event.key === 'Enter') {
+      this.finish();
+    } else if (event.key === 'Escape') {
+      this.cancel();
+    } else if (event.key === 'Backspace') {
+      this.points.pop();
+      this.editor.requestRender();
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  /** Cokgeni aktif katmana bolge olarak ekler; cift tiklamanin tekrar koselerini ayiklar. */
+  finish() {
+    const view = this.editor.view;
+    const points = this.points.filter((p, k, all) => k === 0
+      || Math.hypot(p.x - all[k - 1].x, p.y - all[k - 1].y) > 0.25);
+    this.points = [];
+    this.editor.requestRender();
+    if (points.length < 3) {
+      return;
+    }
+    this.editor.addZone(points.map((p) => cellPointToWorld(view, p)));
+  }
+
+  /** Yarim cokgeni siler. */
+  cancel() {
+    this.points = [];
+    this.editor.requestRender();
+  }
+
+  /** Koseleri ve imlece giden kenari katman renginde cizer. */
+  drawOverlay(ctx, view) {
+    if (this.points.length === 0) {
+      return false;
+    }
+    const layer = this.editor.activeZoneLayer();
+    const color = layer ? layer.color : ACCENT;
+    const screen = this.points.map((p) => view.cellToScreen(p.x, p.y));
+    if (this.hover) {
+      screen.push(view.cellToScreen(this.hover.x, this.hover.y));
+    }
+    ctx.beginPath();
+    screen.forEach((p, k) => (k === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.globalAlpha = 0.25;
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = color;
+    for (const [k, p] of screen.slice(0, this.points.length).entries()) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, k === 0 ? 5 : 3.5, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    return true;
+  }
+
+  /** Ipucu. */
+  hint() {
+    return 'Seçili bölge katmanına çokgen bölge çiz: tıklayarak köşe ekle; ilk köşeye tıkla, '
+      + 'çift tıkla, sağ tıkla veya Enter ile bitir. Backspace: son köşe. Esc: iptal. Shift: 45°.';
+  }
+}
+
+/** Surukleyerek ekrana hizali dikdortgen bolge cizer; Shift kare yapar. */
+export class ZoneRectTool extends ZoneDrawTool {
+  /** Bos durumla baslar. */
+  constructor(editor) {
+    super(editor);
+    this.start = null;
+    this.end = null;
+  }
+
+  /** Dikdortgen baslar. */
+  onDown(cell) {
+    if (!this.requireLayer()) {
+      return;
+    }
+    this.start = { ...cell.point };
+    this.end = { ...cell.point };
+  }
+
+  /** Bitis kosesini gunceller. */
+  onMove(cell) {
+    if (!this.start) {
+      return;
+    }
+    this.end = cell.shift
+      ? snapSquareInView(this.editor.view, this.start, cell.point)
+      : { ...cell.point };
+    this.editor.requestRender();
+  }
+
+  /** Dikdortgeni aktif katmana ekler; cok kucukse yok sayar. */
+  onUp() {
+    if (!this.start) {
+      return;
+    }
+    const view = this.editor.view;
+    const corners = viewAlignedCorners(view, this.start, this.end);
+    this.start = null;
+    this.end = null;
+    this.editor.requestRender();
+    const a = view.cellToScreen(...corners[0]);
+    const c = view.cellToScreen(...corners[2]);
+    if (Math.abs(a.x - c.x) < 3 || Math.abs(a.y - c.y) < 3) {
+      return;
+    }
+    this.editor.addZone(corners.map(([x, y]) => cellPointToWorld(view, { x, y })));
+  }
+
+  /** Yarim dikdortgeni iptal eder. */
+  cancel() {
+    this.start = null;
+    this.end = null;
+    this.editor.requestRender();
+  }
+
+  /** Esc iptal eder. */
+  onKey(event) {
+    if (event.key === 'Escape' && this.start) {
+      this.cancel();
+      return true;
+    }
+    return false;
+  }
+
+  /** Dikdortgen onizlemesi ve olculeri. */
+  drawOverlay(ctx, view) {
+    if (!this.start) {
+      return false;
+    }
+    const layer = this.editor.activeZoneLayer();
+    const corners = viewAlignedCorners(view, this.start, this.end);
+    const polygon = corners.map(([x, y]) => cellPointToWorld(view, { x, y }));
+    view.drawZone(ctx, polygon, layer ? layer.color : ACCENT, { width: 2 });
+    const screen = corners.map(([x, y]) => view.cellToScreen(x, y));
+    const resolution = view.meta.resolution;
+    const side = (p, q) => ((Math.hypot(q.x - p.x, q.y - p.y) / view.scale) * resolution).toFixed(2);
+    drawLabel(ctx, Math.max(...screen.map((p) => p.x)) + 8, Math.max(...screen.map((p) => p.y)) + 8,
+      `${side(screen[0], screen[1])} × ${side(screen[1], screen[2])} m`);
+    return true;
+  }
+
+  /** Ipucu. */
+  hint() {
+    return 'Seçili bölge katmanına sürükleyerek dikdörtgen bölge çiz. Shift: kare. '
+      + 'Görünüm döndürülmüşse ekrana hizalı çizilir.';
+  }
+}
+
+/**
+ * Secim araci: bolge secer, koselerini veya tamamini surukler, kose ekler/siler.
+ * Surukleme sirasinda bolge belgesi degismez; onizleme ciziliyor, birakinca tek bir
+ * geri alinabilir islem olarak yazilir.
+ */
+export class SelectTool extends Tool {
+  /** Bos secim durumuyla baslar. */
+  constructor(editor) {
+    super(editor);
+    this.cursor = 'default';
+    this.acceptsRightClick = true;
+    this.drag = null;
+  }
+
+  /** Secili bolgenin koselerinin ekran konumlari. */
+  selectedScreenPoints() {
+    const zone = this.editor.selectedZoneObject();
+    return zone ? zone.polygon.map((p) => worldToScreen(this.editor.view, p)) : [];
+  }
+
+  /** Ekran noktasina yakin kosenin indeksini verir; yoksa -1. */
+  vertexAt(screenX, screenY) {
+    const points = this.selectedScreenPoints();
+    for (let k = points.length - 1; k >= 0; k--) {
+      if (Math.hypot(points[k].x - screenX, points[k].y - screenY) <= HANDLE_RADIUS_PX) {
+        return k;
+      }
+    }
+    return -1;
+  }
+
+  /** Kose tutar, bolge secer/tasir veya secimi kaldirir; sag tik kose siler. */
+  onDown(cell, event) {
+    const editor = this.editor;
+    const world = cellPointToWorld(editor.view, cell.point);
+    const vertex = this.vertexAt(event.screenX, event.screenY);
+    if (event.button === 2) {
+      if (vertex >= 0) {
+        this.removeVertex(vertex);
+      }
+      return;
+    }
+    const selected = editor.selectedZoneObject();
+    if (vertex >= 0) {
+      this.drag = { mode: 'vertex', index: vertex, start: world, polygon: selected.polygon, moved: false };
+      return;
+    }
+    const hit = hitTestZone(editor.visibleZones(), world);
+    if (!hit) {
+      editor.selectZone(null);
+      return;
+    }
+    editor.selectZone(hit);
+    this.drag = {
+      mode: 'move', start: world, polygon: editor.selectedZoneObject().polygon, moved: false,
+    };
+  }
+
+  /** Surukleme onizlemesini gunceller; suruklemiyorsa imleci uygun simgeye cevirir. */
+  onMove(cell, event) {
+    const editor = this.editor;
+    if (!this.drag) {
+      this.updateHoverCursor(cell, event);
+      return;
+    }
+    const world = cellPointToWorld(editor.view, cell.point);
+    const dx = world[0] - this.drag.start[0];
+    const dy = world[1] - this.drag.start[1];
+    if (!this.drag.moved) {
+      this.drag.moved = true;
+      editor.setDraggedZone(editor.selectedZone);
+    }
+    if (this.drag.mode === 'vertex') {
+      this.drag.preview = this.drag.polygon.map((p, k) => (k === this.drag.index ? world : p));
+    } else {
+      this.drag.preview = this.drag.polygon.map(([x, y]) => [x + dx, y + dy]);
+    }
+    editor.requestRender();
+  }
+
+  /** Imlec kose uzerindeyse arti, bolge icindeyse tasima simgesi gosterir. */
+  updateHoverCursor(cell, event) {
+    let cursor = 'default';
+    if (this.vertexAt(event.screenX, event.screenY) >= 0) {
+      cursor = 'crosshair';
+    } else if (hitTestZone(this.editor.visibleZones(),
+      cellPointToWorld(this.editor.view, cell.point))) {
+      cursor = 'move';
+    }
+    if (cursor !== this.cursor) {
+      this.cursor = cursor;
+      this.editor.updateCursor();
+    }
+  }
+
+  /** Suruklemeyi tek islem olarak yazar. */
+  onUp() {
+    const drag = this.drag;
+    this.drag = null;
+    if (!drag || !drag.moved) {
+      return;
+    }
+    const editor = this.editor;
+    editor.setDraggedZone(null);
+    editor.updateZone(editor.selectedZone, drag.preview,
+      drag.mode === 'vertex' ? 'zone-vertex' : 'zone-move');
+  }
+
+  /** Secili bolgenin kenarina cift tiklama o noktaya kose ekler. */
+  onDoubleClick(cell, event) {
+    const zone = this.editor.selectedZoneObject();
+    if (!zone || !event) {
+      return;
+    }
+    const points = this.selectedScreenPoints().map((p) => [p.x, p.y]);
+    const edge = nearestEdge([event.screenX, event.screenY], points);
+    if (edge.distance > EDGE_PICK_PX) {
+      return;
+    }
+    const a = zone.polygon[edge.index];
+    const b = zone.polygon[(edge.index + 1) % zone.polygon.length];
+    const inserted = [a[0] + (b[0] - a[0]) * edge.t, a[1] + (b[1] - a[1]) * edge.t];
+    const polygon = [...zone.polygon];
+    polygon.splice(edge.index + 1, 0, inserted);
+    this.editor.updateZone(this.editor.selectedZone, polygon, 'zone-add-vertex');
+  }
+
+  /** Koseyi siler; ucgenden kucuk bolge birakmaz. */
+  removeVertex(index) {
+    const zone = this.editor.selectedZoneObject();
+    if (!zone || zone.polygon.length <= 3) {
+      return;
+    }
+    const polygon = zone.polygon.filter((_, k) => k !== index);
+    this.editor.updateZone(this.editor.selectedZone, polygon, 'zone-remove-vertex');
+  }
+
+  /** Delete/Backspace secili bolgeyi siler, Esc secimi kaldirir. */
+  onKey(event) {
+    if (!this.editor.selectedZone) {
+      return false;
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      this.editor.deleteZone(this.editor.selectedZone);
+      return true;
+    }
+    if (event.key === 'Escape') {
+      this.cancel();
+      this.editor.selectZone(null);
+      return true;
+    }
+    return false;
+  }
+
+  /** Yarim suruklemeyi iptal eder. */
+  cancel() {
+    if (this.drag && this.drag.moved) {
+      this.editor.setDraggedZone(null);
+    }
+    this.drag = null;
+    this.editor.requestRender();
+  }
+
+  /** Secili bolgeyi (surukleniyorsa yeni haliyle) vurgular ve kose tutamaclarini cizer. */
+  drawOverlay(ctx, view) {
+    const editor = this.editor;
+    const zone = editor.selectedZoneObject();
+    if (!zone) {
+      return false;
+    }
+    const layer = editor.selectedLayerObject();
+    const polygon = this.drag && this.drag.preview ? this.drag.preview : zone.polygon;
+    view.drawZone(ctx, polygon, layer.color, { width: 2.5, label: zone.name || layer.name });
+    view.drawZone(ctx, polygon, '#ffffff', { width: 1, dash: [5, 4] });
+    for (const point of polygon) {
+      const p = worldToScreen(view, point);
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = layer.color;
+      ctx.lineWidth = 2;
+      ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
+      ctx.strokeRect(p.x - 4, p.y - 4, 8, 8);
+    }
+    return true;
+  }
+
+  /** Ipucu. */
+  hint() {
+    return 'Bölgeye tıkla: seç. İçinden sürükle: taşı. Köşe kutusunu sürükle: şekli değiştir. '
+      + 'Kenara çift tıkla: köşe ekle. Köşeye sağ tıkla: köşe sil. Delete: bölgeyi sil. Esc: bırak.';
+  }
+}
+
+/** Surekli noktayi ekranda en yakin 45 derecelik yone yaslar. */
+function snapPointInView(view, start, end) {
+  const d = view.toViewFrame(end.x - start.x, end.y - start.y);
+  const step = Math.PI / 4;
+  const angle = Math.round(Math.atan2(d.y, d.x) / step) * step;
+  const length = Math.hypot(d.x, d.y);
+  const back = view.fromViewFrame(Math.cos(angle) * length, Math.sin(angle) * length);
+  return { x: start.x + back.x, y: start.y + back.y };
 }

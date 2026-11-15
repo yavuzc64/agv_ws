@@ -90,7 +90,7 @@ test('geri al / yinele ve kirli durum takibi', () => {
   fillRect(recorder, 0, 0, 1, 1, OCCUPIED);
   history.push(recorder.finish({ tool: 'rect' }));
   assert.ok(history.isDirty());
-  assert.deepEqual(history.undo(grid), { x0: 0, y0: 0, x1: 1, y1: 1 });
+  assert.deepEqual(history.undo(grid).bounds, { x0: 0, y0: 0, x1: 1, y1: 1 });
   assert.equal(count(grid, UNKNOWN), 16);
   assert.ok(!history.isDirty());
   history.redo(grid);

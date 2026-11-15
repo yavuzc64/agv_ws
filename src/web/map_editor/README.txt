@@ -1,48 +1,47 @@
 map_editor
 
-BLUF: Robotla aynı ağdaki bir tarayıcıdan SLAM haritalarını elle düzelten ve sıfırdan çizdiren
-web editörü; ROS 2 düğümü sayfayı ve JSON API'yi sunar. Her kayıt yeni bir revizyon klasörü
-olur, kaynak harita ve eski revizyonlar hiç silinmez. Durum: 1. aşama (çizim araçları, revizyon,
-etkinleştirme); bölgeler ve çalışan Nav2'ye canlı yükleme 2. aşamada.
+BLUF: Robotla aynı ağdaki bir tarayıcıdan SLAM haritalarını elle düzelten, sıfırdan çizdiren ve
+haritaya bölge katmanları (girilmez, güvenli, yavaş... anlamı serbest) ekleten web editörü; ROS 2
+düğümü sayfayı ve JSON API'yi sunar. Her kayıt yeni bir revizyon klasörüdür, hiçbir şey silinmez.
+Durum: 2. aşama; bölgeler Nav2 maskesi olarak yazılır ama Nav2'ye bağlanmadı, canlı yükleme yok.
 
 HIZLI BASLANGIC
-  ros2 launch map_editor map_editor.launch.py            # http://<robot-ip>:8080
-  ros2 launch map_editor map_editor.launch.py port:=8090 maps_dir:=~/agv_ws/maps
+  ros2 launch map_editor map_editor.launch.py            # http://<robot-ip>:8080  (?perf: ölçüm)
 
 EN COK KULLANILAN CALISTIRMA KONFIGURASYONU
   Derleme:  cd ~/agv_ws && colcon build --symlink-install --packages-select map_editor
-  Terminal 1 (robot PC):
-    source /opt/ros/jazzy/setup.bash && source ~/agv_ws/install/setup.bash
-    export ROS_DOMAIN_ID=42
+  Terminal 1 (robot PC): source ~/agv_ws/install/setup.bash && export ROS_DOMAIN_ID=42
     ros2 launch map_editor map_editor.launch.py
   Tarayıcı (aynı ağdaki PC): http://<robot-ip>:8080
-    1. "İçe aktar": maps/ kökündeki eski haritayı (deneme_4.yaml) yeni klasöre KOPYALAR.
-    2. Düzenle, "Kaydet" (not yaz) -> maps/<harita>/revisions/rNNNN/. Kaydete kadar her şey
-       tarayıcıda kalır; 30 sn'de bir tarayıcıya taslak yazılır (sunucuya gitmez).
-    3. "Etkinleştir" -> maps/<harita>/map.yaml bu revizyona işaret eder; Nav2 bunu okur.
+    1. "İçe aktar": maps/ kökündeki eski haritayı yeni klasöre KOPYALAR.
+    2. Hücreleri düzelt (B fırça, E silgi, L/R/P/G şekiller; A hizala, , . döndür).
+    3. Bölgeler: sağ panel "+ Katman" (şablon, ad, renk, maske 0-100, özellikler), sonra
+       Bölge kipinde (M ya da araç çubuğundaki Böl) R dikdörtgen / P çokgen ile çiz, V ile seç/taşı/köşe düzenle.
+    4. "Kaydet" -> revisions/rNNNN/. Kaydete kadar her şey tarayıcıda; 30 sn'de bir taslak.
+    5. "Etkinleştir" -> maps/<harita>/map.yaml ve masks/*.yaml bu revizyona işaret eder.
   Motor ve sensör kullanılmaz; navigasyon açık olmak zorunda değil.
 
 ARAYUZ
-  HTTP :8080 /            web arayüzü (web/ klasörü, share/map_editor/web)
+  HTTP :8080 /            web arayüzü (web/, share/map_editor/web)
   HTTP /api/maps ...      JSON API; yollar map_editor/api.py başında
-  maps/<id>/map.yaml      Nav2 map_server girdisi (etkin revizyona göreli image yolu)
+  maps/<id>/map.yaml      Nav2 map_server girdisi (etkin revizyon)
+  maps/<id>/masks/<katman>.yaml, index.yaml
+                          bölge maskeleri: scale kipi, free 0 / occupied 1; bölge içi = maske
+                          değeri, dışı 0. index.yaml katman özelliklerini taşır.
   Parametreler (config/map_editor.yaml): maps_dir, bind_address, port, web_root
-  ROS konusu/servisi yok (şimdilik).
 
 KLASOR DUZENI (maps/<id>/)
-  raw/              kaynak harita (bir kez yazılır)    active.yaml          etkin revizyon
-  revisions/rNNNN/  map.pgm/.yaml, revision.yaml        activation_log.yaml  etkinleştirme geçmişi
-                    (üst revizyon, not), operations.json (çizim işlemleri)
+  raw/              kaynak harita (bir kez yazılır)    active.yaml, activation_log.yaml
+  revisions/rNNNN/  map.pgm/.yaml, revision.yaml, operations.json,
+                    zones.yaml (map çerçevesi, metre), masks/<katman>.pgm/.yaml
 
 TESTLER
   colcon test --packages-select map_editor && colcon test-result --verbose
-  Python çekirdek/API/HTTP birim testleri, düğüm testi (ROS_DOMAIN_ID 95, localhost),
-  JS raster çekirdeği (node --test test/js; node yoksa atlanır) ve lint.
+  Python çekirdek/bölge/API/HTTP, düğüm testi (ROS_DOMAIN_ID 95, localhost), JS çekirdeği
+  (node --test test/js; node yoksa atlanır) ve lint.
 
 KISITLAR
-  Yalnızca 8 bit PGM haritalar; origin yaw 0 varsayılır (değilse arayüz uyarır).
-  Döndürme yalnız görünümdür (Hizala aracı, , ve . tuşları); harita ve map çerçevesi dönmez.
+  Yalnızca 8 bit PGM; origin yaw 0 varsayılır. Döndürme yalnız görünümdür.
   En büyük harita 4000 x 4000 hücre. Kimlik doğrulama yok: ağa açık her tarayıcı yazabilir.
-  Eski revizyondan yapılan kayıt "dal" olarak saklanır, birleştirme yok.
-  Kural kapsamı: CONVENTIONS.md JS'i kapsamaz; JS'te de ASCII Türkçe yorum + fonksiyon
-  başına tek cümle uygulandı. Karar: docs/DECISION_LOG.md K20.
+  Eski revizyondan kayıt "dal" olarak saklanır, birleştirme yok.
+  CONVENTIONS.md JS'i kapsamaz; JS'te de ASCII Türkçe yorum uygulandı. Karar: DECISION_LOG K20.

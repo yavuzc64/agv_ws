@@ -10,21 +10,30 @@ import { deleteDraft, loadDraft, saveDraft } from './drafts.mjs';
 import { EditRecorder, FREE, Grid, OCCUPIED, UNKNOWN, VALUE_NAMES } from './grid.mjs';
 import { History } from './history.mjs';
 import {
-  AlignTool, BrushTool, FillTool, LineTool, PanTool, PolygonTool, RectTool,
+  AlignTool, BrushTool, FillTool, LineTool, PanTool, PolygonTool, RectTool, SelectTool,
+  ZonePolygonTool, ZoneRectTool,
 } from './tools.mjs';
 import { MapView } from './view.mjs';
+import {
+  cloneZones, emptyZones, findLayer, findZone, LAYER_PRESETS, makeLayerId, makeZoneId,
+  parsePropertyValue, polygonArea,
+} from './zones.mjs';
 
 /** Arac cubugu tanimi: ad, etiket, kisayol ve SVG icerigi; null ayirac. */
 const TOOLBAR = [
   { name: 'pan', label: 'El', key: 'H', icon: '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11.5V4a1.5 1.5 0 0 1 3 0v7.5M14 11.5V5.5a1.5 1.5 0 0 1 3 0V13M17 9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.9-2.6L4.3 14a1.6 1.6 0 0 1 2.6-1.8L8 13.5"/>' },
   null,
-  { name: 'brush', label: 'Fırça', key: 'B', icon: '<path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L12 14.8 9.2 12z"/><path d="M9 12.5c-2 0-3.5 1.6-3.5 3.5 0 1.5-1 2.5-2.5 3 1 1.2 2.6 2 4.5 2 2.5 0 4.5-2 4.5-4.5"/>' },
-  { name: 'eraser', label: 'Silgi', key: 'E', icon: '<path d="M7 21h13"/><path d="M5.6 15.6l8.5-8.5a2 2 0 0 1 2.8 0l2.5 2.5a2 2 0 0 1 0 2.8L12 19.8a2 2 0 0 1-1.4.6H8.4a2 2 0 0 1-1.4-.6l-1.4-1.4a2 2 0 0 1 0-2.8z"/><path d="M9 12l5 5"/>' },
+  { name: 'brush', mode: 'pixel', label: 'Fırça', key: 'B', icon: '<path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L12 14.8 9.2 12z"/><path d="M9 12.5c-2 0-3.5 1.6-3.5 3.5 0 1.5-1 2.5-2.5 3 1 1.2 2.6 2 4.5 2 2.5 0 4.5-2 4.5-4.5"/>' },
+  { name: 'eraser', mode: 'pixel', label: 'Silgi', key: 'E', icon: '<path d="M7 21h13"/><path d="M5.6 15.6l8.5-8.5a2 2 0 0 1 2.8 0l2.5 2.5a2 2 0 0 1 0 2.8L12 19.8a2 2 0 0 1-1.4.6H8.4a2 2 0 0 1-1.4-.6l-1.4-1.4a2 2 0 0 1 0-2.8z"/><path d="M9 12l5 5"/>' },
   null,
-  { name: 'line', label: 'Çizgi', key: 'L', icon: '<path d="M6.5 17.5l11-11"/><circle cx="5" cy="19" r="1.8"/><circle cx="19" cy="5" r="1.8"/>' },
-  { name: 'rect', label: 'Dikdörtgen', key: 'R', icon: '<rect x="4" y="6" width="16" height="12" rx="1.5"/>' },
-  { name: 'polygon', label: 'Çokgen', key: 'P', icon: '<path d="M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z"/>' },
-  { name: 'fill', label: 'Kova', key: 'G', icon: '<path d="M19 11l-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2a2 2 0 0 0 2.8 0z"/><path d="M5 2l5 5M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4z"/>' },
+  { name: 'line', mode: 'pixel', label: 'Çizgi', key: 'L', icon: '<path d="M6.5 17.5l11-11"/><circle cx="5" cy="19" r="1.8"/><circle cx="19" cy="5" r="1.8"/>' },
+  { name: 'rect', mode: 'pixel', label: 'Dikdörtgen', key: 'R', icon: '<rect x="4" y="6" width="16" height="12" rx="1.5"/>' },
+  { name: 'polygon', mode: 'pixel', label: 'Çokgen', key: 'P', icon: '<path d="M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z"/>' },
+  { name: 'fill', mode: 'pixel', label: 'Kova', key: 'G', icon: '<path d="M19 11l-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2a2 2 0 0 0 2.8 0z"/><path d="M5 2l5 5M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4z"/>' },
+  null,
+  { name: 'select', label: 'Bölge seç', key: 'V', mode: 'zone', zone: true, icon: '<path d="M5 3l14 8-6 1.5L10 19z"/>' },
+  { name: 'zone-polygon', label: 'Bölge çokgeni', key: 'P', mode: 'zone', zone: true, icon: '<path d="M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z" stroke-dasharray="3 2.5"/><circle cx="12" cy="3" r="1.6"/><circle cx="20.5" cy="9.2" r="1.6"/><circle cx="3.5" cy="9.2" r="1.6"/>' },
+  { name: 'zone-rect', label: 'Bölge dikdörtgeni', key: 'R', mode: 'zone', zone: true, icon: '<rect x="4" y="6" width="16" height="12" rx="1" stroke-dasharray="3 2.5"/><circle cx="4" cy="6" r="1.6"/><circle cx="20" cy="18" r="1.6"/>' },
   null,
   { name: 'align', label: 'Hizala', key: 'A', icon: '<path d="M3 20L21 4"/><path d="M3 12h18" stroke-dasharray="2 3"/><path d="M16 4h5v5"/>' },
 ];
@@ -99,6 +108,70 @@ function isTypingTarget(target) {
     && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 }
 
+/** Bolge araclarinin adlari; bunlar seciliyken aktif katman one cikarilir. */
+const ZONE_TOOLS = ['select', 'zone-polygon', 'zone-rect'];
+const EYE_ICON = '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
+const EYE_OFF_ICON = '<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/>';
+const EDIT_ICON = '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>';
+const REMOVE_ICON = '<path d="M6 6l12 12M18 6L6 18"/>';
+
+/** SVG simgeli kucuk dugme olusturur. */
+function iconButton(icon, title) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'icon-btn';
+  button.title = title;
+  button.innerHTML = `<svg viewBox="0 0 24 24">${icon}</svg>`;
+  return button;
+}
+
+/** Ozellik duzenleyicisine anahtar/deger satiri ekler; degisince onChange cagrilir. */
+function addPropertyRow(container, key, value, onChange = null, focus = true) {
+  const row = document.createElement('div');
+  row.className = 'prop-row';
+  const keyInput = document.createElement('input');
+  keyInput.placeholder = 'anahtar';
+  keyInput.value = key;
+  const valueInput = document.createElement('input');
+  valueInput.placeholder = 'değer';
+  valueInput.value = value === undefined || value === null ? '' : String(value);
+  const remove = iconButton(REMOVE_ICON, 'Özelliği sil');
+  remove.addEventListener('click', () => {
+    row.remove();
+    if (onChange) onChange();
+  });
+  if (onChange) {
+    keyInput.addEventListener('change', onChange);
+    valueInput.addEventListener('change', onChange);
+  }
+  row.append(keyInput, valueInput, remove);
+  container.append(row);
+  if (focus) {
+    keyInput.focus();
+  }
+}
+
+/** Ozellik duzenleyicisini sozlukle doldurur. */
+function fillPropertyRows(container, properties, onChange = null) {
+  container.replaceChildren();
+  for (const [key, value] of Object.entries(properties ?? {})) {
+    addPropertyRow(container, key, value, onChange, false);
+  }
+}
+
+/** Ozellik duzenleyicisini sozluge cevirir; bos anahtarli satirlar atlanir. */
+function readPropertyRows(container) {
+  const properties = {};
+  for (const row of container.querySelectorAll('.prop-row')) {
+    const [keyInput, valueInput] = row.querySelectorAll('input');
+    const key = keyInput.value.trim();
+    if (key) {
+      properties[key] = parsePropertyValue(valueInput.value);
+    }
+  }
+  return properties;
+}
+
 /** Editorun tum durumunu ve arayuz baglantilarini tutar. */
 class Editor {
   /** Arayuzu kurar ve haritalari yukler. */
@@ -114,10 +187,16 @@ class Editor {
       surface: $('map-canvas'),
       layer: $('map-layer'),
       gridCanvas: $('grid-canvas'),
+      zonesCanvas: $('zones-canvas'),
       overlayCanvas: $('overlay-canvas'),
       cursorElement: $('brush-cursor'),
     });
     this.view.drawOverlay = (ctx, view) => Boolean(this.tool && this.tool.drawOverlay(ctx, view));
+    this.view.zonesSource = () => ({
+      zones: this.visibleZones(),
+      activeLayerId: this.isZoneTool() ? this.activeLayerId : null,
+      hidden: this.draggedZone,
+    });
     this.view.onCameraChange = () => {
       this.updateZoomLabel();
       if (this.tool) {
@@ -139,14 +218,25 @@ class Editor {
       polygon: new PolygonTool(this),
       fill: new FillTool(this),
       align: new AlignTool(this),
+      select: new SelectTool(this),
+      'zone-polygon': new ZonePolygonTool(this),
+      'zone-rect': new ZoneRectTool(this),
     };
     this.tool = null;
     this.toolName = null;
     this.previousToolName = 'brush';
+    this.mode = 'pixel';
+    this.lastToolByMode = {};
     this.changeCounter = 0;
     this.draftCounter = 0;
     this.draftSavedAt = null;
     this.restoredOperations = null;
+    this.zones = emptyZones();
+    this.activeLayerId = null;
+    this.selectedZone = null;
+    this.draggedZone = null;
+    this.hiddenLayers = new Set();
+    this.layerDialogTarget = null;
     this.spaceHeld = false;
     this.panDrag = null;
     this.drawingButton = null;
@@ -156,6 +246,7 @@ class Editor {
     this.bindCanvas();
     this.bindKeyboard();
     this.bindDialogs();
+    this.bindZonesPanel();
     this.selectTool(this.tools[stored.tool] ? stored.tool : 'brush');
     this.applySettingsToPanel();
     this.updateEditState();
@@ -258,6 +349,11 @@ class Editor {
   /** Arac cubugu dugmelerini olusturur. */
   buildToolbar() {
     const toolbar = $('toolbar');
+    // Kip anahtari ust cubukta: Piksel kipinde harita hucreleri, Bolge kipinde bolge
+    // cokgenleri cizilir.
+    for (const button of document.querySelectorAll('.mode-btn')) {
+      button.addEventListener('click', () => this.setMode(button.dataset.mode));
+    }
     for (const item of TOOLBAR) {
       if (item === null) {
         const separator = document.createElement('div');
@@ -267,8 +363,9 @@ class Editor {
       }
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'tool-btn';
+      button.className = item.zone ? 'tool-btn zone-tool' : 'tool-btn';
       button.dataset.tool = item.name;
+      button.dataset.mode = item.mode ?? '';
       button.title = `${item.label} (${item.key})`;
       button.innerHTML = `<svg viewBox="0 0 24 24">${item.icon}</svg><span class="key">${item.key}</span>`;
       button.addEventListener('click', () => this.selectTool(item.name));
@@ -321,7 +418,8 @@ class Editor {
     canvas.addEventListener('pointerup', (event) => this.onPointerUp(event));
     canvas.addEventListener('pointercancel', (event) => this.onPointerUp(event));
     canvas.addEventListener('pointerleave', () => this.onPointerLeave());
-    canvas.addEventListener('dblclick', () => this.grid && this.tool.onDoubleClick());
+    canvas.addEventListener('dblclick', (event) =>
+      this.grid && this.tool.onDoubleClick(...this.toolArgs(event)));
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
     canvas.addEventListener('wheel', (event) => {
       event.preventDefault();
@@ -399,15 +497,68 @@ class Editor {
     }
     this.toolName = name;
     this.tool = this.tools[name];
+    const toolMode = TOOLBAR.find((entry) => entry && entry.name === name).mode;
+    if (toolMode) {
+      this.mode = toolMode;
+      this.lastToolByMode[toolMode] = name;
+    }
+    this.updateToolbarMode();
     for (const button of $('toolbar').querySelectorAll('.tool-btn')) {
       button.classList.toggle('active', button.dataset.tool === name);
     }
+    this.view.requestZonesRender();
+    document.querySelector('.panel').classList.toggle('zone-mode', ZONE_TOOLS.includes(name));
     const item = TOOLBAR.find((entry) => entry && entry.name === name);
     $('tool-title').textContent = item.label;
     $('tool-hint').textContent = this.tool.hint();
     this.updateCursor();
     this.persist();
     this.view.requestRender();
+  }
+
+  /** Kipi degistirir; o kipte en son kullanilan araca gecer. */
+  setMode(mode) {
+    if (mode === this.mode) {
+      return;
+    }
+    const fallback = mode === 'zone' ? 'select' : 'brush';
+    this.mode = mode;
+    const current = TOOLBAR.find((entry) => entry && entry.name === this.toolName);
+    if (current && current.mode && current.mode !== mode) {
+      this.selectTool(this.lastToolByMode[mode] ?? fallback);
+    } else {
+      this.updateToolbarMode();
+    }
+  }
+
+  /** Yalnizca gecerli kipte kullanilabilen arac dugmelerini gosterir. */
+  updateToolbarMode() {
+    const toolbar = $('toolbar');
+    for (const button of document.querySelectorAll('.mode-btn')) {
+      button.classList.toggle('active', button.dataset.mode === this.mode);
+      button.setAttribute('aria-pressed', String(button.dataset.mode === this.mode));
+    }
+    document.body.dataset.mode = this.mode;
+    const layer = this.mode === 'zone' ? this.activeZoneLayer({ warn: false }) : null;
+    $('mode-banner').textContent = this.mode === 'zone'
+      ? `BÖLGE KİPİ · katman: ${layer ? layer.name : 'yok (+ Katman ile aç)'}`
+      : 'PİKSEL KİPİ · harita hücreleri';
+    let lastVisible = null;
+    for (const element of toolbar.children) {
+      if (element.classList.contains('tool-btn')) {
+        const mode = element.dataset.mode;
+        element.hidden = mode !== '' && mode !== this.mode;
+        if (!element.hidden) {
+          lastVisible = element;
+        }
+      } else if (element.classList.contains('tool-sep')) {
+        // Arka arkaya ayirac kalmasin.
+        element.hidden = !lastVisible || lastVisible.classList.contains('tool-sep');
+        if (!element.hidden) {
+          lastVisible = element;
+        }
+      }
+    }
   }
 
   /** Hizala gibi tek seferlik araclardan sonra onceki araca doner. */
@@ -497,8 +648,8 @@ class Editor {
       this.updateCursor();
       return;
     }
-    const isPolygonFinish = event.button === 2 && this.toolName === 'polygon';
-    if (event.button !== 0 && !isPolygonFinish) {
+    const isRightClickTool = event.button === 2 && this.tool.acceptsRightClick;
+    if (event.button !== 0 && !isRightClickTool) {
       return;
     }
     this.drawingButton = event.button;
@@ -598,8 +749,11 @@ class Editor {
 
   /** Degistiricisiz tek tus kisayollari. */
   handlePlainKey(event, key) {
-    const toolItem = TOOLBAR.find((item) => item && item.key.toLowerCase() === key);
-    if (toolItem) {
+    const matches = TOOLBAR.filter((item) => item && item.key.toLowerCase() === key);
+    const toolItem = matches.find((item) => !item.mode || item.mode === this.mode) ?? matches[0];
+    if (key === 'm') {
+      this.setMode(this.mode === 'zone' ? 'pixel' : 'zone');
+    } else if (toolItem) {
       this.selectTool(toolItem.name);
     } else if (VALUE_KEYS[key] !== undefined) {
       this.setValue(VALUE_KEYS[key]);
@@ -844,6 +998,11 @@ class Editor {
       return true;
     }
     this.grid.data.set(draft.data);
+    if (draft.zones) {
+      this.zones = draft.zones;
+      this.activeLayerId = this.zones.layers.length ? this.zones.layers[0].id : null;
+      this.zonesChanged();
+    }
     this.view.updateRegion({ x0: 0, y0: 0, x1: this.grid.width - 1, y1: this.grid.height - 1 });
     this.baseRevision = draft.baseRevision;
     this.restoredOperations = draft.operations;
@@ -870,6 +1029,7 @@ class Editor {
       width: this.grid.width,
       height: this.grid.height,
       data: this.grid.data.slice(),
+      zones: cloneZones(this.zones),
       operations: this.collectOperations(),
     });
     if (result !== null) {
@@ -921,6 +1081,12 @@ class Editor {
     // Acik bir yukleme kaydedilmemis durumu birakir (kullanici onaylamistir).
     await deleteDraft(this.mapId);
     this.grid = new Grid(data.width, data.height, api.base64ToBytes(data.pixels_b64));
+    this.zones = data.zones ?? emptyZones();
+    this.selectedZone = null;
+    this.draggedZone = null;
+    if (!findLayer(this.zones, this.activeLayerId)) {
+      this.activeLayerId = this.zones.layers.length ? this.zones.layers[0].id : null;
+    }
     this.revision = revision;
     this.baseRevision = revision;
     this.history = new History();
@@ -938,6 +1104,7 @@ class Editor {
     this.updateRevisionInfo();
     this.updateMapStatus();
     this.applySettingsToPanel();
+    this.zonesChanged();
     this.updateEditState();
   }
 
@@ -949,9 +1116,8 @@ class Editor {
       return;
     }
     this.tool.cancel();
-    this.view.updateRegion(this.history.undo(this.grid));
-    this.changeCounter += 1;
-    this.updateEditState();
+    const entry = this.history.undo(this.grid);
+    this.applyHistoryEntry(entry, 'before');
   }
 
   /** Geri alinan islemi yineler. */
@@ -959,9 +1125,339 @@ class Editor {
     if (!this.grid) {
       return;
     }
-    this.view.updateRegion(this.history.redo(this.grid));
+    const entry = this.history.redo(this.grid);
+    this.applyHistoryEntry(entry, 'after');
+  }
+
+  /** Geri alinan/yinelenen girdiyi ekrana yansitir: hucre bolgesi veya bolge belgesi. */
+  applyHistoryEntry(entry, side) {
+    if (!entry) {
+      return;
+    }
+    if (entry.kind === 'zones') {
+      this.zones = cloneZones(entry[side]);
+      this.zonesChanged();
+    } else {
+      this.view.updateRegion(entry.bounds);
+    }
     this.changeCounter += 1;
     this.updateEditState();
+  }
+
+  // ---- Bolgeler --------------------------------------------------------------------
+
+  /** Aktif arac bir bolge araciysa true. */
+  isZoneTool() {
+    return ZONE_TOOLS.includes(this.toolName);
+  }
+
+  /** Gizlenmis katmanlar cikarilmis bolge belgesi (yalnizca gorunum ve isabet testi icin). */
+  visibleZones() {
+    return { ...this.zones, layers: this.zones.layers.filter((l) => !this.hiddenLayers.has(l.id)) };
+  }
+
+  /** Cizilecek katmani verir; yoksa veya gizliyse istenirse kullaniciyi uyarir. */
+  activeZoneLayer({ warn = false } = {}) {
+    const layer = findLayer(this.zones, this.activeLayerId);
+    if (warn && !layer) {
+      toast('Önce sağ paneldeki “+ Katman” ile bir bölge katmanı oluştur.', 'warning');
+      return null;
+    }
+    if (warn && this.hiddenLayers.has(layer.id)) {
+      toast(`“${layer.name}” katmanı gizli; çizmek için önce göster.`, 'warning');
+      return null;
+    }
+    return layer;
+  }
+
+  /** Secili bolgenin nesnesi. */
+  selectedZoneObject() {
+    return findZone(this.zones, this.selectedZone);
+  }
+
+  /** Secili bolgenin katmani. */
+  selectedLayerObject() {
+    return this.selectedZone ? findLayer(this.zones, this.selectedZone.layerId) : null;
+  }
+
+  /**
+   * Bolge belgesini degistirir ve tek bir geri alinabilir islem olarak kaydeder.
+   * Degisiklik oncesi ve sonrasi belgenin kopyasi gecmise girer.
+   */
+  changeZones(mutate, operation) {
+    const before = cloneZones(this.zones);
+    mutate(this.zones);
+    this.history.push({ kind: 'zones', before, after: cloneZones(this.zones), operation, bounds: null });
+    this.changeCounter += 1;
+    this.zonesChanged();
+    this.updateEditState();
+  }
+
+  /** Bolge cizimini aktif katmana ekler ve secer. */
+  addZone(polygon) {
+    const layer = this.activeZoneLayer({ warn: true });
+    if (!layer) {
+      return;
+    }
+    const zoneId = makeZoneId(layer);
+    this.changeZones((zones) => findLayer(zones, layer.id).zones.push(
+      { id: zoneId, name: '', polygon, properties: {} }),
+    { tool: 'zone-add', layer: layer.id, zone: zoneId });
+    this.selectZone({ layerId: layer.id, zoneId });
+  }
+
+  /** Bolgenin koselerini degistirir. */
+  updateZone(ref, polygon, action) {
+    if (!findZone(this.zones, ref)) {
+      return;
+    }
+    this.changeZones((zones) => { findZone(zones, ref).polygon = polygon; },
+      { tool: action, layer: ref.layerId, zone: ref.zoneId });
+  }
+
+  /** Bolgeyi siler. */
+  deleteZone(ref) {
+    if (!findZone(this.zones, ref)) {
+      return;
+    }
+    this.selectedZone = null;
+    this.changeZones((zones) => {
+      const layer = findLayer(zones, ref.layerId);
+      layer.zones = layer.zones.filter((zone) => zone.id !== ref.zoneId);
+    }, { tool: 'zone-delete', layer: ref.layerId, zone: ref.zoneId });
+  }
+
+  /** Bolge secer (null secimi kaldirir); katmani da aktif yapar. */
+  selectZone(ref) {
+    this.selectedZone = ref;
+    if (ref) {
+      this.activeLayerId = ref.layerId;
+    }
+    this.zonesChanged();
+  }
+
+  /** Surukleme sirasinda bolgeyi bolge katmanindan gizler (onizlemede cizilir). */
+  setDraggedZone(ref) {
+    this.draggedZone = ref;
+    this.view.requestZonesRender();
+  }
+
+  /** Bolge belgesi veya secim degisince katmani, onizlemeyi ve paneli yeniler. */
+  zonesChanged() {
+    if (this.selectedZone && !findZone(this.zones, this.selectedZone)) {
+      this.selectedZone = null;
+    }
+    if (!findLayer(this.zones, this.activeLayerId)) {
+      this.activeLayerId = this.zones.layers.length ? this.zones.layers[0].id : null;
+    }
+    this.view.requestZonesRender();
+    this.view.requestRender();
+    this.renderZonesPanel();
+  }
+
+  /** Bolge panelinin ve katman diyalogunun denetimlerini baglar. */
+  bindZonesPanel() {
+    $('add-layer-btn').addEventListener('click', () => this.openLayerDialog(null));
+    $('layer-prop-add').addEventListener('click', () => addPropertyRow($('layer-props'), '', ''));
+    $('layer-preset').replaceChildren(
+      ...LAYER_PRESETS.map((preset) => new Option(preset.name, preset.key)));
+    $('layer-preset').addEventListener('change', () => this.applyLayerPreset());
+    $('layer-name').addEventListener('input', () => this.updateLayerIdNote());
+    $('layer-dialog').querySelector('form').addEventListener('submit', (event) =>
+      this.submitDialog(event, $('layer-dialog'), () => this.saveLayerDialog()));
+    $('layer-delete').addEventListener('click', () => this.deleteLayer());
+    $('zone-name').addEventListener('change', () => this.updateSelectedZoneMeta());
+    $('zone-layer').addEventListener('change', () => this.moveSelectedZone($('zone-layer').value));
+    $('zone-prop-add').addEventListener('click', () => {
+      addPropertyRow($('zone-props'), '', '', () => this.updateSelectedZoneMeta());
+    });
+    $('zone-delete').addEventListener('click', () => this.deleteZone(this.selectedZone));
+  }
+
+  /** Katman listesini ve secili bolge duzenleyicisini cizer. */
+  renderZonesPanel() {
+    this.updateToolbarMode();
+    const list = $('layer-list');
+    list.replaceChildren(...this.zones.layers.map((layer) => this.layerRow(layer)));
+    $('layers-empty').hidden = this.zones.layers.length > 0;
+    const zone = this.selectedZoneObject();
+    $('zone-editor').hidden = !zone;
+    if (!zone) {
+      return;
+    }
+    if (document.activeElement !== $('zone-name')) {
+      $('zone-name').value = zone.name;
+    }
+    $('zone-layer').replaceChildren(
+      ...this.zones.layers.map((layer) => new Option(layer.name, layer.id)));
+    $('zone-layer').value = this.selectedZone.layerId;
+    if (!$('zone-props').contains(document.activeElement)) {
+      fillPropertyRows($('zone-props'), zone.properties, () => this.updateSelectedZoneMeta());
+    }
+    $('zone-area').textContent = `${zone.polygon.length} köşe · ${polygonArea(zone.polygon).toFixed(2)} m²`;
+  }
+
+  /** Bir katmanin liste satirini olusturur: goster/gizle, renk, ad, bolge sayisi, duzenle. */
+  layerRow(layer) {
+    const row = document.createElement('li');
+    const hidden = this.hiddenLayers.has(layer.id);
+    row.className = `layer-row${layer.id === this.activeLayerId ? ' active' : ''}${hidden ? ' hidden-layer' : ''}`;
+    row.title = `${layer.name} · kimlik ${layer.id} · maske ${layer.mask_value}`;
+    const eye = iconButton(hidden ? EYE_OFF_ICON : EYE_ICON, hidden ? 'Göster' : 'Gizle');
+    eye.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (hidden) {
+        this.hiddenLayers.delete(layer.id);
+      } else {
+        this.hiddenLayers.add(layer.id);
+      }
+      this.zonesChanged();
+    });
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = layer.color;
+    const name = document.createElement('span');
+    name.className = 'layer-name';
+    name.textContent = layer.name;
+    const count = document.createElement('span');
+    count.className = 'count';
+    count.textContent = String(layer.zones.length);
+    const edit = iconButton(EDIT_ICON, 'Katmanı düzenle');
+    edit.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.openLayerDialog(layer.id);
+    });
+    row.append(eye, dot, name, count, edit);
+    row.addEventListener('click', () => {
+      this.activeLayerId = layer.id;
+      if (!this.isZoneTool()) {
+        this.selectTool('zone-polygon');
+      }
+      this.zonesChanged();
+    });
+    return row;
+  }
+
+  /** Katman diyalogunu yeni katman (null) veya duzenleme icin acar. */
+  openLayerDialog(layerId) {
+    const layer = layerId ? findLayer(this.zones, layerId) : null;
+    this.layerDialogTarget = layerId;
+    $('layer-dialog-title').textContent = layer ? 'Bölge katmanını düzenle' : 'Yeni bölge katmanı';
+    $('layer-submit').textContent = layer ? 'Kaydet' : 'Oluştur';
+    $('layer-preset-row').hidden = Boolean(layer);
+    $('layer-delete').hidden = !layer;
+    $('layer-dialog').querySelector('[data-error]').textContent = '';
+    if (layer) {
+      $('layer-name').value = layer.name;
+      $('layer-color').value = layer.color;
+      $('layer-mask-value').value = String(layer.mask_value);
+      fillPropertyRows($('layer-props'), layer.properties);
+    } else {
+      $('layer-preset').value = LAYER_PRESETS[0].key;
+      this.applyLayerPreset();
+    }
+    this.updateLayerIdNote();
+    $('layer-dialog').showModal();
+    $('layer-name').focus();
+  }
+
+  /** Secili sablonun ad, renk, maske degeri ve ozelliklerini forma yazar. */
+  applyLayerPreset() {
+    const preset = LAYER_PRESETS.find((item) => item.key === $('layer-preset').value);
+    const sameName = this.zones.layers.filter((l) => l.name.startsWith(preset.name)).length;
+    $('layer-name').value = sameName ? `${preset.name} ${sameName + 1}` : preset.name;
+    $('layer-color').value = preset.color;
+    $('layer-mask-value').value = String(preset.maskValue);
+    fillPropertyRows($('layer-props'), preset.properties);
+    this.updateLayerIdNote();
+  }
+
+  /** Katmanin dosya adi olacak kimligini gosterir. */
+  updateLayerIdNote() {
+    const target = this.layerDialogTarget;
+    const id = target ?? makeLayerId($('layer-name').value || 'katman',
+      this.zones.layers.map((layer) => layer.id));
+    $('layer-id-note').textContent = target
+      ? `Kimlik: ${id} (değişmez; maske dosyası masks/${id}.pgm)`
+      : `Kimlik: ${id} → maske dosyası masks/${id}.pgm. Maske değeri bölge içindeki hücrelere `
+        + 'yazılır (bölge dışı 0).';
+  }
+
+  /** Katman diyalogundaki degerleri yeni katman olarak ekler veya mevcut katmana yazar. */
+  async saveLayerDialog() {
+    const name = $('layer-name').value.trim();
+    const maskValue = Number($('layer-mask-value').value);
+    if (!name) {
+      throw new Error('Katman adı boş olamaz.');
+    }
+    if (!Number.isInteger(maskValue) || maskValue < 0 || maskValue > 100) {
+      throw new Error('Maske değeri 0 ile 100 arasında tamsayı olmalı.');
+    }
+    const fields = {
+      name, color: $('layer-color').value, mask_value: maskValue,
+      properties: readPropertyRows($('layer-props')),
+    };
+    const target = this.layerDialogTarget;
+    if (target) {
+      this.changeZones((zones) => Object.assign(findLayer(zones, target), fields),
+        { tool: 'layer-edit', layer: target });
+      return;
+    }
+    const id = makeLayerId(name, this.zones.layers.map((layer) => layer.id));
+    this.changeZones((zones) => zones.layers.push({ id, ...fields, visible: true, zones: [] }),
+      { tool: 'layer-add', layer: id });
+    this.activeLayerId = id;
+    this.selectTool('zone-polygon');
+    this.zonesChanged();
+  }
+
+  /** Duzenlenen katmani (bolgeleriyle) onay alarak siler; geri alinabilir. */
+  async deleteLayer() {
+    const layer = findLayer(this.zones, this.layerDialogTarget);
+    if (!layer) {
+      return;
+    }
+    $('layer-dialog').close('cancel');
+    const ok = await this.confirm(`“${layer.name}” silinsin mi?`,
+      `Katmandaki ${layer.zones.length} bölge de silinir. Ctrl+Z ile geri alabilirsin; `
+      + 'kaydedilmiş eski revizyonlar etkilenmez.', 'Katmanı sil');
+    if (ok) {
+      this.changeZones((zones) => { zones.layers = zones.layers.filter((l) => l.id !== layer.id); },
+        { tool: 'layer-delete', layer: layer.id });
+    }
+  }
+
+  /** Secili bolgenin adini ve ozelliklerini paneldeki degerlerle gunceller. */
+  updateSelectedZoneMeta() {
+    const ref = this.selectedZone;
+    const zone = this.selectedZoneObject();
+    if (!zone) {
+      return;
+    }
+    const name = $('zone-name').value.trim();
+    const properties = readPropertyRows($('zone-props'));
+    if (name === zone.name && JSON.stringify(properties) === JSON.stringify(zone.properties)) {
+      return;
+    }
+    this.changeZones((zones) => Object.assign(findZone(zones, ref), { name, properties }),
+      { tool: 'zone-edit', layer: ref.layerId, zone: ref.zoneId });
+  }
+
+  /** Secili bolgeyi baska bir katmana tasir. */
+  moveSelectedZone(targetLayerId) {
+    const ref = this.selectedZone;
+    if (!ref || ref.layerId === targetLayerId) {
+      return;
+    }
+    const target = findLayer(this.zones, targetLayerId);
+    const newId = makeZoneId(target);
+    this.changeZones((zones) => {
+      const source = findLayer(zones, ref.layerId);
+      const zone = source.zones.find((item) => item.id === ref.zoneId);
+      source.zones = source.zones.filter((item) => item !== zone);
+      findLayer(zones, targetLayerId).zones.push({ ...zone, id: newId });
+    }, { tool: 'zone-move-layer', layer: targetLayerId, zone: newId, from: ref.layerId });
+    this.selectZone({ layerId: targetLayerId, zoneId: newId });
   }
 
   // ---- Kaydetme ve etkinlestirme ----------------------------------------------------
@@ -991,6 +1487,7 @@ class Editor {
       height: this.grid.height,
       pixels_b64: api.bytesToBase64(this.grid.data),
       operations: this.collectOperations(),
+      zones: this.zones,
     });
     this.history.markSaved();
     await deleteDraft(this.mapId);

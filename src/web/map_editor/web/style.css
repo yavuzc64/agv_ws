@@ -144,6 +144,17 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .tool-btn:hover { color: var(--text); background: var(--surface-2); }
 .tool-btn.active { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .tool-btn .key { position: absolute; right: 3px; bottom: 1px; font: 9px var(--mono); color: var(--text-muted); }
+.mode-switch { display: flex; margin-left: 12px; padding: 3px; gap: 3px; background: var(--surface-2); border: 1px solid var(--border); border-radius: calc(var(--radius) + 2px); }
+.mode-btn { display: flex; align-items: center; gap: 6px; padding: 6px 14px; font: 600 13px inherit; font-family: inherit; color: var(--text-muted); background: transparent; border: 1px solid transparent; border-radius: var(--radius); cursor: pointer; }
+.mode-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
+.mode-btn:hover { color: var(--text); }
+.mode-btn[data-mode="pixel"].active { color: #0b1220; background: var(--accent); }
+.mode-btn[data-mode="zone"].active { color: #1a1300; background: var(--warning); }
+.mode-banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; padding: 5px 14px; font: 600 12px var(--mono); letter-spacing: .04em; border-radius: 999px; pointer-events: none; color: #0b1220; background: var(--accent); opacity: .92; }
+body[data-mode="zone"] .mode-banner { background: var(--warning); color: #1a1300; }
+.stage::after { content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--accent) 55%, transparent); }
+body[data-mode="zone"] .stage::after { box-shadow: inset 0 0 0 3px var(--warning); }
+.tool-btn[hidden], .tool-sep[hidden] { display: none; }
 .tool-sep { width: 28px; height: 1px; margin: 4px 0; background: var(--border); }
 
 /* Cizim alani */
@@ -194,6 +205,52 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 }
 .rotation-label:hover { background: var(--surface-3); }
 .rotation-label.rotated { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 40%, transparent); }
+/* Bolgeler paneli */
+.mini-btn {
+  font: 600 11px var(--font);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--accent);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 5px;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+.mini-btn:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.layer-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.layer-row {
+  display: grid;
+  grid-template-columns: 24px 14px 1fr auto 24px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.layer-row:hover { background: var(--surface-2); }
+.layer-row.active { background: var(--surface-2); border-color: var(--accent); }
+.layer-row.hidden-layer .layer-name { color: var(--text-muted); text-decoration: line-through; }
+.layer-row .dot { width: 12px; height: 12px; border-radius: 3px; }
+.layer-row .layer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer-row .count { font: 11px var(--mono); color: var(--text-muted); }
+.layer-row .icon-btn { width: 24px; height: 24px; }
+.layer-row .icon-btn svg { width: 15px; height: 15px; }
+.panel.zone-mode .pixel-section { display: none; }
+.zone-editor { display: grid; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.zone-editor[hidden] { display: none; }
+.zone-editor h3 { margin: 0; font-size: 12px; color: var(--text-muted); }
+.props { display: grid; gap: 4px; }
+.prop-row { display: grid; grid-template-columns: 1fr 1fr 24px; gap: 4px; }
+.prop-row input { padding: 3px 6px; font-size: 12px; }
+.prop-row .icon-btn { width: 24px; height: 26px; }
+.btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: transparent; }
+.btn.danger:hover:not(:disabled) { border-color: var(--danger); }
+.dialog-actions .spacer { flex: 1; }
+.tool-btn.zone-tool.active { color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent); border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
+input[type="color"] { padding: 2px; height: 32px; }
+
 .perf-panel {
   position: absolute;
   top: 10px;

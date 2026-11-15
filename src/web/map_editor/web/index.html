@@ -24,6 +24,12 @@
         <select id="revision-select" disabled></select>
       </label>
       <span id="active-badge" class="badge" hidden>etkin</span>
+      <div class="mode-switch" role="group" aria-label="Düzenleme kipi" title="Kip değiştir (M)">
+        <button type="button" class="mode-btn" data-mode="pixel">
+          <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg>Harita pikselleri</button>
+        <button type="button" class="mode-btn" data-mode="zone">
+          <svg viewBox="0 0 24 24"><path d="M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z" stroke-dasharray="3 2.5"/></svg>Bölgeler</button>
+      </div>
       <div class="spacer"></div>
       <button id="new-map-btn" class="btn ghost" type="button">Yeni harita</button>
       <button id="import-btn" class="btn ghost" type="button">İçe aktar</button>
@@ -41,8 +47,10 @@
     <nav class="toolbar" id="toolbar" aria-label="Araçlar"></nav>
 
     <main class="stage" id="stage">
+      <div id="mode-banner" class="mode-banner" aria-live="polite"></div>
       <div id="map-layer" class="map-layer" aria-hidden="true"></div>
       <canvas id="grid-canvas" class="stage-canvas" aria-hidden="true"></canvas>
+      <canvas id="zones-canvas" class="stage-canvas" aria-hidden="true"></canvas>
       <canvas id="overlay-canvas" class="stage-canvas" aria-hidden="true"></canvas>
       <div id="brush-cursor" class="brush-cursor" hidden></div>
       <div id="map-canvas" class="map-surface"></div>
@@ -68,7 +76,21 @@
     </main>
 
     <aside class="panel">
-      <section>
+      <section class="zones-section">
+        <h2>Bölgeler <button class="mini-btn" id="add-layer-btn" type="button" title="Yeni bölge katmanı">+ Katman</button></h2>
+        <ul class="layer-list" id="layer-list"></ul>
+        <p class="muted" id="layers-empty">Henüz bölge katmanı yok. “+ Katman” ile girilmez bölge, güvenli bölge gibi bir katman aç; sonra Bölge kipinde (<kbd>M</kbd>) <kbd>P</kbd> (çokgen) veya <kbd>R</kbd> (dikdörtgen) ile çiz.</p>
+        <div class="zone-editor" id="zone-editor" hidden>
+          <h3>Seçili bölge</h3>
+          <label class="stack"><span>Ad</span><input id="zone-name" maxlength="120" placeholder="örn. şarj istasyonu önü"></label>
+          <label class="stack"><span>Katman</span><select id="zone-layer"></select></label>
+          <div class="stack"><span>Özellikler</span><div class="props" id="zone-props"></div>
+            <button class="mini-btn" type="button" id="zone-prop-add">+ Özellik</button></div>
+          <p class="muted" id="zone-area"></p>
+          <button class="btn danger" type="button" id="zone-delete">Bölgeyi sil</button>
+        </div>
+      </section>
+      <section class="pixel-section">
         <h2>Değer</h2>
         <div class="value-picker" id="value-picker">
           <button type="button" data-value="0"><span class="swatch occupied"></span>Dolu<kbd>1</kbd></button>
@@ -76,7 +98,7 @@
           <button type="button" data-value="205"><span class="swatch unknown"></span>Bilinmeyen<kbd>3</kbd></button>
         </div>
       </section>
-      <section>
+      <section class="pixel-section">
         <h2>Kalınlık <span class="hint-inline"><kbd>[</kbd> <kbd>]</kbd></span></h2>
         <div class="row">
           <input type="range" id="width-range" min="1" max="60" value="3">
@@ -84,7 +106,7 @@
         </div>
         <p class="muted" id="width-meters"></p>
       </section>
-      <section>
+      <section class="pixel-section">
         <h2>Şekil <span class="hint-inline"><kbd>X</kbd></span></h2>
         <div class="segmented" id="fill-mode">
           <button type="button" data-filled="true">Dolu</button>
@@ -109,6 +131,10 @@
             <tr><td><kbd>L</kbd> / <kbd>R</kbd> / <kbd>P</kbd></td><td>Çizgi / Dikdörtgen / Çokgen</td></tr>
             <tr><td><kbd>G</kbd></td><td>Kova</td></tr>
             <tr><td><kbd>A</kbd></td><td>Hizala (duvara göre döndür)</td></tr>
+            <tr><td><kbd>V</kbd></td><td>Bölge seç / taşı / köşe düzenle</td></tr>
+            <tr><td><kbd>M</kbd></td><td>Piksel / Bölge kipi</td></tr>
+            <tr><td><kbd>R</kbd> / <kbd>P</kbd></td><td>Kipe göre dikdörtgen / çokgen</td></tr>
+            <tr><td><kbd>Delete</kbd></td><td>Seçili bölgeyi sil</td></tr>
             <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>Görünümü döndür 1° (Shift: 15°)</td></tr>
             <tr><td><kbd>0</kbd></td><td>Döndürmeyi sıfırla</td></tr>
             <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Dolu / Boş / Bilinmeyen</td></tr>
@@ -183,6 +209,28 @@
       <div class="dialog-actions">
         <button class="btn ghost" type="button" data-close>Vazgeç</button>
         <button class="btn primary" type="submit">İçe aktar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="layer-dialog">
+    <form method="dialog">
+      <h2 id="layer-dialog-title">Yeni bölge katmanı</h2>
+      <label class="stack" id="layer-preset-row"><span>Şablon</span><select id="layer-preset"></select></label>
+      <label class="stack"><span>Ad</span><input id="layer-name" required maxlength="120"></label>
+      <div class="grid2">
+        <label class="stack"><span>Renk</span><input id="layer-color" type="color" value="#ef4444"></label>
+        <label class="stack"><span>Maske değeri (0–100)</span><input id="layer-mask-value" type="number" min="0" max="100" step="1" value="100" required></label>
+      </div>
+      <div class="stack"><span>Özellikler (navigasyon tarafı yorumlar)</span><div class="props" id="layer-props"></div>
+        <button class="mini-btn" type="button" id="layer-prop-add">+ Özellik</button></div>
+      <p class="muted" id="layer-id-note"></p>
+      <p class="error" data-error></p>
+      <div class="dialog-actions">
+        <button class="btn danger ghost" type="button" id="layer-delete" hidden>Katmanı sil</button>
+        <span class="spacer"></span>
+        <button class="btn ghost" type="button" data-close>Vazgeç</button>
+        <button class="btn primary" type="submit" id="layer-submit">Oluştur</button>
       </div>
     </form>
   </dialog>

@@ -3,7 +3,11 @@
 
 /**
  * Geri al / yinele gecmisi ve kaydedilmemis degisiklik takibi.
- * Her girdi EditRecorder.finish() ciktisidir: degisen hucreler, eski ve yeni degerler.
+ * Iki tur girdi vardir:
+ *   - hucre girdisi: EditRecorder.finish() ciktisi (degisen hucreler, eski/yeni degerler);
+ *     geri alma izgaraya burada uygulanir.
+ *   - bolge girdisi: {kind: 'zones', before, after, operation}; belge anlik goruntuleri
+ *     kucuk oldugu icin butun belge saklanir, uygulamayi editor yapar.
  */
 
 /** Varsayilan en fazla geri alinabilir islem sayisi. */
@@ -33,26 +37,30 @@ export class History {
     }
   }
 
-  /** Son islemi geri alir; degisen dikdortgeni veya null dondurur. */
+  /** Son islemi geri alir; hucre girdisini izgaraya uygular ve girdiyi (yoksa null) dondurur. */
   undo(grid) {
     const entry = this.undoStack.pop();
     if (!entry) {
       return null;
     }
-    applyValues(grid, entry.indices, entry.oldValues);
+    if (entry.kind !== 'zones') {
+      applyValues(grid, entry.indices, entry.oldValues);
+    }
     this.redoStack.push(entry);
-    return entry.bounds;
+    return entry;
   }
 
-  /** Geri alinan son islemi yeniden uygular; degisen dikdortgeni veya null dondurur. */
+  /** Geri alinan son islemi yeniden uygular ve girdiyi (yoksa null) dondurur. */
   redo(grid) {
     const entry = this.redoStack.pop();
     if (!entry) {
       return null;
     }
-    applyValues(grid, entry.indices, entry.newValues);
+    if (entry.kind !== 'zones') {
+      applyValues(grid, entry.indices, entry.newValues);
+    }
     this.undoStack.push(entry);
-    return entry.bounds;
+    return entry;
   }
 
   /** Geri alinacak islem varsa true. */

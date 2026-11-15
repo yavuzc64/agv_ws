@@ -163,20 +163,22 @@ def load_map(yaml_path: Path) -> tuple[MapMeta, GrayImage]:
     return meta, image
 
 
-def save_map(directory: Path, meta: MapMeta, image: GrayImage) -> Path:
-    """Haritayi klasore map.pgm + map.yaml olarak atomik yazar.
+def save_map(directory: Path, meta: MapMeta, image: GrayImage, stem: str = 'map') -> Path:
+    """Haritayi klasore <stem>.pgm + <stem>.yaml olarak atomik yazar.
 
     Args:
         directory: Var olan hedef klasor.
         meta: Harita metadatasi.
         image: negate 0 bicimindeki goruntu.
+        stem: Dosya adi koku; bolge maskeleri katman kimligini kullanir.
 
     Returns:
         Yazilan YAML dosyasinin yolu.
     """
     directory = Path(directory)
-    write_atomic(directory / MAP_IMAGE_NAME, encode_pgm(image))
-    yaml_data = {'image': MAP_IMAGE_NAME, **meta.to_dict(), 'negate': 0}
-    yaml_path = directory / MAP_YAML_NAME
+    image_name = stem + '.pgm'
+    write_atomic(directory / image_name, encode_pgm(image))
+    yaml_data = {'image': image_name, **meta.to_dict(), 'negate': 0}
+    yaml_path = directory / (stem + '.yaml')
     write_yaml_atomic(yaml_path, yaml_data)
     return yaml_path

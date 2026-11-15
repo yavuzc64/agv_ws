@@ -18,8 +18,13 @@ Klasor duzeni (maps_dir altinda):
 
     <map_id>/raw/                 kaynak harita, bir kez yazilir, degismez
     <map_id>/revisions/rNNNN/     her kayit yeni bir klasor; eskisi silinmez
+        map.pgm/.yaml, revision.yaml, operations.json
+        zones.yaml                bolge katmanlari (map cercevesinde metre)
+        masks/<katman>.pgm/.yaml  her bolge katmaninin Nav2 maskesi
     <map_id>/active.yaml          etkin revizyon (editorun kaydi)
     <map_id>/map.yaml             Nav2'nin okudugu, etkin revizyona isaret eden YAML
+    <map_id>/masks/<katman>.yaml  etkin revizyonun maskelerine isaret eden YAML'lar
+    <map_id>/masks/index.yaml     etkin maske katmanlari ve ozellikleri
     <map_id>/activation_log.yaml  etkinlestirme gecmisi
 
 maps_dir kokundeki eski tek dosyali haritalar (deneme.yaml gibi) yalnizca kopyalanarak
@@ -38,6 +43,7 @@ import threading
 from map_editor.core.map_files import (
     load_map, MAP_IMAGE_NAME, MAP_YAML_NAME, MapMeta, save_map, write_yaml_atomic)
 from map_editor.core.pgm import GrayImage
+from map_editor.core.zones import empty_zones, mask_meta, rasterize_layer, validate_zones
 import yaml
 
 RAW_REVISION = 'raw'
@@ -48,6 +54,9 @@ OPERATIONS_NAME = 'operations.json'
 SOURCE_META_NAME = 'source.yaml'
 ACTIVE_NAME = 'active.yaml'
 ACTIVATION_LOG_NAME = 'activation_log.yaml'
+ZONES_NAME = 'zones.yaml'
+MASKS_DIR_NAME = 'masks'
+MASK_INDEX_NAME = 'index.yaml'
 MAX_NOTE_LENGTH = 500
 # Elle cizim icin ust sinir; 4000 x 4000 hucre 0.05 m'de 200 m x 200 m eder ve
 # tarayicida yaklasik 16 MB tutar.
@@ -318,8 +327,23 @@ class MapStore:
         """
         return load_map(self._revision_dir(map_id, revision) / MAP_YAML_NAME)
 
+    def load_zones(self, map_id: str, revision: str) -> dict:
+        """Bir revizyonun bolge belgesini okur; yoksa bos belge verir.
+
+        Args:
+            map_id: Harita kimligi.
+            revision: raw veya rNNNN.
+
+        Returns:
+            Denetlenmis bolge belgesi.
+        """
+        path = self._revision_dir(map_id, revision) / ZONES_NAME
+        if not path.is_file():
+            return empty_zones()
+        return validate_zones(yaml.safe_load(path.read_text(encoding='utf-8')))
+
     def save_revision(self, map_id: str, parent: str, image: GrayImage, note: str,
-                      operations: list | dict) -> dict:
+                      operations: list | dict, zones: dict | None = None) -> dict:
         """Duzenlenmis goruntuyu yeni bir revizyon olarak kaydeder.
 
         Ust revizyon en son revizyon degilse (baska biri arada kaydetmisse) kayit yine
@@ -331,11 +355,13 @@ class MapStore:
             image: Yeni goruntu; boyutu ust revizyonla ayni olmali.
             note: Kullanici notu.
             operations: Arayuzun kaydettigi cizim islemleri (gecmis icin saklanir).
+            zones: Bolge belgesi; None ise ust revizyonun bolgeleri aynen tasinir.
 
         Returns:
             Yeni revizyonun revision.yaml icerigi.
         """
         meta, parent_image = self.load_revision(map_id, parent)
+        zones = self.load_zones(map_id, parent) if zones is None else validate_zones(zones)
         if (image.width, image.height) != (parent_image.width, parent_image.height):
             raise StoreError('goruntu boyutu ust revizyonla ayni olmali')
         note = str(note or '').strip()[:MAX_NOTE_LENGTH]
@@ -354,6 +380,7 @@ class MapStore:
             staging = Path(tempfile.mkdtemp(dir=revisions_dir, prefix='.tmp-'))
             try:
                 save_map(staging, meta, image)
+                self._write_zones(staging, zones, meta, image)
                 (staging / OPERATIONS_NAME).write_text(json.dumps(operations))
                 write_yaml_atomic(staging / REVISION_META_NAME, record)
                 os.rename(staging, revisions_dir / revision)
@@ -361,6 +388,25 @@ class MapStore:
                 shutil.rmtree(staging, ignore_errors=True)
                 raise
         return record
+
+    @staticmethod
+    def _write_zones(directory: Path, zones: dict, meta: MapMeta, image: GrayImage) -> None:
+        """Bolge belgesini ve her katmanin maskesini revizyon klasorune yazar.
+
+        Args:
+            directory: Hazirlanan revizyon klasoru.
+            zones: Denetlenmis bolge belgesi.
+            meta: Harita metadatasi.
+            image: Harita goruntusu (boyut icin).
+        """
+        write_yaml_atomic(directory / ZONES_NAME, zones)
+        if not zones['layers']:
+            return
+        masks_dir = directory / MASKS_DIR_NAME
+        masks_dir.mkdir()
+        for layer in zones['layers']:
+            mask = rasterize_layer(layer, meta, image.width, image.height)
+            save_map(masks_dir, mask_meta(meta), mask, stem=layer['id'])
 
     def get_active(self, map_id: str) -> str | None:
         """Etkin revizyonu verir.
@@ -390,12 +436,48 @@ class MapStore:
         nav_yaml = yaml.safe_load((revision_dir / MAP_YAML_NAME).read_text())
         nav_yaml['image'] = str(relative_dir / MAP_IMAGE_NAME)
         write_yaml_atomic(map_dir / MAP_YAML_NAME, nav_yaml)
+        self._write_active_masks(map_dir, revision_dir)
         activated = _now_iso()
         write_yaml_atomic(map_dir / ACTIVE_NAME, {'revision': revision, 'activated': activated})
         log_path = map_dir / ACTIVATION_LOG_NAME
         history = yaml.safe_load(log_path.read_text()) if log_path.is_file() else None
         history = (history or []) + [{'revision': revision, 'activated': activated}]
         write_yaml_atomic(log_path, history)
+
+    @staticmethod
+    def _write_active_masks(map_dir: Path, revision_dir: Path) -> None:
+        """Etkin revizyonun maskelerine isaret eden Nav2 YAML'larini ve dizini yazar.
+
+        masks/ altindaki YAML'lar yalnizca isaretcidir (veri revizyon klasorundedir);
+        etkin revizyonda olmayan katmanin isaretcisi silinir ki Nav2 eski maskeyi
+        yuklemesin. Revizyonlardaki maskelere dokunulmaz.
+
+        Args:
+            map_dir: Harita klasoru.
+            revision_dir: Etkinlestirilen revizyon klasoru.
+        """
+        zones_path = revision_dir / ZONES_NAME
+        zones = (validate_zones(yaml.safe_load(zones_path.read_text(encoding='utf-8')))
+                 if zones_path.is_file() else empty_zones())
+        pointer_dir = map_dir / MASKS_DIR_NAME
+        pointer_dir.mkdir(exist_ok=True)
+        index = []
+        for layer in zones['layers']:
+            source = revision_dir / MASKS_DIR_NAME / (layer['id'] + '.yaml')
+            mask_yaml = yaml.safe_load(source.read_text())
+            relative = os.path.relpath(source.parent / mask_yaml['image'], pointer_dir)
+            mask_yaml['image'] = relative
+            write_yaml_atomic(pointer_dir / (layer['id'] + '.yaml'), mask_yaml)
+            index.append({
+                'id': layer['id'], 'name': layer['name'], 'mask_value': layer['mask_value'],
+                'properties': layer['properties'], 'yaml': layer['id'] + '.yaml',
+                'zone_count': len(layer['zones']),
+            })
+        keep = {entry['yaml'] for entry in index} | {MASK_INDEX_NAME}
+        for stale in pointer_dir.glob('*.yaml'):
+            if stale.name not in keep:
+                stale.unlink()
+        write_yaml_atomic(pointer_dir / MASK_INDEX_NAME, {'layers': index})
 
     def set_active(self, map_id: str, revision: str) -> dict:
         """Bir revizyonu etkin yapar; Nav2'nin okudugu map.yaml ona isaret eder.

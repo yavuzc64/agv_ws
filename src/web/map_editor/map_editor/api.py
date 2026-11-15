@@ -22,7 +22,8 @@ Yollar:
     POST /api/maps/new         {map_id, width_m, height_m, resolution, fill}
     GET  /api/maps/<id>                            revizyonlar, etkin ve en son revizyon
     GET  /api/maps/<id>/revisions/<rev>            metadata + base64 piksel
-    POST /api/maps/<id>/revisions  {parent, note, width, height, pixels_b64, operations}
+    POST /api/maps/<id>/revisions  {parent, note, width, height, pixels_b64, operations,
+                                    zones (istege bagli; yoksa ust revizyonunki)}
     POST /api/maps/<id>/active     {revision}
 """
 
@@ -36,6 +37,7 @@ import re
 from map_editor.core.map_files import FREE_VALUE, MapFileError, OCCUPIED_VALUE, UNKNOWN_VALUE
 from map_editor.core.pgm import GrayImage, PgmError
 from map_editor.core.store import MapStore, NotFoundError, StoreError
+from map_editor.core.zones import ZoneError
 
 FILL_VALUES = {'free': FREE_VALUE, 'occupied': OCCUPIED_VALUE, 'unknown': UNKNOWN_VALUE}
 
@@ -96,7 +98,7 @@ class EditorApi:
             return ApiResponse(405, {'error': 'desteklenmeyen yontem'})
         except NotFoundError as error:
             return ApiResponse(404, {'error': str(error)})
-        except (StoreError, MapFileError, PgmError) as error:
+        except (StoreError, MapFileError, PgmError, ZoneError) as error:
             return ApiResponse(400, {'error': str(error)})
 
     def _route_get(self, path: str) -> dict:
@@ -179,6 +181,7 @@ class EditorApi:
             'height': image.height,
             'meta': meta.to_dict(),
             'pixels_b64': base64.b64encode(image.pixels).decode('ascii'),
+            'zones': self.store.load_zones(map_id, revision),
         }
 
     def _create_blank(self, data: dict) -> dict:
@@ -221,7 +224,8 @@ class EditorApi:
         if not isinstance(operations, (list, dict)):
             raise StoreError('operations liste veya nesne olmali')
         return self.store.save_revision(
-            map_id, _require(data, 'parent', str), image, str(data.get('note', '')), operations)
+            map_id, _require(data, 'parent', str), image, str(data.get('note', '')), operations,
+            data.get('zones'))
 
 
 def _parse_json(body: bytes) -> dict:
