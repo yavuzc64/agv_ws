@@ -1,0 +1,346 @@
+// Copyright 2026 agv
+// Licensed under the Apache License, Version 2.0.
+
+/**
+ * Haritayi canvas'a ciziyor: kamera (yakinlastirma, kaydirma, dondurme), hucre renkleri,
+ * ince izgara, harita siniri ve map cercevesi orijin eksenleri.
+ *
+ * Kamera donusumu: ekran = offset + R(rotation) * (hucre * scale).
+ *   scale [ekran pikseli/hucre], rotation [rad, ekranda saat yonu pozitif],
+ *   offset hucre (0,0) kosesinin ekran konumu [CSS pikseli]. Hucre y ekseni asagi bakar.
+ * Dondurme yalnizca gorunumdur; harita pikselleri ve map cercevesi degismez.
+ */
+
+import { FREE, OCCUPIED, UNKNOWN } from './grid.mjs';
+
+/** Izgara cizgilerinin gorunmeye basladigi yakinlik [piksel/hucre]. */
+const GRID_LINE_MIN_SCALE = 10;
+/** En uzak ve en yakin yakinlik [piksel/hucre]. */
+const MIN_SCALE = 0.05;
+const MAX_SCALE = 80;
+/** Sigdirma sirasinda kenarlarda birakilan bosluk [piksel]. */
+const FIT_MARGIN_PX = 24;
+/** Orijin eksen okunun uzunlugu [m]. */
+const AXIS_LENGTH_M = 1.0;
+/** Uzak goruntude eksen okunun kaybolmamasi icin en kisa boyu [piksel]. */
+const AXIS_MIN_LENGTH_PX = 18;
+/** Bu acidan kucuk dondurme sifir sayilir [rad]; tamsayi hucre yolu kullanilir. */
+export const ROTATION_EPSILON_RAD = 1e-6;
+
+/** Hucre degerinin goruntu rengi [r, g, b]. */
+export const VALUE_COLORS = {
+  [OCCUPIED]: [24, 30, 42],
+  [FREE]: [238, 241, 245],
+  [UNKNOWN]: [128, 137, 150],
+};
+
+/** 0-255 her piksel degeri icin RGBA tablosu (little-endian Uint32). */
+function buildPalette() {
+  const palette = new Uint32Array(256);
+  for (let value = 0; value < 256; value++) {
+    const [r, g, b] = VALUE_COLORS[value] ?? [value, value, value];
+    palette[value] = (255 << 24) | (b << 16) | (g << 8) | r;
+  }
+  return palette;
+}
+
+/** Iki dikdortgeni kapsayan dikdortgeni dondurur; biri null olabilir. */
+function unionBounds(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0),
+    x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1),
+  };
+}
+
+/** Aciyi (-pi, pi] araligina getirir. */
+export function normalizeAngle(angle) {
+  let result = angle % (2 * Math.PI);
+  if (result <= -Math.PI) result += 2 * Math.PI;
+  if (result > Math.PI) result -= 2 * Math.PI;
+  return result;
+}
+
+/** Harita canvas'i ve kamerasi. */
+export class MapView {
+  /** Gorunumu canvas'a baglar. */
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.palette = buildPalette();
+    this.grid = null;
+    this.meta = null;
+    this.image = null;
+    this.imageContext = null;
+    this.pendingBounds = null;
+    this.scale = 1;
+    this.rotation = 0;
+    this.offsetX = 0;
+    this.offsetY = 0;
+    this.drawOverlay = null;
+    this.renderQueued = false;
+    this.onCameraChange = null;
+    new ResizeObserver(() => this.resize()).observe(canvas);
+    this.resize();
+  }
+
+  /** Yeni haritayi yukler, tum pikselleri boyar ve ekrana sigdirir; donus korunur. */
+  setMap(grid, meta) {
+    this.grid = grid;
+    this.meta = meta;
+    this.image = document.createElement('canvas');
+    this.image.width = grid.width;
+    this.image.height = grid.height;
+    this.imageContext = this.image.getContext('2d');
+    this.pendingBounds = null;
+    this.paintRegion({ x0: 0, y0: 0, x1: grid.width - 1, y1: grid.height - 1 });
+    this.fit();
+  }
+
+  /**
+   * Hucre dikdortgenini (dahil) yeniden renklendirilmek uzere isaretler.
+   * Asil boyama bir sonraki karede bir kez yapilir; boylece bir karede gelen cok sayida
+   * firca hareketi tek bir kucuk GPU aktarimina iner.
+   */
+  updateRegion(bounds) {
+    if (!bounds || !this.grid) {
+      return;
+    }
+    this.pendingBounds = unionBounds(this.pendingBounds, bounds);
+    this.requestRender();
+  }
+
+  /** Bekleyen bolgeyi yalnizca o bolge boyutunda bir ImageData ile boyar. */
+  paintRegion(bounds) {
+    const { width, data } = this.grid;
+    const regionWidth = bounds.x1 - bounds.x0 + 1;
+    const regionHeight = bounds.y1 - bounds.y0 + 1;
+    const region = new ImageData(regionWidth, regionHeight);
+    const words = new Uint32Array(region.data.buffer);
+    for (let y = 0; y < regionHeight; y++) {
+      const source = (bounds.y0 + y) * width + bounds.x0;
+      const target = y * regionWidth;
+      for (let x = 0; x < regionWidth; x++) {
+        words[target + x] = this.palette[data[source + x]];
+      }
+    }
+    this.imageContext.putImageData(region, bounds.x0, bounds.y0);
+  }
+
+  /** Canvas'in fiziksel boyutunu ekran yogunluguna gore ayarlar. */
+  resize() {
+    const ratio = window.devicePixelRatio || 1;
+    const rect = this.canvas.getBoundingClientRect();
+    this.canvas.width = Math.max(1, Math.round(rect.width * ratio));
+    this.canvas.height = Math.max(1, Math.round(rect.height * ratio));
+    this.requestRender();
+  }
+
+  /** CSS piksel cinsinden canvas boyutu. */
+  viewportSize() {
+    const rect = this.canvas.getBoundingClientRect();
+    return { width: rect.width, height: rect.height };
+  }
+
+  /** Vektoru hucre cercevesinden gorunum cercevesine (ekran eksenleri, olceksiz) dondurur. */
+  toViewFrame(x, y) {
+    const c = Math.cos(this.rotation);
+    const s = Math.sin(this.rotation);
+    return { x: c * x - s * y, y: s * x + c * y };
+  }
+
+  /** Vektoru gorunum cercevesinden hucre cercevesine dondurur. */
+  fromViewFrame(x, y) {
+    const c = Math.cos(this.rotation);
+    const s = Math.sin(this.rotation);
+    return { x: c * x + s * y, y: -s * x + c * y };
+  }
+
+  /** Gorunum donukse true. */
+  isRotated() {
+    return Math.abs(this.rotation) > ROTATION_EPSILON_RAD;
+  }
+
+  /** Haritanin tamamini mevcut aciyla ekrana ortalayarak sigdirir. */
+  fit() {
+    if (!this.grid) {
+      return;
+    }
+    const { width, height } = this.viewportSize();
+    const corners = [[0, 0], [this.grid.width, 0], [this.grid.width, this.grid.height],
+      [0, this.grid.height]].map(([x, y]) => this.toViewFrame(x, y));
+    const spanX = Math.max(...corners.map((p) => p.x)) - Math.min(...corners.map((p) => p.x));
+    const spanY = Math.max(...corners.map((p) => p.y)) - Math.min(...corners.map((p) => p.y));
+    this.scale = clamp(Math.min((width - 2 * FIT_MARGIN_PX) / spanX,
+      (height - 2 * FIT_MARGIN_PX) / spanY), MIN_SCALE, MAX_SCALE);
+    this.placeCell(this.grid.width / 2, this.grid.height / 2, width / 2, height / 2);
+  }
+
+  /** Kamerayi, verilen hucre noktasi verilen ekran noktasina dusecek sekilde kaydirir. */
+  placeCell(cellX, cellY, screenX, screenY) {
+    const v = this.toViewFrame(cellX * this.scale, cellY * this.scale);
+    this.offsetX = screenX - v.x;
+    this.offsetY = screenY - v.y;
+    this.cameraChanged();
+  }
+
+  /** Ekran noktasini sabit tutarak yakinlastirir. */
+  zoomAt(screenX, screenY, factor) {
+    const cell = this.screenToCell(screenX, screenY);
+    this.scale = clamp(this.scale * factor, MIN_SCALE, MAX_SCALE);
+    this.placeCell(cell.x, cell.y, screenX, screenY);
+  }
+
+  /** Gorunumu verilen aciya (rad) dondurur; ekran merkezi veya verilen nokta sabit kalir. */
+  setRotation(angle, pivotX = null, pivotY = null) {
+    const { width, height } = this.viewportSize();
+    const px = pivotX ?? width / 2;
+    const py = pivotY ?? height / 2;
+    const cell = this.screenToCell(px, py);
+    this.rotation = normalizeAngle(angle);
+    this.placeCell(cell.x, cell.y, px, py);
+  }
+
+  /** Gorunumu ekran pikseli cinsinden kaydirir. */
+  panBy(dx, dy) {
+    this.offsetX += dx;
+    this.offsetY += dy;
+    this.cameraChanged();
+  }
+
+  /** Kamera degisince yeniden cizer ve dinleyiciye haber verir. */
+  cameraChanged() {
+    this.requestRender();
+    if (this.onCameraChange) {
+      this.onCameraChange();
+    }
+  }
+
+  /** Ekran noktasini surekli hucre koordinatina cevirir (y asagi). */
+  screenToCell(screenX, screenY) {
+    const v = this.fromViewFrame(screenX - this.offsetX, screenY - this.offsetY);
+    return { x: v.x / this.scale, y: v.y / this.scale };
+  }
+
+  /** Surekli hucre koordinatini ekran noktasina cevirir. */
+  cellToScreen(cellX, cellY) {
+    const v = this.toViewFrame(cellX * this.scale, cellY * this.scale);
+    return { x: this.offsetX + v.x, y: this.offsetY + v.y };
+  }
+
+  /** Surekli hucre koordinatini map cercevesinde metreye cevirir (origin yaw 0 varsayilir). */
+  cellToWorld(cellX, cellY) {
+    const [originX, originY] = this.meta.origin;
+    const resolution = this.meta.resolution;
+    return {
+      x: originX + cellX * resolution,
+      y: originY + (this.grid.height - cellY) * resolution,
+    };
+  }
+
+  /** map cercevesindeki metre noktasini surekli hucre koordinatina cevirir. */
+  worldToCell(worldX, worldY) {
+    const [originX, originY] = this.meta.origin;
+    const resolution = this.meta.resolution;
+    return {
+      x: (worldX - originX) / resolution,
+      y: this.grid.height - (worldY - originY) / resolution,
+    };
+  }
+
+  /** Bir sonraki animasyon karesinde cizim ister; ayni karede tekrar istek birlesir. */
+  requestRender() {
+    if (this.renderQueued) {
+      return;
+    }
+    this.renderQueued = true;
+    requestAnimationFrame(() => {
+      this.renderQueued = false;
+      this.render();
+    });
+  }
+
+  /** Kamera donusumunu (piksel orani dahil) baglama uygular. */
+  applyCameraTransform(ctx) {
+    const ratio = window.devicePixelRatio || 1;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.translate(this.offsetX, this.offsetY);
+    ctx.rotate(this.rotation);
+    ctx.scale(this.scale, this.scale);
+  }
+
+  /** Bekleyen bolgeyi boyar; haritayi, izgarayi, eksenleri ve arac onizlemesini cizer. */
+  render() {
+    const ctx = this.ctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    if (!this.grid) {
+      return;
+    }
+    if (this.pendingBounds) {
+      this.paintRegion(this.pendingBounds);
+      this.pendingBounds = null;
+    }
+    this.applyCameraTransform(ctx);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(this.image, 0, 0);
+    if (this.scale >= GRID_LINE_MIN_SCALE) {
+      this.drawGridLines(ctx);
+    }
+    ctx.strokeStyle = 'rgba(120, 160, 255, 0.55)';
+    ctx.lineWidth = 1 / this.scale;
+    ctx.strokeRect(0, 0, this.grid.width, this.grid.height);
+    const ratio = window.devicePixelRatio || 1;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    this.drawOriginAxes(ctx);
+    if (this.drawOverlay) {
+      this.drawOverlay(ctx, this);
+    }
+  }
+
+  /** Yakin goruntude gorunen hucre sinirlarini kamera donusumu altinda cizer. */
+  drawGridLines(ctx) {
+    const { width, height } = this.viewportSize();
+    const corners = [[0, 0], [width, 0], [width, height], [0, height]]
+      .map(([x, y]) => this.screenToCell(x, y));
+    const x0 = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.x))));
+    const y0 = Math.max(0, Math.floor(Math.min(...corners.map((p) => p.y))));
+    const x1 = Math.min(this.grid.width, Math.ceil(Math.max(...corners.map((p) => p.x))));
+    const y1 = Math.min(this.grid.height, Math.ceil(Math.max(...corners.map((p) => p.y))));
+    ctx.beginPath();
+    for (let x = x0; x <= x1; x++) {
+      ctx.moveTo(x, y0);
+      ctx.lineTo(x, y1);
+    }
+    for (let y = y0; y <= y1; y++) {
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x1, y);
+    }
+    ctx.strokeStyle = 'rgba(90, 110, 140, 0.35)';
+    ctx.lineWidth = 1 / this.scale;
+    ctx.stroke();
+  }
+
+  /** map cercevesinin orijinini RViz renkleriyle (x kirmizi, y yesil) gosterir. */
+  drawOriginAxes(ctx) {
+    const origin = this.worldToCell(0, 0);
+    const o = this.cellToScreen(origin.x, origin.y);
+    const lengthPx = Math.max(AXIS_MIN_LENGTH_PX, (AXIS_LENGTH_M / this.meta.resolution) * this.scale);
+    // map +x hucre +x, map +y hucre -y yonundedir; ekrana kamera acisiyla donerler.
+    const axes = [['#ef4444', this.toViewFrame(1, 0)], ['#22c55e', this.toViewFrame(0, -1)]];
+    ctx.lineWidth = 2;
+    for (const [color, direction] of axes) {
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(o.x, o.y);
+      ctx.lineTo(o.x + direction.x * lengthPx, o.y + direction.y * lengthPx);
+      ctx.stroke();
+    }
+  }
+}
+
+/** Degeri [low, high] araligina kirpar. */
+export function clamp(value, low, high) {
+  return Math.min(high, Math.max(low, value));
+}

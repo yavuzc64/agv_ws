@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harita Editörü</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2338bdf8' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/main.mjs"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>
+        <span>Harita Editörü</span>
+      </div>
+      <label class="field">
+        <span>Harita</span>
+        <select id="map-select" disabled></select>
+      </label>
+      <label class="field">
+        <span>Revizyon</span>
+        <select id="revision-select" disabled></select>
+      </label>
+      <span id="active-badge" class="badge" hidden>etkin</span>
+      <div class="spacer"></div>
+      <button id="new-map-btn" class="btn ghost" type="button">Yeni harita</button>
+      <button id="import-btn" class="btn ghost" type="button">İçe aktar</button>
+      <div class="divider"></div>
+      <button id="undo-btn" class="icon-btn" type="button" title="Geri al (Ctrl+Z)" disabled>
+        <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+      </button>
+      <button id="redo-btn" class="icon-btn" type="button" title="Yinele (Ctrl+Shift+Z)" disabled>
+        <svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+      </button>
+      <button id="save-btn" class="btn primary" type="button" title="Yeni revizyon olarak kaydet (Ctrl+S)" disabled>Kaydet</button>
+      <button id="activate-btn" class="btn" type="button" title="Bu revizyonu navigasyonun kullanacağı harita yap" disabled>Etkinleştir</button>
+    </header>
+
+    <nav class="toolbar" id="toolbar" aria-label="Araçlar"></nav>
+
+    <main class="stage" id="stage">
+      <canvas id="map-canvas"></canvas>
+      <div class="zoom-controls">
+        <button class="icon-btn" id="rotate-left-btn" type="button" title="Sola döndür 15° (Shift: 1°) · kısayol , ve Shift+,"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+        <button class="rotation-label" id="rotation-label" type="button" title="Görünüm açısı · tıkla veya 0: sıfırla">0°</button>
+        <button class="icon-btn" id="rotate-right-btn" type="button" title="Sağa döndür 15° (Shift: 1°) · kısayol . ve Shift+."><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
+        <span class="zoom-sep"></span>
+        <button class="icon-btn" id="zoom-out-btn" type="button" title="Uzaklaş (-)"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+        <span id="zoom-label">100%</span>
+        <button class="icon-btn" id="zoom-in-btn" type="button" title="Yakınlaş (+)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="icon-btn" id="fit-btn" type="button" title="Sığdır (F)"><svg viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/></svg></button>
+      </div>
+      <div class="empty-state" id="empty-state" hidden>
+        <h2>Henüz düzenlenebilir harita yok</h2>
+        <p>Harita klasöründeki mevcut bir haritayı kopyalayarak içe aktar ya da sıfırdan çizmek için boş bir harita oluştur. Kaynak dosyalara hiçbir zaman dokunulmaz.</p>
+        <div class="row">
+          <button class="btn primary" type="button" data-action="import">İçe aktar</button>
+          <button class="btn" type="button" data-action="new">Boş harita</button>
+        </div>
+        <p class="muted" id="maps-dir-label"></p>
+      </div>
+    </main>
+
+    <aside class="panel">
+      <section>
+        <h2>Değer</h2>
+        <div class="value-picker" id="value-picker">
+          <button type="button" data-value="0"><span class="swatch occupied"></span>Dolu<kbd>1</kbd></button>
+          <button type="button" data-value="254"><span class="swatch free"></span>Boş<kbd>2</kbd></button>
+          <button type="button" data-value="205"><span class="swatch unknown"></span>Bilinmeyen<kbd>3</kbd></button>
+        </div>
+      </section>
+      <section>
+        <h2>Kalınlık <span class="hint-inline"><kbd>[</kbd> <kbd>]</kbd></span></h2>
+        <div class="row">
+          <input type="range" id="width-range" min="1" max="60" value="3">
+          <input type="number" id="width-number" min="1" max="200" value="3">
+        </div>
+        <p class="muted" id="width-meters"></p>
+      </section>
+      <section>
+        <h2>Şekil <span class="hint-inline"><kbd>X</kbd></span></h2>
+        <div class="segmented" id="fill-mode">
+          <button type="button" data-filled="true">Dolu</button>
+          <button type="button" data-filled="false">Çerçeve</button>
+        </div>
+        <p class="muted">Dikdörtgen ve çokgen için.</p>
+      </section>
+      <section>
+        <h2 id="tool-title">Araç</h2>
+        <p id="tool-hint" class="hint"></p>
+      </section>
+      <section>
+        <h2>Revizyon</h2>
+        <dl class="info" id="revision-info"></dl>
+      </section>
+      <section>
+        <details>
+          <summary>Kısayollar</summary>
+          <table class="shortcuts">
+            <tr><td><kbd>H</kbd></td><td>El (kaydır)</td></tr>
+            <tr><td><kbd>B</kbd> / <kbd>E</kbd></td><td>Fırça / Silgi</td></tr>
+            <tr><td><kbd>L</kbd> / <kbd>R</kbd> / <kbd>P</kbd></td><td>Çizgi / Dikdörtgen / Çokgen</td></tr>
+            <tr><td><kbd>G</kbd></td><td>Kova</td></tr>
+            <tr><td><kbd>A</kbd></td><td>Hizala (duvara göre döndür)</td></tr>
+            <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>Görünümü döndür 1° (Shift: 15°)</td></tr>
+            <tr><td><kbd>0</kbd></td><td>Döndürmeyi sıfırla</td></tr>
+            <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Dolu / Boş / Bilinmeyen</td></tr>
+            <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Kalınlık −/+</td></tr>
+            <tr><td><kbd>Boşluk</kbd> + sürükle</td><td>Kaydır</td></tr>
+            <tr><td>Tekerlek</td><td>Yakınlaş / uzaklaş</td></tr>
+            <tr><td><kbd>F</kbd></td><td>Sığdır</td></tr>
+            <tr><td><kbd>Shift</kbd></td><td>45° / kare kilidi</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Geri al / Yinele</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Kaydet</td></tr>
+          </table>
+        </details>
+      </section>
+    </aside>
+
+    <footer class="statusbar">
+      <span id="status-world" title="map çerçevesinde imleç konumu">x —  y —</span>
+      <span id="status-cell" class="muted"></span>
+      <span id="status-value"></span>
+      <span class="spacer"></span>
+      <span id="status-map" class="muted"></span>
+      <span id="status-dirty"></span>
+    </footer>
+  </div>
+
+  <dialog id="save-dialog">
+    <form method="dialog">
+      <h2>Yeni revizyon kaydet</h2>
+      <p class="muted" id="save-parent"></p>
+      <p class="warning" id="save-branch-warning" hidden></p>
+      <label class="stack">
+        <span>Not (ne değişti?)</span>
+        <textarea id="save-note" rows="3" maxlength="500" placeholder="örn. koridordaki lidar gürültüsü temizlendi"></textarea>
+      </label>
+      <p class="error" data-error></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" data-close>Vazgeç</button>
+        <button class="btn primary" type="submit">Kaydet</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="new-dialog">
+    <form method="dialog">
+      <h2>Boş harita oluştur</h2>
+      <label class="stack"><span>Harita adı</span><input id="new-id" required pattern="[a-z0-9][a-z0-9_\-]{0,63}" placeholder="kat1_cizim"></label>
+      <div class="grid2">
+        <label class="stack"><span>Genişlik [m]</span><input id="new-width" type="number" min="0.1" step="0.1" value="40" required></label>
+        <label class="stack"><span>Yükseklik [m]</span><input id="new-height" type="number" min="0.1" step="0.1" value="30" required></label>
+        <label class="stack"><span>Çözünürlük [m/hücre]</span><input id="new-resolution" type="number" min="0.01" step="0.01" value="0.05" required></label>
+        <label class="stack"><span>Başlangıç değeri</span>
+          <select id="new-fill"><option value="unknown">Bilinmeyen</option><option value="free">Boş</option><option value="occupied">Dolu</option></select>
+        </label>
+      </div>
+      <p class="muted" id="new-summary"></p>
+      <p class="muted">Harita map çerçevesinin orijininde ortalanır. Ad yalnızca küçük harf, rakam, _ ve - içerebilir.</p>
+      <p class="error" data-error></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" data-close>Vazgeç</button>
+        <button class="btn primary" type="submit">Oluştur</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="import-dialog">
+    <form method="dialog">
+      <h2>Haritayı içe aktar</h2>
+      <p class="muted">Harita klasörünün kökündeki YAML + PGM çifti yeni bir harita klasörüne <b>kopyalanır</b>; kaynak dosyalar değişmez.</p>
+      <label class="stack"><span>Kaynak</span><select id="import-source" required></select></label>
+      <label class="stack"><span>Yeni harita adı</span><input id="import-id" required pattern="[a-z0-9][a-z0-9_\-]{0,63}"></label>
+      <p class="error" data-error></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" data-close>Vazgeç</button>
+        <button class="btn primary" type="submit">İçe aktar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-message"></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" id="confirm-cancel" data-close>Vazgeç</button>
+        <button class="btn primary" type="submit" id="confirm-ok">Tamam</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+</body>
+</html>

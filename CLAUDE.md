@@ -12,11 +12,12 @@
 - Never run motors or touch real hardware without asking first; state speeds, duration and e-stop readiness.
 - Warn before starting work expected to take more than 15 minutes.
 - No `sudo` (give the command to the user), no `pkill -f`.
-- ROS domain: real robot sessions use `ROS_DOMAIN_ID=42`; automated tests use 92 (odom_calibration) and 91 (udp_teleop) on localhost so they never meet the real driver.
+- ROS domain: real robot sessions use `ROS_DOMAIN_ID=42`; automated tests use 92 (odom_calibration), 91 (udp_teleop) and 95 (map_editor) on localhost so they never meet the real driver.
 - Chat and docs in Turkish; code, comments' identifiers and commit messages follow CONVENTIONS.md.
 
 ## Current state
 - Multi-floor navigation (analysis: `docs/COK_KATLI_NAVIGASYON_ANALIZI.md`, decision K17): `src/navigation/{navigation,mission_manager,elevator}`. Only `navigation` (single-floor Nav2 launch + params) runs; the rest are TODO skeletons. Not yet driven on the real robot.
 - `odom_calibration`, `odom_fusion` conform to CONVENTIONS.md; `udp_teleop` and `roboteq_driver` do not yet (do not touch unless asked).
 - EKF (wheel + D455 gyro, `localization` + `odom_fusion`) runs offline and standing still only; not yet validated while driving (field plan: `src/localization/odom_fusion/docs/SAHA_KOSUSU.md`). `slip_gate` (adaptive:=true) is off by default and tested on synthetic slip only. Lesson: `docs/EKF_ile_Odom_dersi.html`.
+- Map editor (decision K20): `src/web/map_editor`, browser UI served by a ROS 2 node (`ros2 launch map_editor map_editor.launch.py`, port 8080). Phase 1 done (drawing tools, revisions under `maps/<map_id>/`, activation writes the Nav2 `map.yaml`); zones and live Nav2 reload are phase 2.
 - Unknown (ask when needed): remaining OLCULECEK entries in `src/description/config/robot.yaml`. Lidar yaw/pitch and camera yaw are 0 (user, 2026-11-10); camera pitch +1 deg. Hokuyo IP is in `hokuyo.yaml`, RealSense serial_no (146222250066) in `realsense.yaml`; `urg_node` connects and streams from the UAM-05LP-T301, data quality not yet measured.

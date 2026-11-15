@@ -1,0 +1,413 @@
+# Copyright 2026 agv
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Harita klasorlerini ve revizyonlarini yoneten, hicbir dosyanin ustune yazmayan depo.
+
+Klasor duzeni (maps_dir altinda):
+
+    <map_id>/raw/                 kaynak harita, bir kez yazilir, degismez
+    <map_id>/revisions/rNNNN/     her kayit yeni bir klasor; eskisi silinmez
+    <map_id>/active.yaml          etkin revizyon (editorun kaydi)
+    <map_id>/map.yaml             Nav2'nin okudugu, etkin revizyona isaret eden YAML
+    <map_id>/activation_log.yaml  etkinlestirme gecmisi
+
+maps_dir kokundeki eski tek dosyali haritalar (deneme.yaml gibi) yalnizca kopyalanarak
+ice aktarilir, kendilerine dokunulmaz.
+"""
+
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import tempfile
+import threading
+
+from map_editor.core.map_files import (
+    load_map, MAP_IMAGE_NAME, MAP_YAML_NAME, MapMeta, save_map, write_yaml_atomic)
+from map_editor.core.pgm import GrayImage
+import yaml
+
+RAW_REVISION = 'raw'
+MAP_ID_PATTERN = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
+REVISION_PATTERN = re.compile(r'^r(\d{4,})$')
+REVISION_META_NAME = 'revision.yaml'
+OPERATIONS_NAME = 'operations.json'
+SOURCE_META_NAME = 'source.yaml'
+ACTIVE_NAME = 'active.yaml'
+ACTIVATION_LOG_NAME = 'activation_log.yaml'
+MAX_NOTE_LENGTH = 500
+# Elle cizim icin ust sinir; 4000 x 4000 hucre 0.05 m'de 200 m x 200 m eder ve
+# tarayicida yaklasik 16 MB tutar.
+MAX_MAP_CELLS = 4000 * 4000
+
+
+class StoreError(ValueError):
+    """Istek gecersiz oldugunda atilir; mesaj kullaniciya gosterilebilir."""
+
+
+class NotFoundError(StoreError):
+    """Istenen harita veya revizyon yoksa atilir."""
+
+
+def _now_iso() -> str:
+    """UTC zamani saniye hassasiyetinde ISO 8601 metni olarak verir.
+
+    Returns:
+        Ornek: 2026-11-15T10:20:30+00:00.
+    """
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def validate_map_id(map_id: str) -> str:
+    """Harita kimliginin guvenli bir klasor adi oldugunu denetler.
+
+    Args:
+        map_id: Kullanicidan gelen kimlik.
+
+    Returns:
+        Ayni kimlik.
+
+    Raises:
+        StoreError: Kimlik kucuk harf, rakam, alt cizgi ve tire disinda karakter iceriyorsa.
+    """
+    if not isinstance(map_id, str) or not MAP_ID_PATTERN.match(map_id):
+        raise StoreError('harita adi yalnizca kucuk harf, rakam, _ ve - icerebilir')
+    return map_id
+
+
+def is_revision_id(revision: str) -> bool:
+    """Metnin gecerli bir revizyon kimligi (raw veya rNNNN) olup olmadigini soyler.
+
+    Args:
+        revision: Denetlenecek metin.
+
+    Returns:
+        Gecerliyse True.
+    """
+    return revision == RAW_REVISION or bool(REVISION_PATTERN.match(revision or ''))
+
+
+class MapStore:
+    """maps_dir altindaki haritalari ve revizyonlarini yonetir.
+
+    Yazma islemleri tek bir kilitle sirayla yapilir; okuma islemleri kilitsizdir cunku
+    yazilan her dosya ve klasor yerine atomik olarak tasinir.
+    """
+
+    def __init__(self, maps_dir: Path) -> None:
+        """Depoyu verilen kok klasorle kurar.
+
+        Args:
+            maps_dir: Harita kok klasoru; yoksa olusturulur.
+        """
+        self.maps_dir = Path(maps_dir).expanduser().resolve()
+        self.maps_dir.mkdir(parents=True, exist_ok=True)
+        self._write_lock = threading.Lock()
+
+    def _map_dir(self, map_id: str) -> Path:
+        """Var olan bir haritanin klasorunu verir.
+
+        Args:
+            map_id: Harita kimligi.
+
+        Returns:
+            Klasor yolu.
+        """
+        directory = self.maps_dir / validate_map_id(map_id)
+        if not (directory / RAW_REVISION / MAP_YAML_NAME).is_file():
+            raise NotFoundError('harita bulunamadi: %s' % map_id)
+        return directory
+
+    def _revision_dir(self, map_id: str, revision: str) -> Path:
+        """Var olan bir revizyonun klasorunu verir.
+
+        Args:
+            map_id: Harita kimligi.
+            revision: raw veya rNNNN.
+
+        Returns:
+            Klasor yolu.
+        """
+        if not is_revision_id(revision):
+            raise StoreError('gecersiz revizyon: %s' % revision)
+        map_dir = self._map_dir(map_id)
+        if revision == RAW_REVISION:
+            return map_dir / RAW_REVISION
+        directory = map_dir / 'revisions' / revision
+        if not (directory / MAP_YAML_NAME).is_file():
+            raise NotFoundError('revizyon bulunamadi: %s' % revision)
+        return directory
+
+    def list_maps(self) -> list[dict]:
+        """Yeni duzendeki haritalari listeler.
+
+        Returns:
+            Her harita icin kimlik, etkin revizyon ve revizyon sayisi.
+        """
+        maps = []
+        for directory in sorted(self.maps_dir.iterdir()):
+            if not (directory / RAW_REVISION / MAP_YAML_NAME).is_file():
+                continue
+            if not MAP_ID_PATTERN.match(directory.name):
+                continue
+            maps.append({
+                'id': directory.name,
+                'active': self.get_active(directory.name),
+                'revision_count': len(self._revision_numbers(directory)),
+            })
+        return maps
+
+    def list_importable(self) -> list[str]:
+        """maps_dir kokundeki eski bicimli harita YAML dosyalarini listeler.
+
+        Returns:
+            Dosya adlari (ornek: deneme_4.yaml).
+        """
+        return sorted(path.name for path in self.maps_dir.glob('*.yaml') if path.is_file())
+
+    def _create_map_dir(self, map_id: str, meta: MapMeta, image: GrayImage,
+                        source: dict) -> dict:
+        """Yeni harita klasorunu raw revizyonuyla birlikte atomik olarak olusturur.
+
+        Args:
+            map_id: Yeni harita kimligi.
+            meta: Harita metadatasi.
+            image: Ilk goruntu.
+            source: raw/source.yaml'a yazilacak kaynak bilgisi.
+
+        Returns:
+            Olusturulan haritanin ozeti.
+        """
+        validate_map_id(map_id)
+        with self._write_lock:
+            target = self.maps_dir / map_id
+            if target.exists():
+                raise StoreError('bu adla bir harita zaten var: %s' % map_id)
+            staging = Path(tempfile.mkdtemp(dir=self.maps_dir, prefix='.tmp-'))
+            try:
+                raw_dir = staging / RAW_REVISION
+                raw_dir.mkdir()
+                save_map(raw_dir, meta, image)
+                write_yaml_atomic(raw_dir / SOURCE_META_NAME, {**source, 'created': _now_iso()})
+                (staging / 'revisions').mkdir()
+                os.rename(staging, target)
+            except BaseException:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
+            self._write_active(map_id, RAW_REVISION)
+        return {'id': map_id, 'active': RAW_REVISION, 'revision_count': 0}
+
+    def import_map(self, source_name: str, map_id: str) -> dict:
+        """Kokteki eski bicimli bir haritayi kopyalayarak yeni duzene alir.
+
+        Args:
+            source_name: maps_dir kokundeki YAML dosya adi.
+            map_id: Yeni harita kimligi.
+
+        Returns:
+            Olusturulan haritanin ozeti.
+        """
+        if source_name not in self.list_importable():
+            raise NotFoundError('ice aktarilacak dosya bulunamadi: %s' % source_name)
+        meta, image = load_map(self.maps_dir / source_name)
+        return self._create_map_dir(map_id, meta, image, {'imported_from': source_name})
+
+    def create_blank(self, map_id: str, width_cells: int, height_cells: int,
+                     resolution_m: float, fill_value: int) -> dict:
+        """Elle cizim icin bos bir harita olusturur; origin haritayi sifir noktasinda ortalar.
+
+        Args:
+            map_id: Yeni harita kimligi.
+            width_cells: Genislik [hucre].
+            height_cells: Yukseklik [hucre].
+            resolution_m: Hucre kenari [m/hucre].
+            fill_value: Baslangic piksel degeri (0, 205 veya 254).
+
+        Returns:
+            Olusturulan haritanin ozeti.
+        """
+        if width_cells <= 0 or height_cells <= 0 or width_cells * height_cells > MAX_MAP_CELLS:
+            raise StoreError('harita boyutu 1 ile %d hucre arasinda olmali' % MAX_MAP_CELLS)
+        if resolution_m <= 0.0:
+            raise StoreError('cozunurluk pozitif olmali')
+        if not 0 <= fill_value <= 255:
+            raise StoreError('dolgu degeri 0-255 araliginda olmali')
+        origin = [-width_cells * resolution_m / 2.0, -height_cells * resolution_m / 2.0, 0.0]
+        meta = MapMeta(resolution_m=resolution_m, origin=origin)
+        pixels = bytes([fill_value]) * (width_cells * height_cells)
+        image = GrayImage(width_cells, height_cells, pixels)
+        return self._create_map_dir(map_id, meta, image, {'blank': True})
+
+    def _revision_numbers(self, map_dir: Path) -> list[int]:
+        """Haritadaki tamamlanmis revizyon numaralarini sirali verir.
+
+        Args:
+            map_dir: Harita klasoru.
+
+        Returns:
+            Artan sirali numaralar.
+        """
+        revisions_dir = map_dir / 'revisions'
+        if not revisions_dir.is_dir():
+            return []
+        numbers = []
+        for directory in revisions_dir.iterdir():
+            match = REVISION_PATTERN.match(directory.name)
+            if match and (directory / MAP_YAML_NAME).is_file():
+                numbers.append(int(match.group(1)))
+        return sorted(numbers)
+
+    def latest_revision(self, map_id: str) -> str:
+        """En son kaydedilen revizyonu verir.
+
+        Args:
+            map_id: Harita kimligi.
+
+        Returns:
+            rNNNN veya hic kayit yoksa raw.
+        """
+        numbers = self._revision_numbers(self._map_dir(map_id))
+        return 'r%04d' % numbers[-1] if numbers else RAW_REVISION
+
+    def list_revisions(self, map_id: str) -> list[dict]:
+        """Haritanin tum revizyonlarini raw dahil eskiden yeniye listeler.
+
+        Args:
+            map_id: Harita kimligi.
+
+        Returns:
+            Her revizyonun revision.yaml icerigi.
+        """
+        map_dir = self._map_dir(map_id)
+        source_path = map_dir / RAW_REVISION / SOURCE_META_NAME
+        source = yaml.safe_load(source_path.read_text()) if source_path.is_file() else {}
+        revisions = [{
+            'revision': RAW_REVISION,
+            'parent': None,
+            'created': (source or {}).get('created'),
+            'note': 'kaynak harita',
+            'branched': False,
+        }]
+        for number in self._revision_numbers(map_dir):
+            meta_path = map_dir / 'revisions' / ('r%04d' % number) / REVISION_META_NAME
+            revisions.append(yaml.safe_load(meta_path.read_text()))
+        return revisions
+
+    def load_revision(self, map_id: str, revision: str) -> tuple[MapMeta, GrayImage]:
+        """Bir revizyonun haritasini okur.
+
+        Args:
+            map_id: Harita kimligi.
+            revision: raw veya rNNNN.
+
+        Returns:
+            Metadata ve goruntu.
+        """
+        return load_map(self._revision_dir(map_id, revision) / MAP_YAML_NAME)
+
+    def save_revision(self, map_id: str, parent: str, image: GrayImage, note: str,
+                      operations: list | dict) -> dict:
+        """Duzenlenmis goruntuyu yeni bir revizyon olarak kaydeder.
+
+        Ust revizyon en son revizyon degilse (baska biri arada kaydetmisse) kayit yine
+        yapilir ama branched=True ile isaretlenir; boylece hicbir is kaybolmaz.
+
+        Args:
+            map_id: Harita kimligi.
+            parent: Duzenlemenin baslatildigi revizyon.
+            image: Yeni goruntu; boyutu ust revizyonla ayni olmali.
+            note: Kullanici notu.
+            operations: Arayuzun kaydettigi cizim islemleri (gecmis icin saklanir).
+
+        Returns:
+            Yeni revizyonun revision.yaml icerigi.
+        """
+        meta, parent_image = self.load_revision(map_id, parent)
+        if (image.width, image.height) != (parent_image.width, parent_image.height):
+            raise StoreError('goruntu boyutu ust revizyonla ayni olmali')
+        note = str(note or '').strip()[:MAX_NOTE_LENGTH]
+        revisions_dir = self._map_dir(map_id) / 'revisions'
+        with self._write_lock:
+            latest = self.latest_revision(map_id)
+            numbers = self._revision_numbers(revisions_dir.parent)
+            revision = 'r%04d' % ((numbers[-1] if numbers else 0) + 1)
+            record = {
+                'revision': revision,
+                'parent': parent,
+                'created': _now_iso(),
+                'note': note,
+                'branched': parent != latest,
+            }
+            staging = Path(tempfile.mkdtemp(dir=revisions_dir, prefix='.tmp-'))
+            try:
+                save_map(staging, meta, image)
+                (staging / OPERATIONS_NAME).write_text(json.dumps(operations))
+                write_yaml_atomic(staging / REVISION_META_NAME, record)
+                os.rename(staging, revisions_dir / revision)
+            except BaseException:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
+        return record
+
+    def get_active(self, map_id: str) -> str | None:
+        """Etkin revizyonu verir.
+
+        Args:
+            map_id: Harita kimligi.
+
+        Returns:
+            Revizyon kimligi veya kayit yoksa None.
+        """
+        path = self.maps_dir / validate_map_id(map_id) / ACTIVE_NAME
+        if not path.is_file():
+            return None
+        data = yaml.safe_load(path.read_text()) or {}
+        return data.get('revision')
+
+    def _write_active(self, map_id: str, revision: str) -> None:
+        """active.yaml, Nav2 icin map.yaml ve gecmis kaydini yazar; kilit altinda cagrilir.
+
+        Args:
+            map_id: Harita kimligi.
+            revision: Etkinlestirilecek revizyon.
+        """
+        map_dir = self.maps_dir / map_id
+        revision_dir = self._revision_dir(map_id, revision)
+        relative_dir = revision_dir.relative_to(map_dir)
+        nav_yaml = yaml.safe_load((revision_dir / MAP_YAML_NAME).read_text())
+        nav_yaml['image'] = str(relative_dir / MAP_IMAGE_NAME)
+        write_yaml_atomic(map_dir / MAP_YAML_NAME, nav_yaml)
+        activated = _now_iso()
+        write_yaml_atomic(map_dir / ACTIVE_NAME, {'revision': revision, 'activated': activated})
+        log_path = map_dir / ACTIVATION_LOG_NAME
+        history = yaml.safe_load(log_path.read_text()) if log_path.is_file() else None
+        history = (history or []) + [{'revision': revision, 'activated': activated}]
+        write_yaml_atomic(log_path, history)
+
+    def set_active(self, map_id: str, revision: str) -> dict:
+        """Bir revizyonu etkin yapar; Nav2'nin okudugu map.yaml ona isaret eder.
+
+        Args:
+            map_id: Harita kimligi.
+            revision: raw veya rNNNN.
+
+        Returns:
+            Etkin revizyon ve Nav2 YAML yolu.
+        """
+        self._revision_dir(map_id, revision)
+        with self._write_lock:
+            self._write_active(map_id, revision)
+        return {'revision': revision, 'nav_yaml': str(self.maps_dir / map_id / MAP_YAML_NAME)}
