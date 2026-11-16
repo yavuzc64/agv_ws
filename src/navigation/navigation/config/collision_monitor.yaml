@@ -13,3 +13,26 @@ agv_collision_monitor:
     state_topic: "/agv_collision_monitor/state"  # agv_nav_msgs/MonitorState
     debug_polygon_topic: "/agv_collision_monitor/debug_polygon"
     # Servis: /agv_collision_monitor/set_profile (agv_nav_msgs/srv/SetMonitorProfile)
+    control_rate: 30.0            # [Hz] Hokuyo tarama periyodu 30 ms
+    # body_length / body_width launch'ta description/config/robot.yaml'dan verilir (0.60 x 0.65 m).
+    margin_front: 0.10            # [m] TAHMIN; PLC koruma alani (onde 30 cm) ile birlikte sahada ayarlanir
+    margin_rear: 0.05             # [m] TAHMIN
+    margin_side: 0.05             # [m] 0.90 m kapida yan basina butce 12.5 cm (tasarim 5.2)
+    # Fren degerleri gercek kabiliyetten BUYUK verilirse formul iyimser olur. Surucu rampasi
+    # (manual_drive linear_decel 2.0, angular_decel 4.0) yarisi alindi; fren mesafesi olculunce guncellenir.
+    decel: 1.0                    # [m/s^2] TAHMIN
+    alpha_decel: 2.0              # [rad/s^2] TAHMIN
+    actuation_delay: 0.15         # [s] TAHMIN; islem + twist_mux + surucu, olculecek
+    assumed_obstacle_speed: 0.0   # [m/s] 0 = statik engel varsayimi (tasarim 5.6)
+    sigma_horizon: 5.0            # [s]
+    min_points: 3                 # tek hatali lidar noktasi robotu durdurmasin
+    range_min: 0.05               # [m]
+    range_max: 10.0               # [m]
+    k_stop: 0.05
+    k_resume: 0.25
+    clear_time: 1.0               # [s] engel cekildikten sonra kalkis icin beklenen temiz sure
+    k_rise_rate: 1.0              # [1/s] olcek en hizli 1 s'de 0'dan 1'e cikar
+    scan_timeout: 0.3             # [s] tarama bundan yasliysa FAULT ve sifir komut
+    cmd_timeout: 0.5              # [s] komut bundan yasliysa sifir sayilir
+    recovery_max_linear: 0.0      # [m/s] 0 = tavan yok; agv_recovery ile birlikte ayarlanir
+    recovery_margin_front: 0.10   # [m] TAHMIN

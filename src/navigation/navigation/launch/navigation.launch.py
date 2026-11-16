@@ -131,6 +131,19 @@ def _custom_params(context, component: str, sim_time: dict) -> list:
     return [LaunchConfiguration(f'{component}_params').perform(context), sim_time]
 
 
+def _body_size() -> dict:
+    """Gercek govde olcusunu tek kaynagindan (description/config/robot.yaml) okur.
+
+    Returns:
+        agv_collision_monitor icin body_length ve body_width ezmesi [m].
+    """
+    robot_file = os.path.join(get_package_share_directory('description'), 'config', 'robot.yaml')
+    with open(robot_file) as handle:
+        geometry = yaml.safe_load(handle)['geometry']
+    return {'body_length': float(geometry['body_length']),
+            'body_width': float(geometry['body_width'])}
+
+
 def _launch_stack(context) -> list:
     """Kurulu paketlere ve argumanlara gore dugumleri ve lifecycle yoneticilerini kurar.
 
@@ -222,8 +235,10 @@ def _custom_actions(context, enabled: dict, resolved: str, sim_time: dict) -> li
     for component in ('collision_monitor', 'recovery', 'motion_health'):
         if enabled[component]:
             package = COMPONENT_PACKAGES[component]
-            actions.append(_node(package, package, package,
-                                 _custom_params(context, component, sim_time)))
+            parameters = _custom_params(context, component, sim_time)
+            if component == 'collision_monitor':
+                parameters.append(_body_size())
+            actions.append(_node(package, package, package, parameters))
     return actions
 
 

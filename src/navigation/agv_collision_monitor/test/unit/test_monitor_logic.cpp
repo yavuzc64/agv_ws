@@ -1,0 +1,196 @@
+// Copyright 2026 agv
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include <cmath>
+#include <vector>
+
+#include "gtest/gtest.h"
+
+#include "agv_collision_monitor/monitor_logic.hpp"
+
+using agv_collision_monitor::MonitorInput;
+using agv_collision_monitor::MonitorLogic;
+using agv_collision_monitor::MonitorOutput;
+using agv_collision_monitor::MonitorParams;
+using agv_collision_monitor::Profile;
+using agv_nav_core::MonitorStatus;
+using agv_nav_core::Point2D;
+
+namespace
+{
+
+/** Govde 0.60 x 0.65 m, hizli kalkisli (temiz sure 0) test ayarlarini dondurur. */
+MonitorParams makeParams()
+{
+  MonitorParams params;
+  params.body = {-0.30, 0.30, -0.325, 0.325};
+  params.margin_rear_m = 0.05;
+  params.margin_side_m = 0.05;
+  params.decel_mps2 = 1.0;
+  params.angular_decel_rad_s2 = 2.0;
+  params.actuation_delay_s = 0.1;
+  params.min_points = 3;
+  params.governor = {0.05, 0.25, 0.0, 100.0};
+  params.nav = {false, 0.0, 0.10};
+  params.recovery = {true, 0.2, 0.10};
+  return params;
+}
+
+/** Verilen x uzakliginda, yan yana uc noktadan olusan bir engel uretir. */
+std::vector<Point2D> makeObstacle(double x_m)
+{
+  return {{x_m, -0.05}, {x_m, 0.0}, {x_m, 0.05}};
+}
+
+/** Ayni girdiyle birkac adim atip son ciktiyi dondurur. */
+MonitorOutput runSteps(MonitorLogic & logic, const MonitorInput & input, int steps)
+{
+  MonitorOutput output;
+  for (int i = 0; i < steps; ++i) {
+    output = logic.step(input);
+  }
+  return output;
+}
+
+}  // namespace
+
+/** Engel yokken komut aynen gecer. */
+TEST(MonitorLogic, FreeSpacePassesCommand)
+{
+  MonitorLogic logic(makeParams());
+  MonitorInput input;
+  input.command = {0.5, 0.2};
+  input.dt_s = 0.05;
+  const MonitorOutput output = runSteps(logic, input, 5);
+  EXPECT_EQ(output.status, MonitorStatus::NOMINAL);
+  EXPECT_DOUBLE_EQ(output.command.linear_mps, 0.5);
+  EXPECT_DOUBLE_EQ(output.command.angular_rad_s, 0.2);
+}
+
+/** Yaklasan engelde komut egriligi korunarak kuculur. */
+TEST(MonitorLogic, ObstacleScalesCommandKeepingCurvature)
+{
+  MonitorLogic logic(makeParams());
+  MonitorInput input;
+  input.command = {1.0, 0.0};
+  input.points = makeObstacle(0.70);
+  input.dt_s = 0.05;
+  const MonitorOutput output = runSteps(logic, input, 5);
+  EXPECT_EQ(output.status, MonitorStatus::LIMITING);
+  EXPECT_GT(output.scale, 0.05);
+  EXPECT_LT(output.scale, 1.0);
+  EXPECT_NEAR(output.time_to_collision_s, 0.30, 1e-9);
+  EXPECT_NEAR(output.free_distance_m, 0.30, 1e-9);
+  EXPECT_TRUE(output.has_critical_point);
+}
+
+/** Pay bandinin icindeki engel robotu durdurur. */
+TEST(MonitorLogic, ObstacleInsideMarginStops)
+{
+  MonitorLogic logic(makeParams());
+  MonitorInput input;
+  input.command = {0.5, 0.0};
+  input.points = makeObstacle(0.35);
+  input.dt_s = 0.05;
+  const MonitorOutput output = runSteps(logic, input, 5);
+  EXPECT_EQ(output.status, MonitorStatus::STOPPED);
+  EXPECT_DOUBLE_EQ(output.command.linear_mps, 0.0);
+}
+
+/** Govdenin icine dusen noktalar (robotun kendi parcalari) engel sayilmaz. */
+TEST(MonitorLogic, BodyPointsAreIgnored)
+{
+  MonitorLogic logic(makeParams());
+  MonitorInput input;
+  input.command = {0.5, 0.0};
+  input.points = {{0.28, 0.0}, {0.28, 0.1}, {0.28, -0.1}, {0.25, 0.3}};
+  input.dt_s = 0.05;
+  EXPECT_EQ(runSteps(logic, input, 5).status, MonitorStatus::NOMINAL);
+}
+
+/** Yanda, supurme alaninin disindaki engel duz gidisi yavaslatmaz. */
+TEST(MonitorLogic, SideObstacleDoesNotLimitStraightMotion)
+{
+  MonitorLogic logic(makeParams());
+  MonitorInput input;
+  input.command = {0.5, 0.0};
+  input.points = {{0.8, 0.45}, {0.9, 0.45}, {1.0, 0.45}};
+  input.dt_s = 0.05;
+  EXPECT_EQ(runSteps(logic, input, 5).status, MonitorStatus::NOMINAL);
+}
+
+/** Tek hatali nokta robotu durdurmaz. */
+TEST(MonitorLogic, SingleOutlierIsIgnored)
+{
+  MonitorLogic logic(makeParams());
+  MonitorInput input;
+  input.command = {0.5, 0.0};
+  input.points = {{0.45, 0.0}};
+  input.dt_s = 0.05;
+  EXPECT_EQ(runSteps(logic, input, 5).status, MonitorStatus::NOMINAL);
+}
+
+/** Ariza cikisi sifirlar. */
+TEST(MonitorLogic, FaultZeroesOutput)
+{
+  MonitorLogic logic(makeParams());
+  MonitorInput input;
+  input.command = {0.5, 0.0};
+  input.dt_s = 0.05;
+  input.has_fault = true;
+  const MonitorOutput output = logic.step(input);
+  EXPECT_EQ(output.status, MonitorStatus::FAULT);
+  EXPECT_DOUBLE_EQ(output.command.linear_mps, 0.0);
+}
+
+/** nav profilinde geri komut sifirlanir, recovery profilinde tavanla gecer. */
+TEST(MonitorLogic, ProfilesGateReverseMotion)
+{
+  MonitorLogic logic(makeParams());
+  MonitorInput input;
+  input.command = {-0.4, 0.2};
+  input.dt_s = 0.05;
+  const MonitorOutput nav = runSteps(logic, input, 5);
+  EXPECT_DOUBLE_EQ(nav.command.linear_mps, 0.0);
+  input.profile = Profile::RECOVERY;
+  const MonitorOutput recovery = runSteps(logic, input, 5);
+  EXPECT_NEAR(recovery.command.linear_mps, -0.2, 1e-12);
+  EXPECT_NEAR(recovery.command.angular_rad_s, 0.1, 1e-12);
+}
+
+/** Yasli tarama gecikmeyi buyutur ve olcegi dusurur. */
+TEST(MonitorLogic, OlderScanIsMoreConservative)
+{
+  MonitorInput input;
+  input.command = {1.0, 0.0};
+  input.points = makeObstacle(0.90);
+  input.dt_s = 0.05;
+  MonitorLogic fresh(makeParams());
+  const double fresh_scale = runSteps(fresh, input, 5).scale;
+  input.scan_age_s = 0.25;
+  MonitorLogic stale(makeParams());
+  EXPECT_LT(runSteps(stale, input, 5).scale, fresh_scale);
+}
+
+/** Olculen hiz engele dogruyken komut baska yone donse de olcek duser. */
+TEST(MonitorLogic, MeasuredTwistAlsoLimits)
+{
+  MonitorLogic logic(makeParams());
+  MonitorInput input;
+  input.command = {0.0, 0.5};
+  input.measured = {1.0, 0.0};
+  input.points = makeObstacle(0.60);
+  input.dt_s = 0.05;
+  EXPECT_LT(runSteps(logic, input, 3).scale, 1.0);
+}

@@ -1,0 +1,144 @@
+// Copyright 2026 agv
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#include "agv_collision_monitor/monitor_logic.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include "agv_nav_core/geometry.hpp"
+
+namespace agv_collision_monitor
+{
+
+using agv_nav_core::CriticalTime;
+using agv_nav_core::Point2D;
+using agv_nav_core::Polygon;
+using agv_nav_core::Twist2D;
+
+/** Mantigi verilen ayarlarla kurar; olcek yoneticisi kapali baslar. */
+MonitorLogic::MonitorLogic(const MonitorParams & params)
+: params_(params), governor_(params.governor),
+  body_polygon_(agv_nav_core::makeBoxPolygon(params.body)),
+  inflated_footprint_(body_polygon_)
+{
+}
+
+/** Olcek yoneticisini durma kilidine geri alir. */
+void MonitorLogic::reset()
+{
+  governor_.reset();
+}
+
+/** Son adimda kullanilan payli govde cokgenini dondurur (hata ayiklama yayini icin). */
+const Polygon & MonitorLogic::inflatedFootprint() const
+{
+  return inflated_footprint_;
+}
+
+/**
+ * Bir kontrol adimi: komutu profile gore kisitlar, carpisma suresinden izin verilen olcegi
+ * bulur ve olceklenmis komutu dondurur. Olculen hiz kendi yayinda kisiti ihlal ediyorsa
+ * (komut yeni degismis, robot hala eski yayda) olcek ona gore de dusurulur.
+ */
+MonitorOutput MonitorLogic::step(const MonitorInput & input)
+{
+  MonitorOutput output;
+  output.time_to_collision_s = std::numeric_limits<double>::infinity();
+  output.free_distance_m = std::numeric_limits<double>::quiet_NaN();
+  if (input.has_fault) {
+    governor_.update(0.0, input.dt_s, true);
+    return output;
+  }
+  const ProfileParams & profile =
+    input.profile == Profile::RECOVERY ? params_.recovery : params_.nav;
+  const Twist2D command = applyProfile(input.command, profile);
+  // Toplam gecikme: taramanin yasi + islem ve surucu gecikmesi. Tarama ag uzerinden gec
+  // geldiginde monitor kendiliginden daha temkinli olur (tasarim 5.4).
+  const double reaction_time_s = input.scan_age_s + params_.actuation_delay_s;
+  inflated_footprint_ = buildFootprint(profile, input.measured, reaction_time_s);
+  const std::vector<Point2D> points = removeBodyPoints(input.points);
+
+  const CriticalTime commanded = agv_nav_core::findCriticalTime(
+    points, command, inflated_footprint_, params_.arc, params_.min_points);
+  const CriticalTime measured = agv_nav_core::findCriticalTime(
+    points, input.measured, inflated_footprint_, params_.arc, params_.min_points);
+  const double command_scale = agv_nav_core::computeMaxScale(
+    commanded.time_s, command, params_.decel_mps2, params_.angular_decel_rad_s2,
+    reaction_time_s);
+  const double measured_scale = agv_nav_core::computeMaxScale(
+    measured.time_s, input.measured, params_.decel_mps2, params_.angular_decel_rad_s2,
+    reaction_time_s);
+  const agv_nav_core::GovernorOutput governed =
+    governor_.update(std::min(command_scale, measured_scale), input.dt_s, false);
+
+  output.status = governed.status;
+  output.scale = governed.scale;
+  output.command = {governed.scale * command.linear_mps, governed.scale * command.angular_rad_s};
+  output.time_to_collision_s = commanded.time_s;
+  if (std::abs(command.linear_mps) > params_.arc.linear_epsilon_mps) {
+    output.free_distance_m = commanded.time_s * std::abs(command.linear_mps);
+  }
+  if (commanded.has_point) {
+    output.critical_point = points[commanded.point_index];
+    output.has_critical_point = true;
+  }
+  return output;
+}
+
+/** Profilin geri hareket yasagini ve hiz tavanini komuta uygular; tavan egriligi korur. */
+Twist2D MonitorLogic::applyProfile(const Twist2D & command, const ProfileParams & profile) const
+{
+  Twist2D limited = command;
+  if (!profile.allow_reverse && limited.linear_mps < 0.0) {
+    limited.linear_mps = 0.0;
+  }
+  const double speed_mps = std::abs(limited.linear_mps);
+  if (profile.max_linear_mps > 0.0 && speed_mps > profile.max_linear_mps) {
+    const double scale = profile.max_linear_mps / speed_mps;
+    limited = {scale * limited.linear_mps, scale * limited.angular_rad_s};
+  }
+  return limited;
+}
+
+/** Govdeyi yon paylari ve hareketli engel payiyla buyutup cokgen olarak dondurur. */
+Polygon MonitorLogic::buildFootprint(
+  const ProfileParams & profile, const Twist2D & measured, double reaction_time_s) const
+{
+  // Hareketli engel payi (tasarim 5.6, ISO 13855 yapisi S = K T + C): engel v_h ile
+  // yaklasiyorsa tepki ve fren suresi boyunca kat edecegi yol paya eklenir.
+  const double stopping_time_s =
+    reaction_time_s + std::abs(measured.linear_mps) / params_.decel_mps2;
+  const double moving_margin_m = params_.assumed_obstacle_speed_mps * stopping_time_s;
+  return agv_nav_core::makeBoxPolygon(
+    agv_nav_core::inflateBox(
+      params_.body, profile.margin_front_m + moving_margin_m,
+      params_.margin_rear_m + moving_margin_m, params_.margin_side_m + moving_margin_m));
+}
+
+/** Paysiz govdenin icine dusen noktalari (robotun kendi parcalari) atar. */
+std::vector<Point2D> MonitorLogic::removeBodyPoints(const std::vector<Point2D> & points) const
+{
+  std::vector<Point2D> kept;
+  kept.reserve(points.size());
+  for (const Point2D & point : points) {
+    if (!agv_nav_core::isPointInPolygon(point, body_polygon_)) {
+      kept.push_back(point);
+    }
+  }
+  return kept;
+}
+
+}  // namespace agv_collision_monitor
