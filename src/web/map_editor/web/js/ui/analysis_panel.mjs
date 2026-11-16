@@ -15,6 +15,7 @@ import { findLayer, makeZoneId } from '../zones.mjs';
 import { AnalysisOverlay, MARK_COLORS } from './analysis_overlay.mjs';
 import { ProfileCard } from './analysis_profile.mjs';
 import { ReportCard } from './analysis_report.mjs';
+import { h } from './dom.mjs';
 import { AnalysisRunner } from './analysis_runner.mjs';
 import { StepCard } from './analysis_steps.mjs';
 
@@ -24,26 +25,40 @@ const AUTO_DELAY_MS = 600;
 /** Profil formu yazilirken analizi baslatmadan once beklenen sure [ms]. */
 const PROFILE_DELAY_MS = 400;
 
+/** Bir uygulamada en cok bu kadar geri alma adimi olusur (cok adayda adaylar gruplanir). */
+const MAX_APPLY_STEPS = 500;
+
+/** Bir belgenin analiz durumu: koruma, tohumlar, baseline, son sonuc ve duzenleme surumu. */
+export function createAnalysisState() {
+  return {
+    protect: null,
+    seeds: [],
+    outsideSeeds: [],
+    activeCard: null,
+    result: null,
+    basePixels: null,
+    baselineProfileKey: null,
+    editVersion: 0,
+  };
+}
+
 /** Analiz panelinin denetleyicisi. */
 export class AnalysisPanel {
   /** Kartlari paneldeki bolume, canvas'i analiz katmanina kurar. */
-  constructor(editor, { section, layer, toast }) {
+  constructor(editor, { section, layer, toast, profileHost }) {
     this.editor = editor;
     this.toast = toast;
-    this.protect = null;
-    this.seeds = [];
-    this.outsideSeeds = [];
-    this.activeCard = null;
     this.runner = new AnalysisRunner();
     this.overlay = new AnalysisOverlay(layer);
     this.params = {};
     this.auto = true;
-    this.editVersion = 0;
-    this.result = null;
-    this.basePixels = null;
-    this.baselineProfileKey = null;
     this.timer = null;
-    this.profileCard = new ProfileCard({ onChange: () => this.onProfileChanged() });
+    this.profileCard = new ProfileCard({
+      onChange: () => {
+        this.updateRobotRow();
+        this.onProfileChanged();
+      },
+    });
     this.reportCard = new ReportCard({
       onRun: () => this.run(),
       onFlags: (flags) => this.overlay.setFlags(flags),
@@ -56,8 +71,23 @@ export class AnalysisPanel {
       onFocus: (candidate) => this.focusCandidate(candidate),
       onSelection: (card) => this.showCandidates(card),
     }));
-    section.append(this.profileCard.element, this.reportCard.element, ...this.cards.map((card) => card.element));
+    this.robotText = h('span', {});
+    this.robotRow = h('div', { className: 'an-robot', title: 'Analiz robot ölçülerine göre çalışır' }, this.robotText,
+      h('button', { className: 'mini-btn', type: 'button', text: 'Profil…', title: 'Robot / Nav2 profilini aç',
+        onClick: () => this.openProfile() }));
+    profileHost.append(this.profileCard.element);
+    section.append(this.robotRow, this.reportCard.element, ...this.cards.map((card) => card.element));
+    this.updateRobotRow();
     this.profileCard.load();
+  }
+
+  /** Etkin belgenin analiz durumu; belge basina bir tanedir ve ilk erisimde kurulur. */
+  get state() {
+    const doc = this.editor.doc;
+    if (!doc.analysisState) {
+      doc.analysisState = createAnalysisState();
+    }
+    return doc.analysisState;
   }
 
   /** Analiz bu harita ve profil icin yapilabilir mi; yapilamiyorsa nedenini verir. */
@@ -73,6 +103,20 @@ export class AnalysisPanel {
       return 'robot profili eksik';
     }
     return null;
+  }
+
+  /** Robot profili diyalogunu acar (ust cubuktaki dugme de bunu kullanir). */
+  openProfile() {
+    document.getElementById('profile-dialog').showModal();
+  }
+
+  /** Analiz sekmesindeki kisa robot satirini profile gore yeniler. */
+  updateRobotRow() {
+    const profile = this.profileCard.profile;
+    const width = profile.robot_min_width_m;
+    this.robotText.textContent = profile.can_reach
+      ? `Robot: ${width.toFixed(2)} m genişlik` : 'Robot profili eksik';
+    this.robotRow.classList.toggle('missing', !profile.can_reach);
   }
 
   /** Analiz kipine gecilince raporu ve aday gosterimini tazeler. */
@@ -104,10 +148,39 @@ export class AnalysisPanel {
     this.run();
   }
 
+  /** Baska bir acik haritaya gecildi: o belgenin analiz durumunu ekrana getirir (baseline korunur). */
+  onActivated() {
+    clearTimeout(this.timer);
+    clearTimeout(this.listTimer);
+    const grid = this.editor.grid;
+    this.overlay.setSize(grid.width, grid.height);
+    this.overlay.setProtect(this.protect);
+    this.overlay.setCandidates([]);
+    this.updateMarks();
+    for (const card of this.cards) card.invalidate();
+    if (this.result) {
+      this.overlay.setData(this.result);
+      const stale = this.result.version !== this.editVersion;
+      this.reportCard.setReport(this.result.report, stale);
+      if (stale && this.auto) {
+        this.run();
+      }
+    } else {
+      this.reportCard.setReport(null, false);
+      this.overlay.setData({ overlay: null, diff: null, cost: null });
+      this.run();
+    }
+  }
+
   /** Harita duzenlendi (cizim, geri al, yinele, aday uygulama). */
   onEdited() {
     this.editVersion += 1;
+    const visibleCard = this.activeCard && this.activeCard.candidates.length > 0 ? this.activeCard : null;
     for (const card of this.cards) card.invalidate();
+    if (visibleCard) {
+      clearTimeout(this.listTimer);
+      this.listTimer = setTimeout(() => this.findCandidates(visibleCard), AUTO_DELAY_MS);
+    }
     this.overlay.setCandidates([]);
     this.updateMarks();
     if (this.result) {
@@ -130,17 +203,23 @@ export class AnalysisPanel {
   }
 
   /** Worker'a ortak yuku hazirlar. */
-  payload(pixels) {
-    const { grid, view } = this.editor;
+  payload(pixels, doc = this.editor.doc) {
     return {
-      pixels, meta: view.meta, width: grid.width, height: grid.height,
+      mapKey: doc.mapId, pixels, meta: doc.meta, width: doc.grid.width, height: doc.grid.height,
       profile: this.profileCard.profile, params: this.params,
     };
   }
 
-  /** Baseline (gerekirse) ve raporu hesaplatir; sonucu ekrana yansitir. */
+  /**
+   * Baseline (gerekirse) ve raporu hesaplatir; sonucu ekrana yansitir. Hesap sirasinda
+   * baska bir haritaya gecilirse sonuc yine hesaplanan belgenin durumuna yazilir, ekrana
+   * yalniz o belge hala etkinse yansir.
+   */
   async run() {
     clearTimeout(this.timer);
+    const doc = this.editor.doc;
+    const state = this.state;
+    const isCurrent = () => this.editor.doc === doc;
     const reason = this.unavailableReason();
     if (reason) {
       this.reportCard.setState(`Analiz kapalı: ${reason}.`);
@@ -149,31 +228,37 @@ export class AnalysisPanel {
       return;
     }
     const profileKey = JSON.stringify(this.profileCard.raw);
-    const needsBaseline = this.baselineProfileKey !== profileKey;
-    const version = this.editVersion;
+    const needsBaseline = state.baselineProfileKey !== profileKey;
+    const version = state.editVersion;
     this.reportCard.setState('Hesaplanıyor…');
     const started = performance.now();
     try {
       if (needsBaseline) {
-        this.baselineProfileKey = profileKey;
-        await this.runner.latest('baseline', 'baseline', () => this.payload(this.basePixels.slice()));
+        state.baselineProfileKey = profileKey;
+        await this.runner.latest(`${doc.mapId}:baseline`, 'baseline',
+          () => this.payload(state.basePixels.slice(), doc));
       }
       let payloadVersion = version;
-      const result = await this.runner.latest('report', 'report', () => {
-        payloadVersion = this.editVersion;
-        return this.payload(this.editor.grid.data.slice());
+      const result = await this.runner.latest(`${doc.mapId}:report`, 'report', () => {
+        payloadVersion = state.editVersion;
+        return this.payload(doc.grid.data.slice(), doc);
       });
       if (!result) {
         return;
       }
-      this.result = { ...result, version: payloadVersion };
+      state.result = { ...result, version: payloadVersion };
+      if (!isCurrent()) {
+        return;
+      }
       this.overlay.setData(result);
-      const fresh = payloadVersion === this.editVersion;
+      const fresh = payloadVersion === state.editVersion;
       this.reportCard.setReport(result.report, !fresh);
       this.reportCard.setState(`${fresh ? 'Güncel' : 'Eski (yeni düzenleme var)'} · ${(performance.now() - started).toFixed(0)} ms`);
     } catch (error) {
-      this.baselineProfileKey = null;
-      this.reportCard.setState(`Analiz hatası: ${error.message}`);
+      state.baselineProfileKey = null;
+      if (isCurrent()) {
+        this.reportCard.setState(`Analiz hatası: ${error.message}`);
+      }
     }
   }
 
@@ -317,7 +402,11 @@ export class AnalysisPanel {
     view.placeCell((box.x0 + box.x1 + 1) / 2, (box.y0 + box.y1 + 1) / 2, width / 2, height / 2);
   }
 
-  /** Secili adaylari tek geri alinabilir islem olarak haritaya yazar, listeyi yeniler. */
+  /**
+   * Secili adaylari haritaya yazar. Her aday ayri bir geri alma adimi olur (cok aday varsa
+   * en fazla MAX_APPLY_STEPS adimda gruplanir); Ctrl+Z bir adayi geri alir. Liste, harita
+   * degisince onEdited ile kendiliginden yenilenir.
+   */
   applyCard(card) {
     const picked = card.selectedCandidates();
     if (picked.length === 0) {
@@ -325,20 +414,25 @@ export class AnalysisPanel {
     }
     const { grid, view } = this.editor;
     const values = representativeValues(grid.data, labelsFromPixels(grid.data, view.meta));
-    const recorder = this.editor.beginEdit();
-    for (const candidate of picked) {
-      candidate.indices.forEach((index, k) => {
-        const x = index % grid.width;
-        recorder.set(x, (index - x) / grid.width, values[candidate.newLabels[k]]);
-      });
-    }
     const rejected = card.candidates.filter((c) => !card.selected.has(c.id)).map((c) => c.id);
-    this.editor.commit(recorder, {
-      type: 'filter', step: card.step.id, params: { ...card.params },
-      accepted: picked.map((c) => c.id), rejected,
-    });
-    this.toast(`${card.step.title}: ${picked.length} aday uygulandı (geri alınabilir).`, 'success');
-    this.findCandidates(card);
+    const groupSize = Math.max(1, Math.ceil(picked.length / MAX_APPLY_STEPS));
+    let steps = 0;
+    for (let start = 0; start < picked.length; start += groupSize) {
+      const group = picked.slice(start, start + groupSize);
+      const recorder = this.editor.beginEdit();
+      for (const candidate of group) {
+        candidate.indices.forEach((index, k) => {
+          const x = index % grid.width;
+          recorder.set(x, (index - x) / grid.width, values[candidate.newLabels[k]]);
+        });
+      }
+      this.editor.commit(recorder, {
+        type: 'filter', step: card.step.id, params: { ...card.params },
+        accepted: group.map((c) => c.id), rejected: start === 0 ? rejected : [],
+      });
+      steps += 1;
+    }
+    this.toast(`${picked.length} aday uygulandı (${steps} geri alma adımı).`, 'success');
   }
 
   // ---- Sanal duvar ------------------------------------------------------------------
@@ -420,4 +514,17 @@ export class AnalysisPanel {
     { tool: 'virtual_wall_keepout', layer: layer.id, zone: zoneId });
     this.toast('Sanal duvar keepout bölgesi olarak eklendi (harita hücreleri değişmedi).', 'success');
   }
+}
+
+// Belge basina tutulan alanlar etkin belgenin analiz durumuna yonlenir.
+for (const name of Object.keys(createAnalysisState())) {
+  Object.defineProperty(AnalysisPanel.prototype, name, {
+    get() {
+      return this.state[name];
+    },
+    set(value) {
+      this.state[name] = value;
+    },
+    configurable: true,
+  });
 }

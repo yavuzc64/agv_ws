@@ -23,7 +23,10 @@
  *   5. Firca imleci: CSS ile tasinan bir HTML ogesi; imlec hareketi hicbir sey boyamaz.
  */
 
-import { FREE, OCCUPIED, UNKNOWN } from './grid.mjs';
+import { buildPalette, TileLayer, VALUE_COLORS } from './tile_layer.mjs';
+import { cellToWorldPoint, multiplyCssMatrices, toCssMatrix, worldToCellPoint } from './transform2d.mjs';
+
+export { VALUE_COLORS };
 
 /** Izgara cizgilerinin gorunmeye basladigi yakinlik [piksel/hucre]. */
 const GRID_LINE_MIN_SCALE = 10;
@@ -36,46 +39,12 @@ const FIT_MARGIN_PX = 24;
 const AXIS_LENGTH_M = 1.0;
 /** Uzak goruntude eksen okunun kaybolmamasi icin en kisa boyu [piksel]. */
 const AXIS_MIN_LENGTH_PX = 18;
-/** Harita parca boyutu [hucre]; duzenleme yalnizca dokundugu parcalari gunceller. */
-const TILE_SIZE = 256;
-/**
- * Parcalar komsularina bu kadar tasar [hucre]. Donuk veya kesirli olcekte parca kenarlari
- * kenar yumusatmasiyla cizilir; ortusen ayni icerik sac teli gibi bosluklari gizler.
- */
-const TILE_OVERLAP = 1;
 /** Bolge dolgusunun saydamligi (0-1). */
 const ZONE_FILL_ALPHA = 0.28;
 /** Bolge adinin yazilacagi en kucuk ekran boyu [piksel]. */
 const ZONE_LABEL_MIN_PX = 60;
 /** Bu acidan kucuk dondurme sifir sayilir [rad]; tamsayi hucre yolu kullanilir. */
 export const ROTATION_EPSILON_RAD = 1e-6;
-
-/** Hucre degerinin goruntu rengi [r, g, b]. */
-export const VALUE_COLORS = {
-  [OCCUPIED]: [24, 30, 42],
-  [FREE]: [238, 241, 245],
-  [UNKNOWN]: [128, 137, 150],
-};
-
-/** 0-255 her piksel degeri icin RGBA tablosu (little-endian Uint32). */
-function buildPalette() {
-  const palette = new Uint32Array(256);
-  for (let value = 0; value < 256; value++) {
-    const [r, g, b] = VALUE_COLORS[value] ?? [value, value, value];
-    palette[value] = (255 << 24) | (b << 16) | (g << 8) | r;
-  }
-  return palette;
-}
-
-/** Iki dikdortgeni kapsayan dikdortgeni dondurur; biri null olabilir. */
-function unionBounds(a, b) {
-  if (!a) return b;
-  if (!b) return a;
-  return {
-    x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0),
-    x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1),
-  };
-}
 
 /** Aciyi (-pi, pi] araligina getirir. */
 export function normalizeAngle(angle) {
@@ -94,7 +63,7 @@ export class MapView {
    * layer: parca canvas'larinin kabi. extraLayers: ayni kamera donusumunu alan ek kaplar (analiz). gridCanvas: izgara/sinir/eksen. overlayCanvas:
    * sekil onizlemeleri. cursorElement: firca imleci.
    */
-  constructor({ surface, layer, gridCanvas, zonesCanvas, overlayCanvas, cursorElement, extraLayers = [] }) {
+  constructor({ surface, layer, refContainer, gridCanvas, zonesCanvas, overlayCanvas, cursorElement, extraLayers = [] }) {
     this.surface = surface;
     this.layer = layer;
     this.extraLayers = extraLayers;
@@ -107,11 +76,11 @@ export class MapView {
     this.overlayCanvas = overlayCanvas;
     this.overlayCtx = overlayCanvas.getContext('2d');
     this.cursorElement = cursorElement;
-    this.palette = buildPalette();
+    this.mapLayer = new TileLayer(layer, buildPalette());
+    // Ustte yari saydam gosterilen referans (baska kat) veya fark katmani.
+    this.refLayer = new TileLayer(refContainer, buildPalette());
     this.grid = null;
     this.meta = null;
-    this.tiles = [];
-    this.pendingBounds = null;
     this.cameraDirty = true;
     this.overlayDirty = false;
     this.overlayHasContent = false;
@@ -131,10 +100,7 @@ export class MapView {
   setMap(grid, meta) {
     this.grid = grid;
     this.meta = meta;
-    this.tiles = createTiles(grid.width, grid.height);
-    this.layer.replaceChildren(...this.tiles.map((tile) => tile.canvas));
-    this.pendingBounds = null;
-    this.paintRegion({ x0: 0, y0: 0, x1: grid.width - 1, y1: grid.height - 1 });
+    this.mapLayer.setGrid(grid);
     this.fit();
   }
 
@@ -147,39 +113,8 @@ export class MapView {
     if (!bounds || !this.grid) {
       return;
     }
-    this.pendingBounds = unionBounds(this.pendingBounds, bounds);
+    this.mapLayer.markDirty(bounds);
     this.scheduleFrame();
-  }
-
-  /** Bolgeyi, kesistigi her parcaya yalnizca kesisim boyutunda bir ImageData ile boyar. */
-  paintRegion(bounds) {
-    for (const tile of this.tiles) {
-      const x0 = Math.max(bounds.x0, tile.x0);
-      const y0 = Math.max(bounds.y0, tile.y0);
-      const x1 = Math.min(bounds.x1, tile.x0 + tile.width - 1);
-      const y1 = Math.min(bounds.y1, tile.y0 + tile.height - 1);
-      if (x0 > x1 || y0 > y1) {
-        continue;
-      }
-      tile.context.putImageData(this.colorize(x0, y0, x1, y1), x0 - tile.x0, y0 - tile.y0);
-    }
-  }
-
-  /** Hucre dikdortgenini (dahil) paletle renklendirilmis ImageData'ya cevirir. */
-  colorize(x0, y0, x1, y1) {
-    const { width, data } = this.grid;
-    const regionWidth = x1 - x0 + 1;
-    const regionHeight = y1 - y0 + 1;
-    const region = new ImageData(regionWidth, regionHeight);
-    const words = new Uint32Array(region.data.buffer);
-    for (let y = 0; y < regionHeight; y++) {
-      const source = (y0 + y) * width + x0;
-      const target = y * regionWidth;
-      for (let x = 0; x < regionWidth; x++) {
-        words[target + x] = this.palette[data[source + x]];
-      }
-    }
-    return region;
   }
 
   /** Cizim canvas'larinin fiziksel boyutunu sahne boyutu ve ekran yogunluguna gore ayarlar. */
@@ -299,22 +234,12 @@ export class MapView {
 
   /** Surekli hucre koordinatini map cercevesinde metreye cevirir (origin yaw 0 varsayilir). */
   cellToWorld(cellX, cellY) {
-    const [originX, originY] = this.meta.origin;
-    const resolution = this.meta.resolution;
-    return {
-      x: originX + cellX * resolution,
-      y: originY + (this.grid.height - cellY) * resolution,
-    };
+    return cellToWorldPoint(this.meta, this.grid.height, cellX, cellY);
   }
 
   /** map cercevesindeki metre noktasini surekli hucre koordinatina cevirir. */
   worldToCell(worldX, worldY) {
-    const [originX, originY] = this.meta.origin;
-    const resolution = this.meta.resolution;
-    return {
-      x: (worldX - originX) / resolution,
-      y: this.grid.height - (worldY - originY) / resolution,
-    };
+    return worldToCellPoint(this.meta, this.grid.height, worldX, worldY);
   }
 
   /** Firca imlecini ekran noktasina verilen capta ve renkte yerlestirir; hicbir sey boyanmaz. */
@@ -363,12 +288,7 @@ export class MapView {
     if (!this.grid) {
       return;
     }
-    if (this.pendingBounds) {
-      const started = performance.now();
-      this.paintRegion(this.pendingBounds);
-      this.pendingBounds = null;
-      this.stats.paintMs += performance.now() - started;
-    }
+    this.stats.paintMs += this.mapLayer.flush() + this.refLayer.flush();
     if (this.cameraDirty) {
       this.cameraDirty = false;
       this.stats.cameraUpdates += 1;
@@ -388,15 +308,52 @@ export class MapView {
   }
 
   /** Parca kabina kamera donusumunu CSS matrisi olarak uygular. */
-  applyLayerTransform() {
+  /** Referans/fark katmanini gosterir: izgara, palet ve hucre cercevesindeki konum (pose). */
+  setReference(grid, palette, pose) {
+    this.refLayer.palette = palette;
+    this.refLayer.pose = { ...pose };
+    this.refLayer.setGrid(grid);
+    this.cameraDirty = true;
+    this.scheduleFrame();
+  }
+
+  /** Referans katmaninin konumunu degistirir (izgara ayni kalir). */
+  setReferencePose(pose) {
+    this.refLayer.pose = { ...pose };
+    this.cameraDirty = true;
+    this.scheduleFrame();
+  }
+
+  /** Referans/fark katmanini kaldirir. */
+  clearReference() {
+    this.refLayer.grid = null;
+    this.refLayer.tiles = [];
+    this.refLayer.pendingBounds = null;
+    this.refLayer.container.replaceChildren();
+  }
+
+  /** Kamera donusumunun CSS matrisi [a, b, c, d, e, f]: hucre koordinati -> ekran (CSS pikseli). */
+  cameraMatrix() {
     const c = Math.cos(this.rotation) * this.scale;
     const s = Math.sin(this.rotation) * this.scale;
-    const transform = `matrix(${c}, ${s}, ${-s}, ${c}, ${this.offsetX}, ${this.offsetY})`;
-    this.layer.style.transform = transform;
+    return [c, s, -s, c, this.offsetX, this.offsetY];
+  }
+
+  /** Parca kabina kamera donusumunu CSS matrisi olarak uygular. */
+  applyLayerTransform() {
+    const camera = this.cameraMatrix();
+    // Katman konumu hucre cercevesinde once uygulanir, sonra kamera (referans katman icin).
+    this.mapLayer.setTransform(multiplyCssMatrices(camera, toCssMatrix(this.mapLayer.pose)));
+    if (this.refLayer.grid) {
+      this.refLayer.setTransform(multiplyCssMatrices(camera, toCssMatrix(this.refLayer.pose)));
+    }
+    const transform = `matrix(${camera.join(', ')})`;
     for (const extra of this.extraLayers) {
       extra.style.transform = transform;
     }
   }
+
+
 
   /** Kamera donusumunu (piksel orani dahil) baglama uygular. */
   applyCameraTransform(ctx) {
@@ -557,29 +514,6 @@ export class MapView {
       ctx.stroke();
     }
   }
-}
-
-/** Harita boyutunu kapsayan, komsularina TILE_OVERLAP kadar tasan parca canvas'lari kurar. */
-function createTiles(width, height) {
-  const tiles = [];
-  for (let y = 0; y < height; y += TILE_SIZE) {
-    for (let x = 0; x < width; x += TILE_SIZE) {
-      const x0 = Math.max(0, x - TILE_OVERLAP);
-      const y0 = Math.max(0, y - TILE_OVERLAP);
-      const x1 = Math.min(width, x + TILE_SIZE + TILE_OVERLAP);
-      const y1 = Math.min(height, y + TILE_SIZE + TILE_OVERLAP);
-      const canvas = document.createElement('canvas');
-      canvas.width = x1 - x0;
-      canvas.height = y1 - y0;
-      canvas.className = 'map-tile';
-      canvas.style.left = `${x0}px`;
-      canvas.style.top = `${y0}px`;
-      canvas.style.width = `${x1 - x0}px`;
-      canvas.style.height = `${y1 - y0}px`;
-      tiles.push({ x0, y0, width: x1 - x0, height: y1 - y0, canvas, context: canvas.getContext('2d') });
-    }
-  }
-  return tiles;
 }
 
 /** Degeri [low, high] araligina kirpar. */

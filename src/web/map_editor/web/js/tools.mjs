@@ -12,8 +12,9 @@
  */
 
 import { FREE } from './grid.mjs';
+import { formatLength, parseLengthInput, parseSizeInput } from './measure.mjs';
 import {
-  drawLine, fillPolygon, fillPolygonContinuous, fillRect, floodFill, snapToAngle, snapToSquare,
+  drawLine, fillEllipse, fillPolygon, fillPolygonContinuous, fillRect, floodFill, snapToAngle, snapToSquare,
   stampDisc, strokePolygon, strokeRect,
 } from './raster.mjs';
 import { VALUE_COLORS } from './view.mjs';
@@ -243,10 +244,13 @@ class DragShapeTool extends Tool {
     this.cursor = 'crosshair';
     this.start = null;
     this.end = null;
+    // Surukleme sirasinda klavyeden yazilan olcu ("1.25" veya "1.2x0.8" [m]); Enter uygular.
+    this.typed = '';
   }
 
   /** Sekil baslar. */
   onDown(cell) {
+    this.typed = '';
     this.start = [cell.x, cell.y];
     this.end = [cell.x, cell.y];
     this.editor.requestRender();
@@ -282,6 +286,7 @@ class DragShapeTool extends Tool {
   cancel() {
     this.start = null;
     this.end = null;
+    this.typed = '';
     this.editor.requestRender();
   }
 
@@ -291,7 +296,50 @@ class DragShapeTool extends Tool {
       this.cancel();
       return true;
     }
+    if (!this.start) {
+      return false;
+    }
+    if (/^[0-9.,xX*]$/.test(event.key)) {
+      this.typed += event.key === ',' ? '.' : event.key.toLowerCase();
+      this.editor.requestRender();
+      return true;
+    }
+    if (event.key === 'Backspace' && this.typed) {
+      this.typed = this.typed.slice(0, -1);
+      this.editor.requestRender();
+      return true;
+    }
+    if (event.key === 'Enter' && this.typed) {
+      this.applyTyped();
+      return true;
+    }
     return false;
+  }
+
+  /** Yazilan olcuyle bitis noktasini belirleyip sekli hemen yazar (fare hala basili olsa da). */
+  applyTyped() {
+    const end = this.typedEnd(this.typed);
+    this.typed = '';
+    if (!end) {
+      this.editor.requestRender();
+      return;
+    }
+    this.end = end;
+    // Fare birakilinca ikinci kez islenmesin.
+    this.editor.drawingButton = null;
+    this.onUp();
+  }
+
+  /** Alt sinif: yazilan metinden bitis hucresini hesaplar; gecersizse null. */
+  typedEnd() {
+    return null;
+  }
+
+  /** Yazilan olcuyu imlecin yaninda gosterir. */
+  drawTyped(ctx, x, y) {
+    if (this.typed) {
+      drawLabel(ctx, x, y, `yazılan: ${this.typed} m (Enter)`);
+    }
   }
 }
 
@@ -300,6 +348,26 @@ export class LineTool extends DragShapeTool {
   /** Shift ile aciyi ekran eksenlerine gore yaslar. */
   constrain(start, end, shift) {
     return shift ? snapAngleInView(this.editor.view, start, end) : end;
+  }
+
+  /** Yazilan uzunluk [m]: mevcut yonde baslangictan o uzaklikta bitis hucresi. */
+  typedEnd(text) {
+    const length = parseLengthInput(text);
+    if (length === null) {
+      return null;
+    }
+    const cells = length / this.editor.view.meta.resolution;
+    let dx = this.end[0] - this.start[0];
+    let dy = this.end[1] - this.start[1];
+    const norm = Math.hypot(dx, dy);
+    if (norm === 0) {
+      dx = 1;
+      dy = 0;
+    } else {
+      dx /= norm;
+      dy /= norm;
+    }
+    return [Math.round(this.start[0] + dx * cells), Math.round(this.start[1] + dy * cells)];
   }
 
   /** Cizgiyi secili kalinlikta yazar. */
@@ -328,14 +396,18 @@ export class LineTool extends DragShapeTool {
     ctx.stroke();
     ctx.lineCap = 'butt';
     const resolution = view.meta.resolution;
-    const length = Math.hypot(this.end[0] - this.start[0], this.end[1] - this.start[1]) * resolution;
-    drawLabel(ctx, b.x + 12, b.y - 12, `${length.toFixed(2)} m`);
+    const dx = this.end[0] - this.start[0];
+    const dy = this.end[1] - this.start[1];
+    // Hucre y ekseni asagi bakar; map cercevesindeki aci icin y ters cevrilir.
+    const angle = (Math.atan2(-dy, dx) * 180) / Math.PI;
+    drawLabel(ctx, b.x + 12, b.y - 12, `${formatLength(Math.hypot(dx, dy) * resolution)} · ${angle.toFixed(1)}°`);
+    this.drawTyped(ctx, b.x + 12, b.y + 12);
     return true;
   }
 
   /** Ipucu. */
   hint() {
-    return 'Sürükle: çizgi. Shift: 45°. Kalınlık: ↑ ↓';
+    return 'Sürükle: çizgi. Shift: 45°. Kalınlık: ↑ ↓. Sürüklerken uzunluk yaz (örn. 1.25) ve Enter: tam ölçü.';
   }
 }
 
@@ -366,6 +438,32 @@ export class RectTool extends DragShapeTool {
   /** Shift ile kareye cevirir (donuk olmayan gorunum). */
   constrain(start, end, shift) {
     return shift ? snapToSquare(start[0], start[1], end[0], end[1]) : end;
+  }
+
+  /**
+   * Yazilan "en x boy" [m] (tek sayi = kare): fare yonunun yarim duzlemlerinde, baslangic hucresi
+   * dahil tam o olcude hucre sayisiyla bitis hucresini verir; surekli bitis noktasini da gunceller.
+   */
+  typedEnd(text) {
+    const size = parseSizeInput(text);
+    if (size === null) {
+      return null;
+    }
+    const resolution = this.editor.view.meta.resolution;
+    const view = this.editor.view;
+    const d = view.toViewFrame(this.endPoint.x - this.startPoint.x, this.endPoint.y - this.startPoint.y);
+    const sx = d.x < 0 ? -1 : 1;
+    const sy = d.y < 0 ? -1 : 1;
+    const widthCells = Math.max(1, Math.round(size.a / resolution));
+    const heightCells = Math.max(1, Math.round(size.b / resolution));
+    if (view.isRotated()) {
+      const back = view.fromViewFrame(sx * widthCells, sy * heightCells);
+      this.endPoint = { x: this.startPoint.x + back.x, y: this.startPoint.y + back.y };
+      return [Math.floor(this.endPoint.x), Math.floor(this.endPoint.y)];
+    }
+    const end = [this.start[0] + sx * (widthCells - 1), this.start[1] + sy * (heightCells - 1)];
+    this.endPoint = { x: end[0] + 0.5, y: end[1] + 0.5 };
+    return end;
   }
 
   /** Donuk gorunumde koseleri, degilse null verir. */
@@ -434,19 +532,112 @@ export class RectTool extends DragShapeTool {
     const resolution = view.meta.resolution;
     const sideA = Math.hypot(corners[1].x - corners[0].x, corners[1].y - corners[0].y);
     const sideB = Math.hypot(corners[2].x - corners[1].x, corners[2].y - corners[1].y);
-    const toMeters = (px) => ((px / view.scale) * resolution).toFixed(2);
+    const toMeters = (px) => formatLength((px / view.scale) * resolution);
     drawLabel(ctx, Math.max(...corners.map((p) => p.x)) + 8,
-      Math.max(...corners.map((p) => p.y)) + 8, `${toMeters(sideA)} × ${toMeters(sideB)} m`);
+      Math.max(...corners.map((p) => p.y)) + 8, `${toMeters(sideA)} × ${toMeters(sideB)}`);
+    this.drawTyped(ctx, Math.max(...corners.map((p) => p.x)) + 8, Math.max(...corners.map((p) => p.y)) + 30);
     return true;
   }
 
   /** Ipucu. */
   hint() {
-    return 'Sürükle: dikdörtgen. Shift: kare. C: dolu / çerçeve. Ekrana hizalı çizilir (önce A ile hizala).';
+    return 'Sürükle: dikdörtgen. Shift: kare. C: dolu / çerçeve. Ekrana hizalı çizilir (önce A ile hizala). Sürüklerken "1.2x0.8" yaz ve Enter: tam ölçü [m].';
   }
 }
 
 /** Tiklayarak kose eklenen cokgen araci. */
+/**
+ * Elips araci: sinir dikdortgenini surukle; Shift daire yapar; C dolu / cerceve; sirasinda
+ * "en x boy" [m] yazilip Enter ile tam olcu verilir. Elips ekran eksenlerine hizalidir; donuk
+ * gorunumde haritaya egik yazilir.
+ */
+export class EllipseTool extends RectTool {
+  /** Merkezi (hucre koordinati) ve yari eksenleri [hucre] sinir dikdortgeninden hesaplar. */
+  geometry() {
+    const view = this.editor.view;
+    const a = view.toViewFrame(this.startPoint.x, this.startPoint.y);
+    const b = view.toViewFrame(this.endPoint.x, this.endPoint.y);
+    let radiusA = Math.abs(b.x - a.x) / 2;
+    let radiusB = Math.abs(b.y - a.y) / 2;
+    const center = view.fromViewFrame((a.x + b.x) / 2, (a.y + b.y) / 2);
+    if (this.circle) {
+      radiusA = radiusB = Math.max(radiusA, radiusB);
+    }
+    return { center, radiusA, radiusB };
+  }
+
+  /** Yazilan "en x boy" [m] elipsin tam eksen uzunluklaridir (surekli koordinatta, hucre yuvarlamasiz). */
+  typedEnd(text) {
+    const size = parseSizeInput(text);
+    if (size === null) {
+      return null;
+    }
+    const view = this.editor.view;
+    const resolution = view.meta.resolution;
+    const d = view.toViewFrame(this.endPoint.x - this.startPoint.x, this.endPoint.y - this.startPoint.y);
+    const back = view.fromViewFrame((d.x < 0 ? -1 : 1) * (size.a / resolution), (d.y < 0 ? -1 : 1) * (size.b / resolution));
+    this.circle = false;
+    this.endPoint = { x: this.startPoint.x + back.x, y: this.startPoint.y + back.y };
+    return [Math.floor(this.endPoint.x), Math.floor(this.endPoint.y)];
+  }
+
+  /** Surukleme: Shift daire yapar (ekran eksenlerinde esit yari eksen). */
+  onMove(cell) {
+    if (!this.start) {
+      return;
+    }
+    this.circle = cell.shift;
+    this.endPoint = { ...cell.point };
+    this.end = [cell.x, cell.y];
+    this.editor.requestRender();
+  }
+
+  /** Elipsi ayara gore dolu veya halka olarak yazar. */
+  rasterize(recorder) {
+    const { value, width, filled } = this.editor.settings;
+    const { center, radiusA, radiusB } = this.geometry();
+    const rotation = this.editor.view.rotation;
+    if (radiusA < 0.5 || radiusB < 0.5) {
+      return null;
+    }
+    fillEllipse(recorder, center.x, center.y, radiusA, radiusB, rotation, value, filled ? 0 : width);
+    return {
+      tool: 'ellipse', value, width, filled,
+      center: [+center.x.toFixed(2), +center.y.toFixed(2)], radii: [+radiusA.toFixed(2), +radiusB.toFixed(2)],
+      rotation: +rotation.toFixed(4),
+    };
+  }
+
+  /** Elips onizlemesi ve eksen olculeri. */
+  drawOverlay(ctx, view) {
+    if (!this.start) {
+      return;
+    }
+    const { center, radiusA, radiusB } = this.geometry();
+    const screen = view.cellToScreen(center.x, center.y);
+    ctx.beginPath();
+    ctx.ellipse(screen.x, screen.y, Math.max(1, radiusA * view.scale), Math.max(1, radiusB * view.scale), 0, 0, 2 * Math.PI);
+    if (this.editor.settings.filled) {
+      ctx.fillStyle = previewFill(this.editor.settings.value);
+      ctx.fill();
+    }
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    const resolution = view.meta.resolution;
+    drawLabel(ctx, screen.x + radiusA * view.scale + 8, screen.y + radiusB * view.scale + 8,
+      `${formatLength(2 * radiusA * resolution)} × ${formatLength(2 * radiusB * resolution)}`);
+    this.drawTyped(ctx, screen.x + radiusA * view.scale + 8, screen.y + radiusB * view.scale + 30);
+    return true;
+  }
+
+  /** Ipucu. */
+  hint() {
+    return 'Sürükle: elips (sınır dikdörtgeni). Shift: daire. C: dolu / çerçeve. Sürüklerken "1.2x0.8" yaz ve Enter: tam ölçü [m].';
+  }
+}
+
+/** Cokgen araci: tiklayarak kose koyar; ilk koseye tiklama, cift tik veya Enter ile kapanir. */
 export class PolygonTool extends Tool {
   /** Bos kose listesiyle baslar. */
   constructor(editor) {
@@ -566,6 +757,13 @@ export class PolygonTool extends Tool {
       ctx.beginPath();
       ctx.arc(p.x, p.y, k === 0 ? 5 : 3, 0, 2 * Math.PI);
       ctx.fill();
+    }
+    // Son kenarin uzunlugu: imlece kadar olan parca (yoksa son iki kose arasi).
+    const tail = hover ?? screen.at(-1);
+    const previous = hover ? screen.at(-1) : screen.at(-2);
+    if (previous) {
+      const edgeCells = Math.hypot(tail.x - previous.x, tail.y - previous.y) / view.scale;
+      drawLabel(ctx, tail.x + 12, tail.y - 12, formatLength(edgeCells * view.meta.resolution));
     }
     return true;
   }
@@ -693,7 +891,7 @@ export class AlignTool extends Tool {
 }
 
 /** Onizleme olculeri icin kucuk etiket cizer. */
-function drawLabel(ctx, x, y, text) {
+export function drawLabel(ctx, x, y, text) {
   ctx.font = '12px system-ui, sans-serif';
   const width = ctx.measureText(text).width + 10;
   ctx.fillStyle = 'rgba(15, 20, 28, 0.85)';

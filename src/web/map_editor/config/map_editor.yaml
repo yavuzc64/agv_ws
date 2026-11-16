@@ -1,6 +1,6 @@
 map_editor:
   ros__parameters:
-    maps_dir: "~/agv_ws/maps"   # Harita kok klasoru; yeni duzen <map_id>/raw, revisions/, map.yaml
+    maps_dir: "~/agv_ws/maps"   # Harita kok klasoru; kok: eski haritalar (yalniz ice aktarma); editor dosyalari maps_dir/map_editor/ altinda
     bind_address: "0.0.0.0"     # Dinlenecek adres; 0.0.0.0 robotla ayni agdaki her bilgisayara acar
     port: 8080                  # HTTP portu (0-65535); 0 bos bir port secer
     web_root: ""                # Statik dosya klasoru; bos ise kurulu paketin share/map_editor/web'i

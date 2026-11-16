@@ -33,6 +33,11 @@ def api(tmp_path: Path) -> EditorApi:
     return editor_api
 
 
+def _map_dir(tmp_path: Path) -> Path:
+    """Fikstur haritasi a'nin depo klasorunu verir."""
+    return tmp_path / 'maps' / 'map_editor' / 'maps' / 'a'
+
+
 def _save(api: EditorApi, edits: dict | None):
     """10x5 haritayi verilen edits ile kaydeder."""
     pixels = bytearray([254] * 50)
@@ -54,7 +59,7 @@ def test_edits_json_is_written_with_hashes(api: EditorApi, tmp_path: Path) -> No
     """Kayit edits.json uretir; hash ve tarayici alanlari icinde olur, ozet okunur."""
     response = _save(api, {'report': {'level': 'yellow', 'red': False}, 'filters': [1]})
     assert response.status == 200
-    path = tmp_path / 'maps' / 'a' / 'revisions' / 'r0001' / 'edits.json'
+    path = _map_dir(tmp_path) / 'revisions' / 'r0001' / 'edits.json'
     record = json.loads(path.read_text())
     assert len(record['raw_pgm_sha256']) == 64 and record['filters'] == [1]
     revision = api.handle('GET', '/api/maps/a/revisions/r0001', b'').body
@@ -66,7 +71,7 @@ def test_red_report_needs_approval(api: EditorApi, tmp_path: Path) -> None:
     red = {'report': {'level': 'red', 'red': True}}
     response = _save(api, red)
     assert response.status == 409
-    assert list((tmp_path / 'maps' / 'a' / 'revisions').glob('r*')) == []
+    assert list((_map_dir(tmp_path) / 'revisions').glob('r*')) == []
     assert _save(api, {**red, 'approved_red': True}).status == 200
     summary = api.handle('GET', '/api/maps/a/revisions/r0001', b'').body['edits']
     assert summary['red'] and summary['approved_red']
@@ -75,7 +80,7 @@ def test_red_report_needs_approval(api: EditorApi, tmp_path: Path) -> None:
 def test_save_without_edits_still_works(api: EditorApi, tmp_path: Path) -> None:
     """Edits gonderilmezse eski davranis korunur ve edits.json yazilmaz."""
     assert _save(api, None).status == 200
-    assert not (tmp_path / 'maps' / 'a' / 'revisions' / 'r0001' / 'edits.json').exists()
+    assert not (_map_dir(tmp_path) / 'revisions' / 'r0001' / 'edits.json').exists()
     assert api.handle('GET', '/api/maps/a/revisions/r0001', b'').body['edits'] is None
 
 

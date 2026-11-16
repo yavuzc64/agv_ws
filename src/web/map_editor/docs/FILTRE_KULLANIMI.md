@@ -4,7 +4,7 @@
 
 ## İş akışı
 
-1. **Profil (F1).** `nav2_params_file` parametresindeki dosya otomatik okunur; yoksa "Nav2 dosyası yükle…" ya da formla elle gir ve "Profili kaydet" (`maps/robot_profile.yaml`). Boş alan uydurulmaz. `Y` aracı footprint'i imlecin altında haritayla aynı ölçekte çizer (içteki çember inscribed, dıştaki circumscribed).
+1. **Profil (F1).** Üst çubuktaki **Robot profili** düğmesi (veya Analiz sekmesindeki "Profil…") diyaloğu açar. `nav2_params_file` parametresindeki dosya otomatik okunur; yoksa "Nav2 dosyası yükle…" ya da formla elle gir ve "Profili kaydet" (`maps/map_editor/config/robot_profile.yaml`). Boş alan uydurulmaz. `Y` aracı footprint'i imlecin altında haritayla aynı ölçekte çizer (içteki çember inscribed, dıştaki circumscribed, çizgi robotun önü). Sol tık 15° sola, sağ tık 15° sağa döndürür (Shift: 1°).
 2. **Baseline.** Harita yüklenince rapor otomatik hesaplanır; sonraki fark ve erişim kaybı bu yüklü revizyona göredir.
 3. **F2 küçük iz silme.** Mavi = muhtemel mobilya ayağı (seçili değil, korunur), turuncu = insan izi, kırmızı = tekil nokta. `K` koruma fırçasıyla boyadığın alan hiç aday olmaz (Shift: sil).
 4. **F3 duvar boşluğu.** Yalnız robotun geçemeyeceği darlıktaki boşluklar aday olur; kapılar olmaz. Elle için `S` sanal duvar: iki tık, uçlar duvara yapışır, kapı genişliğinde açıklık uyarılır, haritaya mı keepout bölgesine mi yazılacağı her seferinde sorulur (keepout için `purpose: keepout` katmanı gerekir).
@@ -13,7 +13,7 @@
 7. **Rapor.** Kırmızı: ulaşılamayan bölge, erişim kaybı, çıkmaz sokak. Sarı: dar geçit, yüksek maliyet, duvar kaybı/yakını değişim. Katmanlar rapor kartındaki onay kutularıyla açılır (fark, costmap önizleme dahil).
 8. **Kaydet.** Diyalog raporu gösterir. Kırmızı uyarı varsa onay kutusu zorunludur; onay `edits.json`'a yazılır. Etkinleştirirken kırmızı raporlu revizyon ayrıca uyarılır.
 
-Aday listelerinde **Tümünü seç / Hiçbiri / Tersine çevir** bulunur. Kısayollar Türkçe Q düzeninde doğrudan basılan tuşlardır (harfler fiziksel tuşa göre okunur): `↑ ↓` kalınlık, `← →` döndürme (Shift: 15°), `Z X F` yakınlaş / uzaklaş / sığdır, `C` dolu/çerçeve. Sağ panel sol kenarından sürüklenerek genişletilir (çift tık: sıfırla).
+Her aday ayrı bir geri alma adımıdır (Ctrl+Z bir adayı geri alır; 500'den çok adayda gruplanır); liste harita değişince kendiliğinden yenilenir. Aday listelerinde **Tümünü seç / Hiçbiri / Tersine çevir** bulunur. Kısayollar Türkçe Q düzeninde doğrudan basılan tuşlardır (harfler fiziksel tuşa göre okunur): `↑ ↓` kalınlık, `← →` döndürme (Shift: 15°), `Z X F` yakınlaş / uzaklaş / sığdır, `C` dolu/çerçeve. Sağ panel sol kenarından sürüklenerek genişletilir (çift tık: sıfırla).
 
 ## Kayıt çıktısı
 

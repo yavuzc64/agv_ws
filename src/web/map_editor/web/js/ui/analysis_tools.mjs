@@ -13,6 +13,9 @@ import { Tool } from '../tools.mjs';
 /** Seri tohum silme yakalama yaricapi [hucre]. */
 const SEED_PICK_CELLS = 6;
 const ACCENT = '#22c55e';
+/** Footprint imlecinin donus adimlari [derece]. */
+const FOOTPRINT_STEP_DEG = 15;
+const FOOTPRINT_FINE_STEP_DEG = 1;
 
 /** Hucre merkezinin ekran konumu. */
 function cellCenter(view, x, y) {
@@ -88,7 +91,8 @@ export class ProtectTool extends Tool {
 
   /** Ipucu. */
   hint() {
-    return 'Boyanan alan F2-F5 adayı olmaz (kolon, direk). Shift: sil. Boyut: ↑ ↓';
+    return 'Haritayı koru: boyadığın alandaki hücreler F2–F5 filtrelerinde asla aday olmaz '
+      + '(gerçek kolon, direk, ince engel için). Shift+sürükle: boyamayı sil. Boyut: ↑ ↓';
   }
 }
 
@@ -125,7 +129,9 @@ export class SeedTool extends PointListTool {
 
   /** Ipucu. */
   hint() {
-    return 'Bina içinde boş bir noktaya tık. Shift+tık: yakındakini sil. Tohum yoksa en büyük boş bölge iç alandır.';
+    return 'F4 için iç alanı göster: bina içinde boş bir noktaya tıkla; ona bağlı boş alan “iç” sayılır, '
+      + 'bağlı olmayan boş bölgeler dışarı sızıntısı adayı olur. Shift+tık: noktayı sil. '
+      + 'Nokta koymazsan en büyük boş bölge iç alan sayılır.';
   }
 }
 
@@ -138,7 +144,8 @@ export class OutsideTool extends PointListTool {
 
   /** Ipucu. */
   hint() {
-    return 'Bina dışı bir boş noktaya tık: iç alanla bağlıysa sızıntı yolu çizilir. Shift+tık: sil.';
+    return 'F4 için sızıntıyı bul: bina dışında kalması gereken boş bir noktaya tıkla. İç alanla bağlıysa '
+      + 'aradaki en kısa boş yol cyan çizilir; bu yol duvardaki kapatılmamış açıklığı gösterir. Shift+tık: noktayı sil.';
   }
 }
 
@@ -209,17 +216,29 @@ export class WallTool extends Tool {
 
   /** Ipucu. */
   hint() {
-    return 'İki noktaya tık; uçlar duvara yapışır. Kapı genişliğinde açıklıkta uyarır. Haritaya mı keepout’a mı yazılacağı sorulur.';
+    return 'Duvar çiz (elle F3): iki noktaya tıkla, uçlar en yakın duvara yapışır. Robotun geçebileceği '
+      + 'genişlikte (kapı olabilecek) açıklığı kapatıyorsan uyarır. Yazmadan önce haritaya mı keepout bölgesine mi '
+      + 'ekleneceği sorulur. Esc: iptal.';
   }
 }
 
-/** Robot footprint'ini imlecin altinda cizer (olcek kontrolu). */
+/** Robot footprint'ini imlecin altinda cizer (olcek kontrolu); sol / sag tikla doner. */
 export class FootprintTool extends Tool {
-  /** Imlec konumunu tutar. */
+  /** Imlec konumunu ve robotun duruş acisini tutar. */
   constructor(editor) {
     super(editor);
     this.cursor = 'none';
+    this.acceptsRightClick = true;
     this.hover = null;
+    this.angleDeg = 0;
+  }
+
+  /** Sol tik saga (saat yonu tersi) 15 derece, sag tik tersine doner; Shift: 1 derece. */
+  onDown(cell, args) {
+    const step = args.shift ? FOOTPRINT_FINE_STEP_DEG : FOOTPRINT_STEP_DEG;
+    this.angleDeg += args.button === 2 ? -step : step;
+    this.angleDeg = ((this.angleDeg % 360) + 360) % 360;
+    this.editor.requestRender();
   }
 
   /** Imleci izler. */
@@ -228,14 +247,19 @@ export class FootprintTool extends Tool {
     this.editor.requestRender();
   }
 
-  /** Footprint cokgenini, iclerinde kalan ve disindaki daireleri cizer. */
+  /** Footprint cokgenini (donmus), icteki ve distaki daireleri ve acisini cizer. */
   drawOverlay(ctx, view) {
     const profile = this.editor.analysis.profileCard.profile;
     if (!this.hover || !profile.can_reach) {
       return false;
     }
     const resolution = view.meta.resolution;
-    const toScreen = (x, y) => view.cellToScreen(this.hover.x + x / resolution, this.hover.y - y / resolution);
+    const theta = this.angleDeg * Math.PI / 180;
+    const cos = Math.cos(theta);
+    const sin = Math.sin(theta);
+    // Robot cercevesindeki (x ileri, y sol) nokta map cercevesine donuyor, sonra hucreye (y asagi).
+    const toScreen = (x, y) => view.cellToScreen(
+      this.hover.x + (x * cos - y * sin) / resolution, this.hover.y - (x * sin + y * cos) / resolution);
     const polygon = profile.raw.footprint;
     ctx.lineWidth = 2;
     ctx.strokeStyle = ACCENT;
@@ -251,6 +275,11 @@ export class FootprintTool extends Tool {
       ctx.stroke();
     }
     const center = toScreen(0, 0);
+    const front = toScreen(profile.inscribed_radius_m, 0);
+    ctx.beginPath();
+    ctx.moveTo(center.x, center.y);
+    ctx.lineTo(front.x, front.y);
+    ctx.stroke();
     ctx.setLineDash([5, 4]);
     for (const radius of [profile.inscribed_radius_m, profile.circumscribed_radius_m]) {
       ctx.beginPath();
@@ -258,6 +287,9 @@ export class FootprintTool extends Tool {
       ctx.stroke();
     }
     ctx.setLineDash([]);
+    ctx.fillStyle = ACCENT;
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText(`${Math.round(this.angleDeg)}°`, center.x + 8, center.y - 8);
     return true;
   }
 
@@ -269,6 +301,8 @@ export class FootprintTool extends Tool {
 
   /** Ipucu. */
   hint() {
-    return 'Robot footprint’i imlecin altında (iç çember inscribed, dış çember circumscribed). Koridor ve kapı ölçmek için.';
+    return 'Robotun footprint’ini imlecin altında haritayla aynı ölçekte gösterir; koridor, kapı ve '
+      + 'dönüş payını gözle ölçmek için. İç çember inscribed, dış çember circumscribed yarıçap, çizgi robotun '
+      + 'önü. Sol tık: 15° sola, sağ tık: 15° sağa döndür (Shift: 1°).';
   }
 }

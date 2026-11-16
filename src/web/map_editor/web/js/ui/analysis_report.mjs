@@ -5,16 +5,16 @@
 
 import { h } from './dom.mjs';
 
-/** Katman anahtarlari ve etiketleri; ilk deger varsayilan gorunurluktur. */
+/** Katman anahtarlari: anahtar, etiket, varsayilan gorunurluk, ipucu. */
 export const LAYER_TOGGLES = [
-  ['unreachable', 'Ulaşılamayan bölge', true],
-  ['access_loss', 'Erişim kaybı', true],
-  ['dead_end', 'Çıkmaz sokak', true],
-  ['narrow', 'Dar geçit', true],
-  ['high_cost', 'Yüksek maliyet', false],
-  ['noturn', 'Dönemez bölge', false],
-  ['diff', 'Fark (orijinal ↔ şimdi)', false],
-  ['cost', 'Costmap önizleme', false],
+  ['unreachable', 'Ulaşılamayan bölge', true, 'Ana bölge dışında kalan, robotun hiç gidemeyeceği boş alanlar'],
+  ['access_loss', 'Erişim kaybı', true, 'Düzenlemeden önce gidilebilen, şimdi gidilemeyen alanlar'],
+  ['dead_end', 'Çıkmaz sokak', true, 'Robotun girip dönemeyeceği kör koridorlar'],
+  ['narrow', 'Dar geçit', true, 'Robotun güçlükle geçtiği koridorlar'],
+  ['high_cost', 'Yüksek maliyet', false, 'Costmap maliyeti yüksek koridorlar (planner kaçınabilir)'],
+  ['noturn', 'Dönemez bölge', false, 'Kare tabanın pivot dönüşte çarpacağı bölgeler (bilgi)'],
+  ['diff', 'Fark', false, 'Orijinale göre: eklenen dolu yeşil, silinen dolu kırmızı, boş→unknown gri, unknown→boş mavi'],
+  ['cost', 'Costmap önizleme', false, 'Nav2 inflation costmap önizlemesi (yaklaşık)'],
 ];
 
 const LEVEL_TEXT = { red: 'KIRMIZI', yellow: 'SARI', ok: 'TEMİZ', none: '—' };
@@ -25,21 +25,23 @@ export class ReportCard {
   constructor({ onRun, onFlags, onAutoChange }) {
     this.onFlags = onFlags;
     this.flags = Object.fromEntries(LAYER_TOGGLES.map(([key, , on]) => [key, on]));
-    this.pill = h('span', { className: 'an-pill none', text: LEVEL_TEXT.none });
+    this.pill = h('span', { className: 'an-pill none', text: LEVEL_TEXT.none, title: 'Kırmızı: kayıt için onay gerekir' });
     this.state = h('span', { className: 'muted' });
     this.list = h('ul', { className: 'an-report' });
     this.auto = h('input', { type: 'checkbox', checked: true, onChange: () => onAutoChange(this.auto.checked) });
+    const toggles = LAYER_TOGGLES.map(([key, label, , hint]) => h('label', { className: 'an-inline', title: hint },
+      h('input', { type: 'checkbox', checked: this.flags[key], onChange: (event) => {
+        this.flags[key] = event.target.checked;
+        this.onFlags({ ...this.flags });
+      } }), ` ${label}`));
     this.element = h('details', { className: 'an-card', open: true },
-      h('summary', {}, 'Erişilebilirlik ve güvenlik raporu ', this.pill),
+      h('summary', {}, 'Rapor ', this.pill),
       h('div', { className: 'row an-buttons' },
-        h('button', { className: 'mini-btn', type: 'button', text: 'Analiz et', onClick: onRun }),
-        h('label', { className: 'an-inline' }, this.auto, ' her düzenlemeden sonra')),
+        h('button', { className: 'mini-btn', type: 'button', text: 'Analiz et', title: 'Raporu şimdi yeniden hesapla', onClick: onRun }),
+        h('label', { className: 'an-inline', title: 'Her düzenlemeden sonra raporu otomatik yenile' }, this.auto, ' otomatik')),
       this.state, this.list,
-      h('div', { className: 'an-toggles' }, ...LAYER_TOGGLES.map(([key, label]) => h('label', { className: 'an-inline' },
-        h('input', { type: 'checkbox', checked: this.flags[key], onChange: (event) => {
-          this.flags[key] = event.target.checked;
-          this.onFlags({ ...this.flags });
-        } }), ` ${label}`))));
+      h('details', { className: 'an-sub' }, h('summary', { text: 'Katmanlar' }),
+        h('div', { className: 'an-toggles' }, ...toggles)));
   }
 
   /** Durum satirini yazar (calisiyor, eski, hata). */

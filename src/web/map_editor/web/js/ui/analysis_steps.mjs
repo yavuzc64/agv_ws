@@ -25,12 +25,12 @@ export class StepCard {
     this.status = h('p', { className: 'muted' });
     this.list = h('div', { className: 'an-candidates' });
     this.applyButton = h('button', { className: 'mini-btn primary', type: 'button', disabled: true,
-      onClick: () => handlers.onApply(this) });
+      title: 'İşaretli adayları haritaya yaz; her aday ayrı bir adımda geri alınır', onClick: () => handlers.onApply(this) });
     this.element = this.build();
     this.updateApply();
   }
 
-  /** Kartin DOM'unu kurar. */
+  /** Kartin DOM'unu kurar: dugmeler ve liste ustte, ayarlar katlanmis. */
   build() {
     const rows = this.step.params.map((spec) => {
       const input = spec.type === 'boolean'
@@ -41,15 +41,17 @@ export class StepCard {
             const value = Number(event.target.value);
             if (Number.isFinite(value)) this.params[spec.key] = value;
           } });
-      return h('label', { className: 'an-row' }, h('span', { text: `${spec.label}${spec.unit ? ` [${spec.unit}]` : ''}` }), input);
+      return h('label', { className: 'an-row', title: spec.hint },
+        h('span', { text: `${spec.label}${spec.unit ? ` [${spec.unit}]` : ''}` }), input);
     });
     return h('details', { className: 'an-card step-card', dataset: { step: this.step.id } },
       h('summary', { text: this.step.title, title: this.step.help }),
-      ...rows,
       h('div', { className: 'row an-buttons' },
-        h('button', { className: 'mini-btn', type: 'button', text: 'Aday bul', onClick: () => this.handlers.onFind(this) }),
+        h('button', { className: 'mini-btn', type: 'button', text: 'Aday bul',
+          title: 'Adayları hesapla (harita değişmez)', onClick: () => this.handlers.onFind(this) }),
         this.applyButton),
-      this.status, this.list);
+      this.status, this.list,
+      h('details', { className: 'an-sub' }, h('summary', { text: 'Ayarlar' }), ...rows));
   }
 
   /** Durum satirini yazar. */
@@ -99,11 +101,11 @@ export class StepCard {
     this.setStatus(total === 0 ? 'Aday yok.' : `${total} aday`);
     const groups = Object.entries(this.step.categories).map(([key, label]) => this.renderGroup(key, label));
     const bar = total === 0 ? null : h('div', { className: 'an-listbar' },
-      h('button', { className: 'link-btn', type: 'button', text: 'Tümünü seç', onClick: () => this.setAll(() => true) }),
+      h('button', { className: 'link-btn', type: 'button', text: 'Tümünü seç', title: 'Listedeki tüm adayları işaretle', onClick: () => this.setAll(() => true) }),
       ' · ',
-      h('button', { className: 'link-btn', type: 'button', text: 'Hiçbiri', onClick: () => this.setAll(() => false) }),
+      h('button', { className: 'link-btn', type: 'button', text: 'Hiçbiri', title: 'Tüm işaretleri kaldır', onClick: () => this.setAll(() => false) }),
       ' · ',
-      h('button', { className: 'link-btn', type: 'button', text: 'Tersine çevir',
+      h('button', { className: 'link-btn', type: 'button', text: 'Tersine çevir', title: 'İşaretli olanları bırak, olmayanları işaretle',
         onClick: () => this.setAll((candidate) => !this.selected.has(candidate.id)) }));
     this.list.replaceChildren(...[bar, ...groups].filter(Boolean));
     this.updateApply();

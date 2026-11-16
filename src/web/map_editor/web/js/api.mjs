@@ -76,3 +76,9 @@ export const parseProfile = (yamlText) => request('POST', '/api/profile/parse', 
 
 /** Ham profili maps_dir/robot_profile.yaml dosyasina yazar. */
 export const saveProfile = (raw) => request('POST', '/api/profile', { raw });
+
+/** Kat hizalamalarini listeler (stale: ham harita degismis). */
+export const getAlignments = () => request('GET', '/api/alignments');
+
+/** Hizalama kaydeder: transform [x, y, yaw] b -> a (metre, rad). */
+export const saveAlignment = (payload) => request('POST', '/api/alignments', payload);

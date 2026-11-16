@@ -11,40 +11,58 @@ import {
   FootprintTool, OutsideTool, ProtectTool, SeedTool, WallTool,
 } from './ui/analysis_tools.mjs';
 import { deleteDraft, loadDraft, saveDraft } from './drafts.mjs';
-import { EditRecorder, FREE, Grid, OCCUPIED, UNKNOWN, VALUE_NAMES } from './grid.mjs';
-import { History } from './history.mjs';
+import { canUndoLinked, DOCUMENT_FIELDS, MapDocument } from './document.mjs';
+import { MirrorRecorder } from './mirror.mjs';
 import {
-  AlignTool, BrushTool, FillTool, LineTool, PanTool, PolygonTool, RectTool, SelectTool,
+  checkCanvasRect, clampRectToGrid, croppedMeta, expandedRect, innerAreaRect, knownAreaRect, resizeGrid,
+} from './canvas.mjs';
+import { hasCanonicalValues, labelsFromPixels } from './filters/labels.mjs';
+import { EditRecorder, FREE, Grid, OCCUPIED, UNKNOWN, VALUE_NAMES } from './grid.mjs';
+import {
+  AlignTool, BrushTool, EllipseTool, FillTool, LineTool, PanTool, PolygonTool, RectTool, SelectTool,
   ZonePolygonTool, ZoneRectTool,
 } from './tools.mjs';
 import { MapView } from './view.mjs';
+import { MeasureListView, MeasureStore, MeasureTool } from './ui/measure_tool.mjs';
+import { CellSelectionTool } from './ui/selection_tool.mjs';
+import { CompareController } from './ui/compare.mjs';
+import { DocTabs } from './ui/doc_tabs.mjs';
+import { RefAlignTool } from './ui/ref_align_tool.mjs';
+import { multiplyCssMatrices, toCssMatrix } from './transform2d.mjs';
 import {
-  cloneZones, emptyZones, findLayer, findZone, LAYER_PRESETS, makeLayerId, makeZoneId,
+  cloneZones, findLayer, findZone, LAYER_PRESETS, makeLayerId, makeZoneId,
   parsePropertyValue, polygonArea,
 } from './zones.mjs';
+
+/** Ayni anda acik tutulabilecek harita sayisi (her biri izgara + baseline bellegi tutar). */
+const MAX_OPEN_DOCS = 4;
 
 /** Arac cubugu tanimi: ad, etiket, kisayol ve SVG icerigi; null ayirac. */
 const TOOLBAR = [
   { name: 'pan', label: 'El', key: 'H', icon: '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11.5V4a1.5 1.5 0 0 1 3 0v7.5M14 11.5V5.5a1.5 1.5 0 0 1 3 0V13M17 9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.9-2.6L4.3 14a1.6 1.6 0 0 1 2.6-1.8L8 13.5"/>' },
   null,
+  { name: 'cellselect', mode: 'pixel', label: 'Seç ve dönüştür', key: 'J', icon: '<rect x="4" y="5" width="11" height="11" stroke-dasharray="3 2.5"/><path d="M13 13l7 3-3 1-1 3z"/>' },
   { name: 'brush', mode: 'pixel', label: 'Fırça', key: 'B', icon: '<path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L12 14.8 9.2 12z"/><path d="M9 12.5c-2 0-3.5 1.6-3.5 3.5 0 1.5-1 2.5-2.5 3 1 1.2 2.6 2 4.5 2 2.5 0 4.5-2 4.5-4.5"/>' },
   { name: 'eraser', mode: 'pixel', label: 'Silgi', key: 'E', icon: '<path d="M7 21h13"/><path d="M5.6 15.6l8.5-8.5a2 2 0 0 1 2.8 0l2.5 2.5a2 2 0 0 1 0 2.8L12 19.8a2 2 0 0 1-1.4.6H8.4a2 2 0 0 1-1.4-.6l-1.4-1.4a2 2 0 0 1 0-2.8z"/><path d="M9 12l5 5"/>' },
   null,
   { name: 'line', mode: 'pixel', label: 'Çizgi', key: 'L', icon: '<path d="M6.5 17.5l11-11"/><circle cx="5" cy="19" r="1.8"/><circle cx="19" cy="5" r="1.8"/>' },
   { name: 'rect', mode: 'pixel', label: 'Dikdörtgen', key: 'R', icon: '<rect x="4" y="6" width="16" height="12" rx="1.5"/>' },
   { name: 'polygon', mode: 'pixel', label: 'Çokgen', key: 'P', icon: '<path d="M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z"/>' },
+  { name: 'ellipse', mode: 'pixel', label: 'Elips / daire', key: 'K', icon: '<ellipse cx="12" cy="12" rx="9" ry="6"/>' },
   { name: 'fill', mode: 'pixel', label: 'Kova', key: 'G', icon: '<path d="M19 11l-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2a2 2 0 0 0 2.8 0z"/><path d="M5 2l5 5M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4z"/>' },
   null,
   { name: 'select', label: 'Bölge seç', key: 'V', mode: 'zone', zone: true, icon: '<path d="M5 3l14 8-6 1.5L10 19z"/>' },
   { name: 'zone-polygon', label: 'Bölge çokgeni', key: 'P', mode: 'zone', zone: true, icon: '<path d="M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z" stroke-dasharray="3 2.5"/><circle cx="12" cy="3" r="1.6"/><circle cx="20.5" cy="9.2" r="1.6"/><circle cx="3.5" cy="9.2" r="1.6"/>' },
   { name: 'zone-rect', label: 'Bölge dikdörtgeni', key: 'R', mode: 'zone', zone: true, icon: '<rect x="4" y="6" width="16" height="12" rx="1" stroke-dasharray="3 2.5"/><circle cx="4" cy="6" r="1.6"/><circle cx="20" cy="18" r="1.6"/>' },
   null,
-  { name: 'protect', label: 'Koruma fırçası', key: 'K', mode: 'analysis', icon: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>' },
-  { name: 'seed', label: 'İç alan tohumu', key: 'T', mode: 'analysis', icon: '<circle cx="12" cy="12" r="3"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>' },
-  { name: 'outside', label: 'Dış nokta', key: 'D', mode: 'analysis', icon: '<circle cx="12" cy="12" r="7" stroke-dasharray="3 3"/><path d="M9 9l6 6M15 9l-6 6"/>' },
-  { name: 'wall', label: 'Sanal duvar', key: 'S', mode: 'analysis', icon: '<path d="M4 18L20 6"/><path d="M4 14v8M20 2v8"/>' },
-  { name: 'footprint', label: 'Footprint imleci', key: 'Y', mode: 'analysis', icon: '<rect x="5" y="5" width="14" height="14" rx="1"/><circle cx="12" cy="12" r="9" stroke-dasharray="2 3"/>' },
+  { name: 'protect', label: 'Koruma fırçası (filtreden hariç tut)', key: 'K', mode: 'analysis', icon: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>' },
+  { name: 'seed', label: 'İç alan noktası (F4)', key: 'T', mode: 'analysis', icon: '<circle cx="12" cy="12" r="3"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>' },
+  { name: 'outside', label: 'Dış nokta (F4 sızıntı yolu)', key: 'D', mode: 'analysis', icon: '<circle cx="12" cy="12" r="7" stroke-dasharray="3 3"/><path d="M9 9l6 6M15 9l-6 6"/>' },
+  { name: 'wall', label: 'Sanal duvar (F3)', key: 'S', mode: 'analysis', icon: '<path d="M4 18L20 6"/><path d="M4 14v8M20 2v8"/>' },
+  { name: 'footprint', label: 'Robot footprint imleci', key: 'Y', mode: 'analysis', icon: '<rect x="5" y="5" width="14" height="14" rx="1"/><circle cx="12" cy="12" r="9" stroke-dasharray="2 3"/>' },
   null,
+  { name: 'refalign', label: 'Referans hizala', key: '', hidden: true, icon: '' },
+  { name: 'measure', label: 'Ölç', key: 'O', icon: '<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>' },
   { name: 'align', label: 'Hizala', key: 'A', icon: '<path d="M3 20L21 4"/><path d="M3 12h18" stroke-dasharray="2 3"/><path d="M16 4h5v5"/>' },
 ];
 
@@ -201,13 +219,28 @@ class Editor {
     this.view = new MapView({
       surface: $('map-canvas'),
       layer: $('map-layer'),
+      refContainer: $('ref-layer'),
       gridCanvas: $('grid-canvas'),
       zonesCanvas: $('zones-canvas'),
       overlayCanvas: $('overlay-canvas'),
       cursorElement: $('brush-cursor'),
       extraLayers: [$('analysis-layer')],
     });
-    this.view.drawOverlay = (ctx, view) => Boolean(this.tool && this.tool.drawOverlay(ctx, view));
+    // Sabitlenmis olcumler her kipte ve her aracla gorunur; arac onizlemesi ustune cizilir.
+    this.measure = new MeasureStore(() => {
+      if (this.measureList) this.measureList.render();
+      this.view.requestRender();
+    });
+    this.measureList = new MeasureListView(this.measure, $('stage'));
+    this.view.drawOverlay = (ctx, view) => {
+      const pinned = this.measure.draw(ctx, view, {
+        toolActive: this.toolName === 'measure',
+        profile: this.analysis ? this.analysis.profileCard.profile : null,
+      });
+      const reference = this.compare && this.compare.refDoc()
+        ? this.measure.drawReference(ctx, view, this.compare.world) : false;
+      return Boolean(this.tool && this.tool.drawOverlay(ctx, view)) || pinned || reference;
+    };
     this.view.zonesSource = () => ({
       zones: this.visibleZones(),
       activeLayerId: this.isZoneTool() ? this.activeLayerId : null,
@@ -219,12 +252,10 @@ class Editor {
         this.tool.refreshCursor();
       }
     };
-    this.grid = null;
-    this.mapId = null;
-    this.mapInfo = null;
-    this.revision = null;
-    this.baseRevision = null;
-    this.history = new History();
+    // Acik haritalarin belgeleri; harita alanlari (grid, history, zones...) etkin belgeye
+    // yonlenir (dosya sonundaki DOCUMENT_FIELDS dongusu), araclar editor.grid ile calisir.
+    this.docs = new Map();
+    this.doc = new MapDocument(null);
     this.tools = {
       pan: new PanTool(this),
       brush: new BrushTool(this),
@@ -232,6 +263,7 @@ class Editor {
       line: new LineTool(this),
       rect: new RectTool(this),
       polygon: new PolygonTool(this),
+      ellipse: new EllipseTool(this),
       fill: new FillTool(this),
       align: new AlignTool(this),
       select: new SelectTool(this),
@@ -242,21 +274,18 @@ class Editor {
       outside: new OutsideTool(this),
       wall: new WallTool(this),
       footprint: new FootprintTool(this),
+      measure: new MeasureTool(this),
+      cellselect: new CellSelectionTool(this),
+      refalign: new RefAlignTool(this),
     };
+    this.clipboard = null;
+    this.lastCursorPoint = null;
+    this.tools.cellselect.attachPanel($('selection-section'));
     this.tool = null;
     this.toolName = null;
     this.previousToolName = 'brush';
     this.mode = 'pixel';
     this.lastToolByMode = {};
-    this.changeCounter = 0;
-    this.draftCounter = 0;
-    this.draftSavedAt = null;
-    this.restoredOperations = null;
-    this.zones = emptyZones();
-    this.activeLayerId = null;
-    this.selectedZone = null;
-    this.draggedZone = null;
-    this.hiddenLayers = new Set();
     this.layerDialogTarget = null;
     this.spaceHeld = false;
     this.panDrag = null;
@@ -271,22 +300,28 @@ class Editor {
     this.bindPanelResizer();
     this.analysis = new AnalysisPanel(this, {
       section: $('analysis-section'), layer: $('analysis-layer'), toast,
+      profileHost: $('profile-body'),
     });
-    this.selectTool(this.tools[stored.tool] ? stored.tool : 'brush');
+    this.compare = new CompareController(this, $('compare-section'), toast);
+    this.tabs = new DocTabs($('doc-tabs'), {
+      onSelect: (mapId) => this.openMap(mapId),
+      onClose: (mapId) => this.closeDocument(mapId),
+    });
+    this.selectTool(this.tools[stored.tool] && stored.tool !== 'refalign' ? stored.tool : 'brush');
     this.applySettingsToPanel();
     this.updateEditState();
     window.addEventListener('beforeunload', (event) => {
-      if (this.history.isDirty()) {
-        this.saveDraftNow();
+      if ([...this.docs.values()].some((doc) => doc.isDirty())) {
+        this.saveAllDrafts();
         event.preventDefault();
       }
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
-        this.saveDraftNow();
+        this.saveAllDrafts();
       }
     });
-    setInterval(() => this.saveDraftNow(), DRAFT_INTERVAL_MS);
+    setInterval(() => this.saveAllDrafts(), DRAFT_INTERVAL_MS);
     if (new URLSearchParams(location.search).has('perf')) {
       this.startPerfMonitor();
     }
@@ -344,25 +379,82 @@ class Editor {
 
   /** Yeni bir cizim islemi icin kaydedici acar. */
   beginEdit() {
-    return new EditRecorder(this.grid);
+    const primary = new EditRecorder(this.grid);
+    const target = this.compare.mirrorTarget();
+    // "Iki kata birden ciz" aciksa her yazim referans haritaya da gider.
+    return target ? new MirrorRecorder(primary, new EditRecorder(target.doc.grid), target.toRef, target.doc) : primary;
   }
 
   /** Kaydedicinin degistirdigi bolgeyi ekrana yansitir. */
   flush(recorder) {
     this.view.updateRegion(recorder.takeDirty());
+    if (recorder.takeSecondaryDirty) {
+      const dirty = recorder.takeSecondaryDirty();
+      if (dirty) {
+        this.compare.refEditedBounds(dirty);
+      }
+    }
   }
 
-  /** Islemi gecmise ekler. */
-  commit(recorder, operation) {
+  /** Belgeye (etkin olmayabilir) duzenleme yapildigini isaretler: taslak sayaci ve analiz surumu. */
+  touchDoc(doc) {
+    doc.changeCounter += 1;
+    if (doc.analysisState) {
+      doc.analysisState.editVersion += 1;
+    }
+  }
+
+  /** Baska bir belgenin izgarasina yazilan islemi o belgenin gecmisine ekler (etkin degilse de). */
+  commitToDoc(doc, recorder, operation) {
+    const entry = recorder.finish(operation);
+    if (!entry) {
+      return null;
+    }
+    doc.history.push(entry);
+    this.touchDoc(doc);
+    if (doc === this.compare.refDoc()) {
+      this.compare.refEditedBounds(entry.bounds);
+    }
+    this.updateEditState();
+    return entry;
+  }
+
+  /** Islemi gecmise ekler; eklenen girdiyi (degisiklik yoksa null) dondurur. extra girdiye eklenir. */
+  commit(recorder, operation, link = null, extra = null) {
     this.flush(recorder);
     const entry = recorder.finish(operation);
+    const refEntry = recorder.finishSecondary ? recorder.finishSecondary(operation) : null;
+    let finalLink = link;
+    if (refEntry) {
+      const target = recorder.targetDoc;
+      if (entry) {
+        finalLink = { id: `l${Date.now()}`, docs: [this.mapId, target.mapId] };
+        refEntry.link = finalLink;
+      }
+      target.history.push(refEntry);
+      this.touchDoc(target);
+      this.compare.refEditedBounds(refEntry.bounds);
+    }
     if (entry) {
+      if (finalLink) {
+        entry.link = finalLink;
+      }
+      if (extra) {
+        Object.assign(entry, extra);
+      }
       this.history.push(entry);
       this.changeCounter += 1;
-      this.analysis.onEdited();
+      this.onGridEdited();
     }
     this.updateEditState();
     this.view.requestRender();
+    return entry;
+  }
+
+  /** Etkin haritanin hucreleri degisti (cizim, geri al, yinele): analiz ve fark yenilenir. */
+  onGridEdited() {
+    this.analysis.onEdited();
+    this.compare.onActiveEdited();
   }
 
   /** Yeniden cizim ister. */
@@ -387,12 +479,15 @@ class Editor {
         toolbar.append(separator);
         continue;
       }
+      if (item.hidden) {
+        continue;
+      }
       const button = document.createElement('button');
       button.type = 'button';
       button.className = item.zone ? 'tool-btn zone-tool' : 'tool-btn';
       button.dataset.tool = item.name;
       button.dataset.mode = item.mode ?? '';
-      button.title = `${item.label} (${item.key})`;
+      button.title = `${item.label} (${item.key})\n${this.tools[item.name].hint()}`;
       button.innerHTML = `<svg viewBox="0 0 24 24">${item.icon}</svg><span class="key">${item.key}</span>`;
       button.addEventListener('click', () => this.selectTool(item.name));
       toolbar.append(button);
@@ -420,6 +515,7 @@ class Editor {
     $('save-btn').addEventListener('click', () => this.openSaveDialog());
     $('activate-btn').addEventListener('click', () => this.activate());
     $('new-map-btn').addEventListener('click', () => this.openNewDialog());
+    $('profile-btn').addEventListener('click', () => this.analysis.openProfile());
     $('import-btn').addEventListener('click', () => this.openImportDialog());
     $('zoom-in-btn').addEventListener('click', () => this.zoomCenter(ZOOM_STEP));
     $('zoom-out-btn').addEventListener('click', () => this.zoomCenter(1 / ZOOM_STEP));
@@ -463,6 +559,9 @@ class Editor {
       if (event.key === ' ') {
         this.spaceHeld = false;
         this.updateCursor();
+      }
+      if (event.code === 'KeyI') {
+        this.compare.setFlash(false);
       }
     });
     window.addEventListener('blur', () => {
@@ -518,7 +617,7 @@ class Editor {
       this.tool.cancel();
       this.tool.deactivate();
     }
-    if (name === 'align' && this.toolName && this.toolName !== 'align') {
+    if ((name === 'align' || name === 'measure' || name === 'refalign') && this.toolName && this.toolName !== name) {
       this.previousToolName = this.toolName;
     }
     this.toolName = name;
@@ -528,14 +627,12 @@ class Editor {
       this.mode = toolMode;
       this.lastToolByMode[toolMode] = name;
     }
+    this.tool.activate();
     this.updateToolbarMode();
     for (const button of $('toolbar').querySelectorAll('.tool-btn')) {
       button.classList.toggle('active', button.dataset.tool === name);
     }
     this.view.requestZonesRender();
-    const item = TOOLBAR.find((entry) => entry && entry.name === name);
-    $('tool-title').textContent = item.label;
-    $('tool-title').title = this.tool.hint();
     this.updateCursor();
     this.persist();
     this.view.requestRender();
@@ -562,19 +659,26 @@ class Editor {
    */
   refreshPanel() {
     const panel = document.querySelector('.panel');
-    const changed = this.panelMode !== this.mode;
-    this.panelMode = this.mode;
+    // "Sec ve donustur" araci kendi sag panelini gosterir (kip pixel kalir).
+    const panelMode = this.toolName === 'cellselect' ? 'transform' : this.mode;
+    const changed = this.panelMode !== panelMode;
+    this.panelMode = panelMode;
+    document.body.dataset.panel = panelMode;
     for (const section of panel.querySelectorAll('[data-modes]')) {
-      section.hidden = !section.dataset.modes.split(' ').includes(this.mode);
+      section.hidden = !section.dataset.modes.split(' ').includes(panelMode);
     }
     const head = $('panel-head');
-    head.dataset.mode = this.mode;
-    head.textContent = { pixel: 'Piksel kipi', zone: 'Bölge kipi', analysis: 'Analiz kipi' }[this.mode];
+    head.dataset.mode = panelMode;
+    head.textContent = {
+      pixel: 'Piksel kipi', zone: 'Bölge kipi', analysis: 'Analiz kipi', transform: 'Seç ve dönüştür',
+    }[panelMode];
     if (!changed) {
       return;
     }
     panel.scrollTop = 0;
-    if (this.mode === 'zone') {
+    if (panelMode === 'transform') {
+      this.tools.cellselect.refresh();
+    } else if (this.mode === 'zone') {
       this.renderZonesPanel();
     } else if (this.mode === 'analysis') {
       this.analysis.onShown();
@@ -739,7 +843,7 @@ class Editor {
     const cell = this.view.screenToCell(point.x, point.y);
     return [
       { x: Math.floor(cell.x), y: Math.floor(cell.y), shift: event.shiftKey, point: cell },
-      { button: event.button, shift: event.shiftKey, screenX: point.x, screenY: point.y },
+      { button: event.button, shift: event.shiftKey, alt: event.altKey, ctrl: event.ctrlKey || event.metaKey, screenX: point.x, screenY: point.y },
     ];
   }
 
@@ -769,6 +873,7 @@ class Editor {
       return;
     }
     const [cell, args] = this.toolArgs(event);
+    this.lastCursorPoint = cell.point;
     this.scheduleCursorStatus(cell);
     if (this.panDrag) {
       this.view.panBy(args.screenX - this.panDrag.x, args.screenY - this.panDrag.y);
@@ -821,6 +926,14 @@ class Editor {
       }
       return;
     }
+    if (ctrl && ['c', 'x', 'v'].includes(key) && this.grid && this.mode === 'pixel') {
+      event.preventDefault();
+      const selection = this.tools.cellselect;
+      if (key === 'c') selection.copy();
+      else if (key === 'x') selection.cut();
+      else selection.pasteClipboard(event.shiftKey);
+      return;
+    }
     if (ctrl && (key === 'y' || key === 's')) {
       event.preventDefault();
       if (key === 'y') {
@@ -863,12 +976,16 @@ class Editor {
 
   /** Degistiricisiz tek tus kisayollari. */
   handlePlainKey(event, key) {
-    const matches = TOOLBAR.filter((item) => item && item.key.toLowerCase() === key);
+    const matches = TOOLBAR.filter((item) => item && item.key && item.key.toLowerCase() === key);
     const toolItem = matches.find((item) => !item.mode || item.mode === this.mode) ?? matches[0];
     if (key === 'm') {
       this.setMode(this.mode === 'zone' ? 'pixel' : 'zone');
     } else if (key === 'n') {
       this.setMode(this.mode === 'analysis' ? 'pixel' : 'analysis');
+    } else if (key === 'u') {
+      this.compare.swapRoles();
+    } else if (key === 'i') {
+      this.compare.setFlash(true);
     } else if (toolItem) {
       this.selectTool(toolItem.name);
     } else if (VALUE_KEYS[key] !== undefined) {
@@ -976,6 +1093,7 @@ class Editor {
       : '';
     status.textContent = !loaded ? '' : dirty ? `● kaydedilmedi${draftNote}` : '✓ kayıtlı';
     status.className = dirty ? 'dirty' : 'clean';
+    this.refreshTabs();
     document.title = `${dirty ? '• ' : ''}Harita Editörü${this.mapId ? ` — ${this.mapId}` : ''}`;
   }
 
@@ -998,9 +1116,15 @@ class Editor {
     if (record.branched) {
       rows.push(['Dal', 'evet (eski bir revizyondan kaydedildi)']);
     }
+    const hints = {
+      Yüklü: 'Şu an düzenlenen revizyon', Üst: 'Bu revizyonun türediği revizyon',
+      Tarih: 'Kayıt zamanı', Not: 'Kayıt notu', Etkin: 'Nav2’nin okuduğu revizyon',
+      'En son': 'En yeni kayıt', Dal: 'Eski bir revizyondan kaydedildi',
+    };
     for (const [term, value] of rows) {
       const dt = document.createElement('dt');
       dt.textContent = term;
+      dt.title = hints[term] ?? '';
       const dd = document.createElement('dd');
       dd.textContent = value;
       info.append(dt, dd);
@@ -1052,10 +1176,6 @@ class Editor {
 
   /** Harita secim kutusundan gelen degisikligi uygular. */
   async switchMap(mapId) {
-    if (!(await this.confirmDiscard())) {
-      $('map-select').value = this.mapId;
-      return;
-    }
     await this.openMap(mapId);
   }
 
@@ -1068,22 +1188,119 @@ class Editor {
     await this.loadRevision(revision);
   }
 
-  /** Haritanin bilgisini alir ve etkin (yoksa en son) revizyonu yukler. */
+  /** Kameranin su anki durumunu etkin belgeye saklar (sekme degisince geri yuklenir). */
+  saveCamera() {
+    const { scale, rotation, offsetX, offsetY } = this.view;
+    this.doc.camera = { scale, rotation, offsetX, offsetY };
+  }
+
+  /** Etkin belgeyi ekrana koyar: harita, kamera ve belgeye bagli tum gostergeler. */
+  presentDocument(camera) {
+    this.view.setMap(this.grid, this.doc.meta);
+    if (camera) {
+      Object.assign(this.view, camera);
+      this.view.cameraChanged();
+    }
+    this.measure.setMap(this.mapId);
+    this.tools.cellselect.reset();
+    $('map-select').value = this.mapId;
+    this.lastMapId = this.mapId;
+    this.persist();
+    this.fillRevisionSelect();
+    this.updateRevisionInfo();
+    this.updateMapStatus();
+    this.applySettingsToPanel();
+    this.zonesChanged();
+    this.updateEditState();
+  }
+
+  /**
+   * Acik baska bir belgeye gecer; degisiklikler atilmaz. keepScreen (referans -> etkin hucre
+   * donusumu) verilirse yeni etkin haritanin goruntusu ekranda ayni yerde kalir.
+   */
+  switchDocument(doc, { keepScreen = null } = {}) {
+    if (doc === this.doc || !doc.grid) {
+      return;
+    }
+    this.tools.cellselect.endSession();
+    this.tool.cancel();
+    this.saveCamera();
+    let camera = doc.camera;
+    if (keepScreen) {
+      const matrix = multiplyCssMatrices(this.view.cameraMatrix(), toCssMatrix(keepScreen));
+      camera = {
+        scale: Math.hypot(matrix[0], matrix[1]), rotation: Math.atan2(matrix[1], matrix[0]),
+        offsetX: matrix[4], offsetY: matrix[5],
+      };
+    }
+    this.doc = doc;
+    this.presentDocument(camera);
+    this.analysis.onActivated();
+    this.compare.onDocsChanged();
+  }
+
+  /** Haritayi kapatir; kaydedilmemis degisiklik varsa onay ister. Son acik harita kapatilamaz. */
+  async closeDocument(mapId) {
+    const doc = this.docs.get(mapId);
+    if (!doc) {
+      return;
+    }
+    if (this.docs.size < 2) {
+      toast('Son açık harita kapatılamaz.', 'warning');
+      return;
+    }
+    if (doc.isDirty() && !(await this.confirm('Kaydedilmemiş değişiklikler',
+      `${mapId} haritasında kaydedilmemiş değişiklikler var. Kapatırsan kaybolacaklar.`, 'Değişiklikleri at'))) {
+      return;
+    }
+    await deleteDraft(mapId);
+    if (doc === this.doc) {
+      const next = [...this.docs.values()].filter((entry) => entry !== doc).at(-1);
+      this.switchDocument(next);
+    }
+    this.docs.delete(mapId);
+    this.compare.onDocsChanged();
+    this.refreshTabs();
+  }
+
+  /** Sekme cubugunu belgelerden yeniler. */
+  refreshTabs() {
+    if (this.tabs) {
+      this.tabs.render(this.docs, this.mapId, this.compare ? this.compare.refId : null);
+    }
+  }
+
+  /** Haritanin bilgisini alir ve etkin (yoksa en son) revizyonu yukler; acik haritaya gecer. */
   async openMap(mapId, revision = null) {
+    const existing = this.docs.get(mapId);
+    if (existing && revision === null) {
+      this.switchDocument(existing);
+      return;
+    }
+    let info;
     try {
-      this.mapInfo = await api.getMap(mapId);
+      info = await api.getMap(mapId);
     } catch (error) {
       toast(error.message, 'error');
       return;
     }
-    if (this.mapId !== mapId) {
-      this.view.rotation = 0;
-      if (this.mapId) {
-        // Onceki haritanin degisiklikleri kullanici onayiyla birakildi.
-        await deleteDraft(this.mapId);
+    let created = null;
+    const previous = this.doc;
+    if (!existing) {
+      if (this.docs.size >= MAX_OPEN_DOCS) {
+        toast(`En çok ${MAX_OPEN_DOCS} harita açık tutulabilir; birini kapat.`, 'warning');
+        $('map-select').value = this.mapId;
+        return;
       }
+      if (previous.grid) {
+        this.saveCamera();
+      }
+      this.view.rotation = 0;
+      created = new MapDocument(mapId);
+      this.docs.set(mapId, created);
+      this.doc = created;
     }
-    this.mapId = mapId;
+    this.mapInfo = info;
     this.lastMapId = mapId;
     this.persist();
     const draft = await loadDraft(mapId);
@@ -1091,6 +1308,20 @@ class Editor {
       return;
     }
     await this.loadRevision(revision ?? this.mapInfo.active ?? this.mapInfo.latest);
+    if (created && created.grid && previous.grid && this.compare.refId === null) {
+      // Ikinci harita acildi: oncekini otomatik ust uste goster; kullanici hemen gorur ve ayarlar.
+      this.compare.setReference(previous.mapId);
+      toast(`${previous.mapId} üst üste (pembe) gösteriliyor. Sahnenin altındaki çubuktan kipi değiştir, Hizala ile oturt.`, 'info');
+    }
+    if (created && !created.grid) {
+      // Yukleme basarisiz oldu: onceki haritaya geri donulur.
+      this.docs.delete(mapId);
+      this.doc = previous;
+      if (previous.grid) {
+        this.presentDocument(previous.camera);
+        this.analysis.onActivated();
+      }
+    }
   }
 
   /** Tarayicida kalan taslagi geri yuklemeyi onerir; yuklenirse true doner. */
@@ -1105,11 +1336,14 @@ class Editor {
       return false;
     }
     await this.loadRevision(draft.parent);
-    if (!this.grid || this.grid.width !== draft.width || this.grid.height !== draft.height) {
+    if (draft.canvasOffset && draft.meta && draft.data.length === draft.width * draft.height) {
+      this.installCanvas(new Grid(draft.width, draft.height, draft.data.slice()), draft.meta, draft.canvasOffset);
+    } else if (!this.grid || this.grid.width !== draft.width || this.grid.height !== draft.height) {
       toast('Taslak bu revizyonla uyuşmuyor, yüklenmedi.', 'error');
       return true;
+    } else {
+      this.grid.data.set(draft.data);
     }
-    this.grid.data.set(draft.data);
     if (draft.zones) {
       this.zones = draft.zones;
       this.activeLayerId = this.zones.layers.length ? this.zones.layers[0].id : null;
@@ -1119,7 +1353,7 @@ class Editor {
     this.baseRevision = draft.baseRevision;
     this.restoredOperations = draft.operations;
     this.history.markUnsaved();
-    this.analysis.onEdited();
+    this.onGridEdited();
     // loadRevision taslagi sildi; geri yuklenen durum hemen yeniden yazilir.
     this.draftCounter = -1;
     await this.saveDraftNow();
@@ -1127,40 +1361,44 @@ class Editor {
     return true;
   }
 
-  /** Kaydedilmemis degisiklik varsa ve son taslaktan beri degistiyse taslagi yazar. */
-  async saveDraftNow() {
-    if (!this.grid || !this.history.isDirty() || this.changeCounter === this.draftCounter) {
+  /** Kaydedilmemis tum belgelerin taslaklarini yazar. */
+  async saveAllDrafts() {
+    for (const doc of this.docs.values()) {
+      await this.saveDraftNow(doc);
+    }
+  }
+
+  /** Belgede kaydedilmemis degisiklik varsa ve son taslaktan beri degistiyse taslagi yazar. */
+  async saveDraftNow(doc = this.doc) {
+    if (!doc.grid || !doc.history.isDirty() || doc.changeCounter === doc.draftCounter) {
       return;
     }
-    const counter = this.changeCounter;
+    const counter = doc.changeCounter;
     const savedAt = new Date();
     const result = await saveDraft({
-      mapId: this.mapId,
-      parent: this.revision,
-      baseRevision: this.baseRevision,
+      mapId: doc.mapId,
+      parent: doc.revision,
+      baseRevision: doc.baseRevision,
       savedAt: savedAt.toISOString(),
-      width: this.grid.width,
-      height: this.grid.height,
-      data: this.grid.data.slice(),
-      zones: cloneZones(this.zones),
-      operations: this.collectOperations(),
+      width: doc.grid.width,
+      height: doc.grid.height,
+      data: doc.grid.data.slice(),
+      // Kirpilmis/genisletilmis belge: boyut ata revizyondan farkli olabilir; ofset ve meta saklanir.
+      canvasOffset: doc.canvasOffset,
+      meta: doc.canvasOffset ? doc.meta : null,
+      zones: cloneZones(doc.zones),
+      operations: doc.collectOperations(),
     });
     if (result !== null) {
-      this.draftCounter = counter;
-      this.draftSavedAt = savedAt;
+      doc.draftCounter = counter;
+      doc.draftSavedAt = savedAt;
       this.updateEditState();
     }
   }
 
   /** Yuklenen temel revizyondan bu yana yapilan islemleri (taslaktan gelenler dahil) verir. */
   collectOperations() {
-    const current = this.history.operations();
-    const restored = this.restoredOperations;
-    return {
-      base_revision: this.baseRevision,
-      complete: current.complete && (!restored || restored.complete),
-      operations: [...(restored ? restored.operations : []), ...current.operations],
-    };
+    return this.doc.collectOperations();
   }
 
   /** Revizyon secim kutusunu harita bilgisine gore doldurur. */
@@ -1193,23 +1431,17 @@ class Editor {
     }
     // Acik bir yukleme kaydedilmemis durumu birakir (kullanici onaylamistir).
     await deleteDraft(this.mapId);
-    this.grid = new Grid(data.width, data.height, api.base64ToBytes(data.pixels_b64));
-    this.zones = data.zones ?? emptyZones();
-    this.revisionEdits = data.edits ?? null;
-    this.selectedZone = null;
-    this.draggedZone = null;
-    if (!findLayer(this.zones, this.activeLayerId)) {
-      this.activeLayerId = this.zones.layers.length ? this.zones.layers[0].id : null;
-    }
-    this.revision = revision;
-    this.baseRevision = revision;
-    this.history = new History();
-    this.history.markSaved();
-    this.restoredOperations = null;
-    this.draftSavedAt = null;
-    this.changeCounter = 0;
-    this.draftCounter = 0;
+    this.doc.load(revision, {
+      width: data.width,
+      height: data.height,
+      pixels: api.base64ToBytes(data.pixels_b64),
+      meta: data.meta,
+      zones: data.zones,
+      edits: data.edits,
+    });
     this.view.setMap(this.grid, data.meta);
+    this.measure.setMap(this.mapId);
+    this.tools.cellselect.reset();
     if (Math.abs(data.meta.origin[2]) > 1e-9) {
       toast('Bu haritanın origin yaw değeri 0 değil; koordinat göstergesi dönüşü hesaba katmaz.',
         'warning');
@@ -1221,6 +1453,7 @@ class Editor {
     this.zonesChanged();
     this.updateEditState();
     this.analysis.onMapLoaded();
+    this.compare.onDocsChanged();
   }
 
   // ---- Duzenleme --------------------------------------------------------------------
@@ -1231,8 +1464,24 @@ class Editor {
       return;
     }
     this.tool.cancel();
+    const top = this.history.undoStack.at(-1);
+    if (top && top.link && top.link.docs.length > 1 && !canUndoLinked(this.docs, this.mapId)) {
+      toast('Bu işlem iki haritaya yazıldı; diğer haritada daha yeni bir işlem var. Önce onu geri al.', 'warning');
+      return;
+    }
     const entry = this.history.undo(this.grid);
+    const popped = [entry];
     this.applyHistoryEntry(entry, 'before');
+    // Ayni islemin parcalari (hucre + bolge) tek adimda geri alinir.
+    while (entry && entry.link && this.history.undoStack.at(-1)?.link?.id === entry.link.id) {
+      const linked = this.history.undo(this.grid);
+      popped.push(linked);
+      this.applyHistoryEntry(linked, 'before');
+    }
+    if (entry && entry.link) {
+      this.undoRedoOtherDocs(entry.link, 'undo');
+    }
+    this.tools.cellselect.onHistory(popped.filter(Boolean), 'undo');
   }
 
   /** Geri alinan islemi yineler. */
@@ -1240,8 +1489,139 @@ class Editor {
     if (!this.grid) {
       return;
     }
+    const top = this.history.redoStack.at(-1);
+    if (top && top.link && top.link.docs.length > 1) {
+      const ready = top.link.docs.every((id) => !this.docs.has(id) || id === this.mapId
+        || this.docs.get(id).history.redoStack.at(-1)?.link?.id === top.link.id);
+      if (!ready) {
+        toast('Bu işlem iki haritaya yazılmıştı; diğer haritada yinelenecek karşılığı yok.', 'warning');
+        return;
+      }
+    }
     const entry = this.history.redo(this.grid);
+    const popped = [entry];
     this.applyHistoryEntry(entry, 'after');
+    while (entry && entry.link && this.history.redoStack.at(-1)?.link?.id === entry.link.id) {
+      const linked = this.history.redo(this.grid);
+      popped.push(linked);
+      this.applyHistoryEntry(linked, 'after');
+    }
+    if (entry && entry.link) {
+      this.undoRedoOtherDocs(entry.link, 'redo');
+    }
+    this.tools.cellselect.onHistory(popped.filter(Boolean), 'redo');
+  }
+
+  /** Bagli islemin diger belgelerdeki karsiliklarini geri alir/yineler (etkin olmasalar da). */
+  undoRedoOtherDocs(link, direction) {
+    for (const id of link.docs) {
+      const doc = this.docs.get(id);
+      if (!doc || doc === this.doc) {
+        continue;
+      }
+      const stack = direction === 'undo' ? doc.history.undoStack : doc.history.redoStack;
+      while (stack.at(-1)?.link?.id === link.id) {
+        const entry = direction === 'undo' ? doc.history.undo(doc.grid) : doc.history.redo(doc.grid);
+        const side = direction === 'undo' ? 'before' : 'after';
+        if (entry.kind === 'zones') {
+          doc.zones = cloneZones(entry[side]);
+        } else if (doc === this.compare.refDoc()) {
+          this.compare.refEditedBounds(entry.bounds);
+        }
+        this.touchDoc(doc);
+      }
+    }
+    this.updateEditState();
+  }
+
+  /**
+   * Yeni boyutlu izgarayi etkin belgeye koyar ve her seyi yeniler. Ekrandaki goruntu yerinde
+   * kalir: kamera, eski ve yeni tuvalin hucre kaymasina gore ayarlanir.
+   */
+  installCanvas(grid, meta, offset) {
+    const current = this.doc.canvasOffset ?? { x0: 0, y0: 0 };
+    const next = offset ?? { x0: 0, y0: 0 };
+    const { scale, rotation } = this.view;
+    const anchor = this.view.cellToScreen(next.x0 - current.x0, next.y0 - current.y0);
+    this.doc.grid = grid;
+    this.doc.meta = meta;
+    this.doc.canvasOffset = offset;
+    this.view.setMap(grid, meta);
+    this.view.scale = scale;
+    this.view.rotation = rotation;
+    this.view.placeCell(0, 0, anchor.x, anchor.y);
+    this.tools.cellselect.reset();
+    this.updateMapStatus();
+    this.analysis.onMapLoaded();
+    this.compare.refresh();
+  }
+
+  /**
+   * Tuvali kirpar veya genisletir (rect mevcut izgaranin hucre koordinatinda). Hicbir hucrenin
+   * dunya koordinati degismez; origin yeniden hesaplanir. Geri alinabilir tek islemdir.
+   */
+  resizeCanvas(rect, label) {
+    if (!this.grid) {
+      return false;
+    }
+    const error = checkCanvasRect(rect);
+    if (error) {
+      toast(error, 'warning');
+      return false;
+    }
+    this.tools.cellselect.endSession();
+    const before = {
+      width: this.grid.width, height: this.grid.height, data: this.grid.data,
+      meta: this.doc.meta, offset: this.doc.canvasOffset,
+    };
+    const grid = resizeGrid(this.grid, rect);
+    const meta = croppedMeta(this.doc.meta, this.grid.height, rect);
+    const previous = this.doc.canvasOffset ?? { x0: 0, y0: 0 };
+    const offset = { x0: previous.x0 + rect.x0, y0: previous.y0 + rect.y0 };
+    const after = { width: grid.width, height: grid.height, data: grid.data.slice(), meta, offset };
+    this.installCanvas(grid, meta, offset);
+    this.history.push({
+      kind: 'canvas', before, after, bounds: null,
+      operation: { tool: 'canvas', action: label, x0: rect.x0, y0: rect.y0, width: rect.width, height: rect.height },
+    });
+    this.changeCounter += 1;
+    this.updateEditState();
+    toast(`Tuval ${grid.width} × ${grid.height} hücre oldu (dünya koordinatları aynı).`, 'success');
+    return true;
+  }
+
+  /** Bilinmeyen olmayan tum hucreleri kapsayacak sekilde (+pay) kirpar; harita sinirini asmaz. */
+  cropToKnown(marginMeters) {
+    const margin = Math.max(0, Math.round(marginMeters / this.view.meta.resolution));
+    const rect = this.grid ? knownAreaRect(this.grid, margin) : null;
+    if (!rect) {
+      toast('Haritada bilinen hücre yok.', 'warning');
+      return;
+    }
+    this.resizeCanvas(clampRectToGrid(rect, this.grid) ?? rect, 'crop-known');
+  }
+
+  /** F4 iç alanını (tohumlar veya en büyük boş bölge) kapsayacak şekilde (+pay) kırpar. */
+  cropToInner(marginMeters) {
+    const meta = this.view.meta;
+    if (!this.grid || meta.mode !== 'trinary' || !hasCanonicalValues(meta)) {
+      toast('İç alana kırpma yalnız trinary, alışılmış eşikli haritada çalışır.', 'warning');
+      return;
+    }
+    const margin = Math.max(0, Math.round(marginMeters / meta.resolution));
+    const labels = labelsFromPixels(this.grid.data, meta);
+    const rect = innerAreaRect(labels, this.grid.width, this.grid.height, this.analysis.seeds, margin);
+    if (!rect) {
+      toast('Haritada boş (iç alan) hücre yok.', 'warning');
+      return;
+    }
+    this.resizeCanvas(clampRectToGrid(rect, this.grid) ?? rect, 'crop-inner');
+  }
+
+  /** Tuvali her kenardan pay kadar genisletir (yeni alan bilinmeyen). */
+  expandCanvas(marginMeters) {
+    const margin = Math.max(1, Math.round(marginMeters / this.view.meta.resolution));
+    this.resizeCanvas(expandedRect(this.grid, margin), 'expand');
   }
 
   /** Geri alinan/yinelenen girdiyi ekrana yansitir: hucre bolgesi veya bolge belgesi. */
@@ -1252,12 +1632,15 @@ class Editor {
     if (entry.kind === 'zones') {
       this.zones = cloneZones(entry[side]);
       this.zonesChanged();
+    } else if (entry.kind === 'canvas') {
+      const state = entry[side];
+      this.installCanvas(new Grid(state.width, state.height, state.data.slice()), state.meta, state.offset);
     } else {
       this.view.updateRegion(entry.bounds);
     }
     this.changeCounter += 1;
-    if (entry.kind !== 'zones') {
-      this.analysis.onEdited();
+    if (entry.kind !== 'zones' && entry.kind !== 'canvas') {
+      this.onGridEdited();
     }
     this.updateEditState();
   }
@@ -1302,10 +1685,10 @@ class Editor {
    * Bolge belgesini degistirir ve tek bir geri alinabilir islem olarak kaydeder.
    * Degisiklik oncesi ve sonrasi belgenin kopyasi gecmise girer.
    */
-  changeZones(mutate, operation) {
+  changeZones(mutate, operation, link = null) {
     const before = cloneZones(this.zones);
     mutate(this.zones);
-    this.history.push({ kind: 'zones', before, after: cloneZones(this.zones), operation, bounds: null });
+    this.history.push({ kind: 'zones', before, after: cloneZones(this.zones), operation, bounds: null, ...(link ? { link } : {}) });
     this.changeCounter += 1;
     this.zonesChanged();
     this.updateEditState();
@@ -1608,16 +1991,26 @@ class Editor {
     if (gate.red && !approvedRed) {
       throw new Error('Raporda kırmızı uyarı var; kaydetmek için onay kutusunu işaretle.');
     }
+    const offset = this.doc.canvasOffset;
     const record = await api.saveRevision(this.mapId, {
       parent: this.revision,
       note,
       width: this.grid.width,
       height: this.grid.height,
+      canvas: offset ? { x0: offset.x0, y0: offset.y0, width: this.grid.width, height: this.grid.height } : undefined,
       pixels_b64: api.bytesToBase64(this.grid.data),
       operations: this.collectOperations(),
       zones: this.zones,
       edits: this.analysis.buildEdits(approvedRed),
     });
+    if (offset) {
+      // Boyut/origin degisti: gecmis eski tuvale ait oldugundan kaydedilen revizyon yeniden yuklenir.
+      await deleteDraft(this.mapId);
+      this.mapInfo = await api.getMap(this.mapId);
+      await this.loadRevision(record.revision);
+      toast(`${record.revision} kaydedildi (tuval değişti; geri alma geçmişi sıfırlandı).`, 'success');
+      return;
+    }
     this.revisionEdits = { level: gate.report ? gate.report.level : null, red: gate.red, approved_red: approvedRed };
     this.history.markSaved();
     await deleteDraft(this.mapId);
@@ -1639,12 +2032,15 @@ class Editor {
     if (!this.grid || this.history.isDirty()) {
       return;
     }
+    const record = this.mapInfo.revisions.find((entry) => entry.revision === this.revision);
+    const canvasNote = record && record.canvas
+      ? ' Bu revizyon tuvali kırptı/genişletti: origin değişti (hücrelerin dünya koordinatları aynı); robota yüklemeden önce AMCL ilk pozunu ve kat hizalamasını kontrol et.' : '';
     const redNote = this.revisionEdits && this.revisionEdits.red
       ? ` DİKKAT: bu revizyonun kayıt raporunda kırmızı uyarı var (${this.revisionEdits.approved_red ? 'kaydederken onaylandı' : 'onaysız'}).`
       : '';
     const ok = await this.confirm(`${this.revision} etkinleştirilsin mi?`,
       `Nav2'nin okuduğu ${this.mapId}/map.yaml bu revizyona yönlendirilecek. `
-      + `Çalışan navigasyon yeni haritayı bir sonraki açılışında kullanır. Eski revizyonlar silinmez.${redNote}`,
+      + `Çalışan navigasyon yeni haritayı bir sonraki açılışında kullanır. Eski revizyonlar silinmez.${redNote}${canvasNote}`,
       'Etkinleştir');
     if (!ok) {
       return;
@@ -1665,9 +2061,6 @@ class Editor {
 
   /** Bos harita diyalogunu acar. */
   async openNewDialog() {
-    if (!(await this.confirmDiscard())) {
-      return;
-    }
     $('new-dialog').querySelector('[data-error]').textContent = '';
     this.updateNewSummary();
     $('new-dialog').showModal();
@@ -1694,16 +2087,12 @@ class Editor {
       resolution: Number($('new-resolution').value),
       fill: $('new-fill').value,
     });
-    this.history = new History();
     await this.refreshMaps(mapId);
     toast(`${mapId} oluşturuldu.`, 'success');
   }
 
   /** Ice aktarma diyalogunu kokteki dosyalarla acar. */
   async openImportDialog() {
-    if (!(await this.confirmDiscard())) {
-      return;
-    }
     const files = this.importable ?? [];
     if (files.length === 0) {
       toast('Harita klasörünün kökünde içe aktarılacak .yaml dosyası yok.', 'warning');
@@ -1719,7 +2108,6 @@ class Editor {
   async importSelected() {
     const mapId = $('import-id').value.trim();
     await api.importMap($('import-source').value, mapId);
-    this.history = new History();
     await this.refreshMaps(mapId);
     toast(`${mapId} içe aktarıldı (kopya).`, 'success');
   }
@@ -1741,6 +2129,20 @@ class Editor {
       };
     });
   }
+}
+
+// Harita alanlari etkin belgeye yonlenir: araclar ve arayuz editor.grid, editor.history
+// gibi eski adlarla calismaya devam eder; belge degisince hepsi birlikte degisir.
+for (const name of DOCUMENT_FIELDS) {
+  Object.defineProperty(Editor.prototype, name, {
+    get() {
+      return this.doc[name];
+    },
+    set(value) {
+      this.doc[name] = value;
+    },
+    configurable: true,
+  });
 }
 
 window.mapEditor = new Editor();

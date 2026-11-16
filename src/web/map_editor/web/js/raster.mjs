@@ -202,3 +202,34 @@ export function snapToSquare(x0, y0, x1, y1) {
   const side = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
   return [x0 + Math.sign(x1 - x0 || 1) * side, y0 + Math.sign(y1 - y0 || 1) * side];
 }
+
+/**
+ * Merkezi (cx, cy) [surekli hucre koordinati], yari eksenleri radiusA ve radiusB [hucre] olan
+ * elipsi doldurur. Eksenler gorunum cercevesindedir: rotation gorunum donusu [rad] (donuk
+ * gorunumde elips ekrana hizali kalir, haritaya egik yazilir). ringWidth > 0 ise yalniz o
+ * kalinlikta halka (cerceve) yazilir. Hucre merkezi elips icindeyse hucre yazilir.
+ */
+export function fillEllipse(recorder, cx, cy, radiusA, radiusB, rotation, value, ringWidth = 0) {
+  const grid = recorder.grid;
+  const reach = Math.ceil(Math.max(radiusA, radiusB)) + 1;
+  const c = Math.cos(rotation);
+  const s = Math.sin(rotation);
+  const innerA = radiusA - ringWidth;
+  const innerB = radiusB - ringWidth;
+  for (let y = Math.max(0, Math.floor(cy) - reach); y <= Math.min(grid.height - 1, Math.floor(cy) + reach); y++) {
+    for (let x = Math.max(0, Math.floor(cx) - reach); x <= Math.min(grid.width - 1, Math.floor(cx) + reach); x++) {
+      const dx = x + 0.5 - cx;
+      const dy = y + 0.5 - cy;
+      const vx = c * dx - s * dy;
+      const vy = s * dx + c * dy;
+      if ((vx * vx) / (radiusA * radiusA) + (vy * vy) / (radiusB * radiusB) > 1) {
+        continue;
+      }
+      const inside = ringWidth > 0 && innerA > 0 && innerB > 0
+        && (vx * vx) / (innerA * innerA) + (vy * vy) / (innerB * innerB) <= 1;
+      if (!inside) {
+        recorder.set(x, y, value);
+      }
+    }
+  }
+}

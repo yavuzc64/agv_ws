@@ -2,7 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 /**
- * F1 profil karti: Nav2 param dosyasi yukleme, elle duzeltme, turetilen degerler.
+ * F1 robot profili: Nav2 param dosyasi yukleme, elle duzeltme, turetilen degerler.
+ * Ust cubuktaki "Robot profili" diyalogunda gosterilir.
  * Dosya yoksa alanlar bos kalir; hicbir deger uydurulmaz.
  */
 
@@ -12,15 +13,22 @@ import { h } from './dom.mjs';
 
 const NUMBER_FIELDS = [
   ['robot_radius', 'robot_radius [m]', 'Footprint yoksa dairesel robot yarıçapı'],
-  ['inflation_radius', 'inflation_radius [m]', 'Costmap önizlemesi için'],
-  ['cost_scaling_factor', 'cost_scaling_factor', 'Costmap önizlemesi için'],
-  ['unknown_cost_value', 'unknown_cost_value', 'Boş bırakılabilir (255 varsayılır)'],
+  ['inflation_radius', 'inflation_radius [m]', 'Costmap önizlemesi için şişirme yarıçapı'],
+  ['cost_scaling_factor', 'cost_scaling_factor', 'Costmap önizlemesi için maliyet düşüş hızı'],
+  ['unknown_cost_value', 'unknown_cost_value', 'Bilinmeyen hücrenin maliyeti; boşsa 255 varsayılır'],
   ['lethal_cost_threshold', 'lethal_cost_threshold', 'Bilgi amaçlı'],
 ];
 const BOOLEAN_FIELDS = [
-  ['track_unknown_space', 'track_unknown_space'],
-  ['allow_unknown', 'allow_unknown (planner)'],
+  ['track_unknown_space', 'track_unknown_space', 'Costmap bilinmeyen alanı izler mi'],
+  ['allow_unknown', 'allow_unknown (planner)', 'Planner bilinmeyen alandan plan yapabilir mi'],
 ];
+const DERIVED_HINTS = {
+  inscribed: 'Merkezden en yakın kenara uzaklık',
+  circumscribed: 'Merkezden en uzak köşeye uzaklık (pivot dönüş yarıçapı)',
+  'en az genişlik': 'Robotun geçebileceği en dar açıklık (2 × inscribed)',
+  'robot boyu': 'Footprint’in x yönündeki uzunluğu',
+  'bilinmeyen = engel': 'Evet: track_unknown_space true ve allow_unknown false',
+};
 
 /** Sayi kutusu degerini sayiya veya null'a cevirir. */
 function parseNumber(text) {
@@ -50,31 +58,30 @@ export class ProfileCard {
       placeholder: '[[0.35, 0.35], [0.35, -0.35], [-0.35, -0.35], [-0.35, 0.35]]',
       onInput: () => this.readForm(),
     });
-    const rows = [h('label', { className: 'stack' }, h('span', { text: 'footprint [m] (base_link’e göre)' }),
-      this.footprintInput)];
+    const rows = [h('label', { className: 'stack', title: 'Robot gövdesinin base_link’e göre köşeleri [m]' },
+      h('span', { text: 'footprint [m]' }), this.footprintInput)];
     for (const [key, label, title] of NUMBER_FIELDS) {
       this.inputs[key] = h('input', { className: 'an-input', type: 'number', step: 'any', title,
         onInput: () => this.readForm() });
-      rows.push(h('label', { className: 'an-row' }, h('span', { text: label }), this.inputs[key]));
+      rows.push(h('label', { className: 'an-row', title }, h('span', { text: label }), this.inputs[key]));
     }
-    for (const [key, label] of BOOLEAN_FIELDS) {
+    for (const [key, label, title] of BOOLEAN_FIELDS) {
       this.inputs[key] = h('select', { className: 'an-input', onChange: () => this.readForm() },
         h('option', { value: '', text: '— bilinmiyor —' }), h('option', { value: 'true', text: 'true' }),
         h('option', { value: 'false', text: 'false' }));
-      rows.push(h('label', { className: 'an-row' }, h('span', { text: label }), this.inputs[key]));
+      rows.push(h('label', { className: 'an-row', title }, h('span', { text: label }), this.inputs[key]));
     }
     this.fileInput = h('input', { type: 'file', accept: '.yaml,.yml', hidden: true,
       onChange: () => this.loadFile() });
     this.derived = h('dl', { className: 'info' });
     this.warning = h('p', { className: 'an-warning', hidden: true });
-    return h('details', { className: 'an-card', open: true },
-      h('summary', { text: 'Robot / Nav2 profili' }),
+    return h('div', { className: 'an-profile' },
       this.status, this.warning,
       h('div', { className: 'row an-buttons' },
         h('button', { className: 'mini-btn', type: 'button', text: 'Nav2 dosyası yükle…',
-          onClick: () => this.fileInput.click() }),
+          title: 'nav2_params.yaml dosyasından footprint ve costmap ayarlarını oku', onClick: () => this.fileInput.click() }),
         h('button', { className: 'mini-btn', type: 'button', text: 'Profili kaydet',
-          onClick: () => this.save() }), this.fileInput),
+          title: 'Formdaki değerleri maps/robot_profile.yaml dosyasına yaz', onClick: () => this.save() }), this.fileInput),
       ...rows, this.derived);
   }
 
@@ -140,7 +147,7 @@ export class ProfileCard {
       ['robot boyu', meters(p.robot_length_m)],
       ['bilinmeyen = engel', p.unknown_is_obstacle === null ? '—' : p.unknown_is_obstacle ? 'evet' : 'hayır'],
     ];
-    this.derived.replaceChildren(...rows.flatMap(([term, value]) => [h('dt', { text: term }), h('dd', { text: value })]));
+    this.derived.replaceChildren(...rows.flatMap(([term, value]) => [h('dt', { text: term, title: DERIVED_HINTS[term] }), h('dd', { text: value })]));
     this.warning.hidden = p.can_reach;
     this.warning.textContent = p.can_reach ? '' : `Analiz kapalı, eksik: ${p.missing.join('; ')}`;
     this.onChange(p);

@@ -54,7 +54,7 @@ export function shortestFreePath(labels, width, height, sources, isTarget) {
 }
 
 /** Ic alan bilesenlerini secer: tohumlari iceren bilesenler, tohum yoksa en buyuk bos bilesen. */
-function pickInner(components, seeds) {
+export function pickInner(components, seeds) {
   const inner = new Set();
   for (const seed of seeds ?? []) {
     if (components.ids[seed]) inner.add(components.ids[seed]);

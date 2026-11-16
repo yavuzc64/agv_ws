@@ -130,3 +130,25 @@ test('dondurulmus dikdortgen dolgusu alanini korur', () => {
   const filled = count(grid, OCCUPIED);
   assert.ok(filled > 185 && filled < 215, `dolu hucre ${filled}`);
 });
+
+test('elips: alan ~ pi*a*b, halka kalinligi, donuk gorunumde eksenler doner', async () => {
+  const { fillEllipse } = await import('../../web/js/raster.mjs');
+  const grid = new Grid(120, 120, new Uint8Array(14400).fill(FREE));
+  let recorder = new EditRecorder(grid);
+  fillEllipse(recorder, 60, 60, 30, 15, 0, OCCUPIED);
+  const area = count(grid, OCCUPIED);
+  assert.ok(Math.abs(area - Math.PI * 30 * 15) / (Math.PI * 30 * 15) < 0.02, String(area));
+  assert.equal(grid.get(60, 60), OCCUPIED);
+  assert.equal(grid.get(60 + 31, 60), FREE);
+  assert.equal(grid.get(60, 60 + 16), FREE);
+  const ring = new Grid(120, 120, new Uint8Array(14400).fill(FREE));
+  fillEllipse(new EditRecorder(ring), 60, 60, 30, 30, 0, OCCUPIED, 3);
+  assert.equal(ring.get(60, 60), FREE);
+  assert.equal(ring.get(60 + 29, 60), OCCUPIED);
+  assert.ok(count(ring, OCCUPIED) < Math.PI * 30 * 30 * 0.4);
+  // 90 derece donuk gorunum: ekranda yatay olan uzun eksen hucrede dikey olur.
+  const turned = new Grid(120, 120, new Uint8Array(14400).fill(FREE));
+  fillEllipse(new EditRecorder(turned), 60, 60, 30, 15, Math.PI / 2, OCCUPIED);
+  assert.equal(turned.get(60, 60 + 28), OCCUPIED);
+  assert.equal(turned.get(60 + 28, 60), FREE);
+});

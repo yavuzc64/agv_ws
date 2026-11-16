@@ -8,10 +8,15 @@
  *     geri alma izgaraya burada uygulanir.
  *   - bolge girdisi: {kind: 'zones', before, after, operation}; belge anlik goruntuleri
  *     kucuk oldugu icin butun belge saklanir, uygulamayi editor yapar.
+ *   - tuval girdisi: {kind: 'canvas', before, after, operation}; kirpma/genisletme izgara
+ *     boyutunu degistirir, onceki/sonraki izgara anlik goruntusu saklanir (editor uygular).
+ * Her girdide istege bagli `link: {id, docs: [mapId, ...]}` olabilir: birden cok belgeye
+ * ayni anda yazilan islemde her belgenin gecmisine ayni `id` ile girdi konur; geri alma
+ * kurali document.mjs canUndoLinked'dedir (girdi yalniz tum bagli belgelerin tepesindeyse alinir).
  */
 
 /** Varsayilan en fazla geri alinabilir islem sayisi. */
-export const DEFAULT_HISTORY_LIMIT = 300;
+export const DEFAULT_HISTORY_LIMIT = 2000;
 
 /** Hicbir gecmis girdisine esit olmayan isaret; durum kaydedilmemis sayilir. */
 const UNSAVED = Object.freeze({ unsaved: true });
@@ -43,7 +48,7 @@ export class History {
     if (!entry) {
       return null;
     }
-    if (entry.kind !== 'zones') {
+    if (entry.kind !== 'zones' && entry.kind !== 'canvas') {
       applyValues(grid, entry.indices, entry.oldValues);
     }
     this.redoStack.push(entry);
@@ -56,7 +61,7 @@ export class History {
     if (!entry) {
       return null;
     }
-    if (entry.kind !== 'zones') {
+    if (entry.kind !== 'zones' && entry.kind !== 'canvas') {
       applyValues(grid, entry.indices, entry.newValues);
     }
     this.undoStack.push(entry);

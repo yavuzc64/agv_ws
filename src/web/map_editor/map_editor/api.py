@@ -24,11 +24,14 @@ Yollar:
     GET  /api/maps/<id>/revisions/<rev>            metadata + base64 piksel
     POST /api/maps/<id>/revisions  {parent, note, width, height, pixels_b64, operations,
                                     zones (istege bagli; yoksa ust revizyonunki),
-                                    edits (istege bagli; filtre/dogrulama kaydi, edits.json)}
+                                    edits (istege bagli; filtre/dogrulama kaydi, edits.json),
+                                    canvas (istege bagli; kirpma {x0, y0, width, height})}
     POST /api/maps/<id>/active     {revision}
     GET  /api/profile                              robot profili (elle kayit > Nav2 dosyasi)
     POST /api/profile/parse {yaml_text}            yuklenen Nav2 dosyasindan ham profil
-    POST /api/profile      {raw}                   profili maps_dir/robot_profile.yaml'a yazar
+    GET  /api/alignments                           kat hizalamalari (stale: ham harita degismis)
+    POST /api/alignments   {a, b, transform, method, rms_m}   b->a [x, y, yaw] kaydeder
+    POST /api/profile      {raw}                   profili map_editor/config/ altina yazar
 """
 
 import base64
@@ -38,6 +41,7 @@ import json
 import math
 import re
 
+from map_editor.core.alignments import AlignmentStore
 from map_editor.core.map_files import FREE_VALUE, MapFileError, OCCUPIED_VALUE, UNKNOWN_VALUE
 from map_editor.core.pgm import GrayImage, PgmError
 from map_editor.core.profile import (
@@ -86,6 +90,7 @@ class EditorApi:
         """
         self.store = store
         self.nav2_params_file = nav2_params_file
+        self.alignments = AlignmentStore(store)
 
     def handle(self, method: str, path: str, body: bytes) -> ApiResponse:
         """Bir istegi isler; beklenen hatalari 4xx cevaba cevirir.
@@ -125,9 +130,12 @@ class EditorApi:
                 'maps': self.store.list_maps(),
                 'importable': self.store.list_importable(),
                 'maps_dir': str(self.store.maps_dir),
+                'data_dir': str(self.store.data_dir),
             }
+        if path == '/api/alignments':
+            return {'pairs': self.alignments.list_pairs()}
         if path == '/api/profile':
-            return load_profile(self.store.maps_dir, self.nav2_params_file)
+            return load_profile(self.store.config_dir, self.nav2_params_file)
         match = _REVISION_ROUTE.match(path)
         if match:
             return self._get_revision(*match.groups())
@@ -154,8 +162,12 @@ class EditorApi:
         if path == '/api/profile/parse':
             return {'raw': parse_nav2_params(_require(data, 'yaml_text', str)),
                     'source': 'nav2_params_upload'}
+        if path == '/api/alignments':
+            return self.alignments.save_pair(
+                _require(data, 'a', str), _require(data, 'b', str), data.get('transform'),
+                _require(data, 'method', str), data.get('rms_m'))
         if path == '/api/profile':
-            return save_profile(self.store.maps_dir, validate_raw(data.get('raw')))
+            return save_profile(self.store.config_dir, validate_raw(data.get('raw')))
         match = _REVISIONS_ROUTE.match(path)
         if match:
             return self._save_revision(match.group(1), data)
@@ -243,7 +255,7 @@ class EditorApi:
             raise StoreError('operations liste veya nesne olmali')
         return self.store.save_revision(
             map_id, _require(data, 'parent', str), image, str(data.get('note', '')), operations,
-            data.get('zones'), data.get('edits'))
+            data.get('zones'), data.get('edits'), data.get('canvas'))
 
 
 def _parse_json(body: bytes) -> dict:

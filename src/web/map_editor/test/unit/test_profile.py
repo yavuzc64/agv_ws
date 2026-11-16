@@ -104,3 +104,13 @@ def test_profile_api_without_file_is_empty(tmp_path: Path) -> None:
     api = EditorApi(MapStore(tmp_path / 'maps'))
     body = api.handle('GET', '/api/profile', b'').body
     assert body['source'] == 'none' and all(v is None for v in body['raw'].values())
+
+
+def test_profile_saved_under_config_dir(tmp_path: Path) -> None:
+    """Elle kaydedilen profil maps_dir kokune degil map_editor/config altina yazilir."""
+    store = MapStore(tmp_path / 'maps')
+    api = EditorApi(store)
+    body = {'raw': {'robot_radius': 0.4, 'track_unknown_space': False, 'allow_unknown': True}}
+    assert api.handle('POST', '/api/profile', json.dumps(body).encode()).status == 200
+    assert (store.config_dir / 'robot_profile.yaml').is_file()
+    assert not (store.maps_dir / 'robot_profile.yaml').exists()

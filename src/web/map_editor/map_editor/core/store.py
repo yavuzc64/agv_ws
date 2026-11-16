@@ -14,21 +14,24 @@
 
 """Harita klasorlerini ve revizyonlarini yoneten, hicbir dosyanin ustune yazmayan depo.
 
-Klasor duzeni (maps_dir altinda):
+Editorun urettigi ve kullandigi her sey maps_dir altindaki tek bir klasorde durur
+(data_dir = maps_dir/map_editor); maps_dir kokune yeni dosya yazilmaz:
 
-    <map_id>/raw/                 kaynak harita, bir kez yazilir, degismez
-    <map_id>/revisions/rNNNN/     her kayit yeni bir klasor; eskisi silinmez
+    map_editor/maps/<map_id>/raw/               kaynak harita, bir kez yazilir, degismez
+    map_editor/maps/<map_id>/revisions/rNNNN/   her kayit yeni bir klasor; eskisi silinmez
         map.pgm/.yaml, revision.yaml, operations.json
         zones.yaml                bolge katmanlari (map cercevesinde metre)
         masks/<katman>.pgm/.yaml  her bolge katmaninin Nav2 maskesi
-    <map_id>/active.yaml          etkin revizyon (editorun kaydi)
-    <map_id>/map.yaml             Nav2'nin okudugu, etkin revizyona isaret eden YAML
-    <map_id>/masks/<katman>.yaml  etkin revizyonun maskelerine isaret eden YAML'lar
-    <map_id>/masks/index.yaml     etkin maske katmanlari ve ozellikleri
-    <map_id>/activation_log.yaml  etkinlestirme gecmisi
+    map_editor/maps/<map_id>/active.yaml        etkin revizyon (editorun kaydi)
+    map_editor/maps/<map_id>/map.yaml           Nav2'nin okudugu, etkin revizyona isaret eden YAML
+    map_editor/maps/<map_id>/masks/<katman>.yaml  etkin revizyonun maskelerine isaret eden YAML'lar
+    map_editor/maps/<map_id>/masks/index.yaml   etkin maske katmanlari ve ozellikleri
+    map_editor/maps/<map_id>/activation_log.yaml  etkinlestirme gecmisi
+    map_editor/config/                          haritalar arasi ayarlar (robot_profile.yaml, ...)
 
 maps_dir kokundeki eski tek dosyali haritalar (deneme.yaml gibi) yalnizca kopyalanarak
-ice aktarilir, kendilerine dokunulmaz.
+ice aktarilir, kendilerine dokunulmaz. Eski duzende kokte duran editor klasorleri ilk
+acilista yeni yerine tasinir (rename; hicbir sey silinmez veya uzerine yazilmaz).
 """
 
 from datetime import datetime, timezone
@@ -62,6 +65,13 @@ MAX_EDITS_BYTES = 2 * 1024 * 1024
 MASKS_DIR_NAME = 'masks'
 MASK_INDEX_NAME = 'index.yaml'
 MAX_NOTE_LENGTH = 500
+# maps_dir altinda editorun tek klasoru ve alt klasorleri; yeni dosya turu icin burada
+# bir alt klasor tanimlanir, kokte dosya acilmaz.
+DATA_DIR_NAME = 'map_editor'
+STORE_SUBDIR = 'maps'
+CONFIG_SUBDIR = 'config'
+# Eski duzende profil maps_dir kokundeydi; yalnizca tasima icin bilinir.
+LEGACY_PROFILE_NAME = 'robot_profile.yaml'
 # Elle cizim icin ust sinir; 4000 x 4000 hucre 0.05 m'de 200 m x 200 m eder ve
 # tarayicida yaklasik 16 MB tutar.
 MAX_MAP_CELLS = 4000 * 4000
@@ -118,7 +128,7 @@ def is_revision_id(revision: str) -> bool:
 
 
 class MapStore:
-    """maps_dir altindaki haritalari ve revizyonlarini yonetir.
+    """maps_dir/map_editor altindaki haritalari ve revizyonlarini yonetir.
 
     Yazma islemleri tek bir kilitle sirayla yapilir; okuma islemleri kilitsizdir cunku
     yazilan her dosya ve klasor yerine atomik olarak tasinir.
@@ -128,11 +138,42 @@ class MapStore:
         """Depoyu verilen kok klasorle kurar.
 
         Args:
-            maps_dir: Harita kok klasoru; yoksa olusturulur.
+            maps_dir: Harita kok klasoru; yoksa olusturulur. Eski haritalarin ice aktarma
+                kaynagidir; editorun kendi dosyalari data_dir altinda durur.
         """
         self.maps_dir = Path(maps_dir).expanduser().resolve()
-        self.maps_dir.mkdir(parents=True, exist_ok=True)
+        self.data_dir = self.maps_dir / DATA_DIR_NAME
+        self.store_dir = self.data_dir / STORE_SUBDIR
+        self.config_dir = self.data_dir / CONFIG_SUBDIR
+        self.store_dir.mkdir(parents=True, exist_ok=True)
+        self.config_dir.mkdir(parents=True, exist_ok=True)
         self._write_lock = threading.Lock()
+        # Haritalar arasi ayar dosyalari (alignments.yaml) ayni kilidi kullanir.
+        self.write_lock = self._write_lock
+        self.migrated = self._migrate_legacy_layout()
+
+    def _migrate_legacy_layout(self) -> list[str]:
+        """Kokte duran eski duzendeki editor klasorlerini ve profili yeni yerine tasir.
+
+        Tasima os.rename ile yapilir (ayni dosya sistemi, atomik); hedef doluysa o oge
+        yerinde birakilir, hicbir sey silinmez veya uzerine yazilmaz.
+
+        Returns:
+            Tasinan ogelerin kok klasore gore adlari.
+        """
+        moved = []
+        for entry in sorted(self.maps_dir.iterdir()):
+            if entry.is_dir() and MAP_ID_PATTERN.match(entry.name) \
+                    and (entry / RAW_REVISION / MAP_YAML_NAME).is_file():
+                target = self.store_dir / entry.name
+            elif entry.is_file() and entry.name == LEGACY_PROFILE_NAME:
+                target = self.config_dir / entry.name
+            else:
+                continue
+            if not target.exists():
+                os.rename(entry, target)
+                moved.append(entry.name)
+        return moved
 
     def _map_dir(self, map_id: str) -> Path:
         """Var olan bir haritanin klasorunu verir.
@@ -143,10 +184,21 @@ class MapStore:
         Returns:
             Klasor yolu.
         """
-        directory = self.maps_dir / validate_map_id(map_id)
+        directory = self.store_dir / validate_map_id(map_id)
         if not (directory / RAW_REVISION / MAP_YAML_NAME).is_file():
             raise NotFoundError('harita bulunamadi: %s' % map_id)
         return directory
+
+    def raw_pgm_path(self, map_id: str) -> Path:
+        """Haritanin ham (degistirilmemis) PGM dosyasinin yolunu verir.
+
+        Args:
+            map_id: Harita kimligi.
+
+        Returns:
+            PGM dosya yolu.
+        """
+        return self._map_dir(map_id) / RAW_REVISION / MAP_IMAGE_NAME
 
     def _revision_dir(self, map_id: str, revision: str) -> Path:
         """Var olan bir revizyonun klasorunu verir.
@@ -175,7 +227,7 @@ class MapStore:
             Her harita icin kimlik, etkin revizyon ve revizyon sayisi.
         """
         maps = []
-        for directory in sorted(self.maps_dir.iterdir()):
+        for directory in sorted(self.store_dir.iterdir()):
             if not (directory / RAW_REVISION / MAP_YAML_NAME).is_file():
                 continue
             if not MAP_ID_PATTERN.match(directory.name):
@@ -210,10 +262,10 @@ class MapStore:
         """
         validate_map_id(map_id)
         with self._write_lock:
-            target = self.maps_dir / map_id
+            target = self.store_dir / map_id
             if target.exists():
                 raise StoreError('bu adla bir harita zaten var: %s' % map_id)
-            staging = Path(tempfile.mkdtemp(dir=self.maps_dir, prefix='.tmp-'))
+            staging = Path(tempfile.mkdtemp(dir=self.store_dir, prefix='.tmp-'))
             try:
                 raw_dir = staging / RAW_REVISION
                 raw_dir.mkdir()
@@ -352,7 +404,7 @@ class MapStore:
 
     def save_revision(self, map_id: str, parent: str, image: GrayImage, note: str,
                       operations: list | dict, zones: dict | None = None,
-                      edits: dict | None = None) -> dict:
+                      edits: dict | None = None, canvas: dict | None = None) -> dict:
         """Duzenlenmis goruntuyu yeni bir revizyon olarak kaydeder.
 
         Ust revizyon en son revizyon degilse (baska biri arada kaydetmisse) kayit yine
@@ -366,6 +418,10 @@ class MapStore:
             operations: Arayuzun kaydettigi cizim islemleri (gecmis icin saklanir).
             zones: Bolge belgesi; None ise ust revizyonun bolgeleri aynen tasinir.
             edits: Filtre / dogrulama kaydi (edits.json'a yazilir); None ise yazilmaz.
+            canvas: Kirpma / genisletme: {x0, y0, width, height}, ust revizyonun hucre
+                koordinatinda yeni tuvalin yeri (negatif veya tasan degerler genisletmedir).
+                Verilirse goruntu boyutu bu boyutta olmali ve origin yeniden hesaplanir;
+                dunya koordinati ayni kalir. None ise boyut ust revizyonla ayni olmali.
 
         Returns:
             Yeni revizyonun revision.yaml icerigi.
@@ -376,10 +432,16 @@ class MapStore:
         """
         meta, parent_image = self.load_revision(map_id, parent)
         zones = self.load_zones(map_id, parent) if zones is None else validate_zones(zones)
-        if (image.width, image.height) != (parent_image.width, parent_image.height):
+        if canvas is not None:
+            canvas = self._check_canvas(canvas, image)
+        elif (image.width, image.height) != (parent_image.width, parent_image.height):
             raise StoreError('goruntu boyutu ust revizyonla ayni olmali')
+        if canvas is not None:
+            meta = self._cropped_meta(meta, parent_image.height, canvas)
         note = str(note or '').strip()[:MAX_NOTE_LENGTH]
         edits_record = self._build_edits(map_id, parent, image, edits)
+        if edits_record is not None and canvas is not None:
+            edits_record['canvas'] = canvas
         revisions_dir = self._map_dir(map_id) / 'revisions'
         with self._write_lock:
             latest = self.latest_revision(map_id)
@@ -392,6 +454,9 @@ class MapStore:
                 'note': note,
                 'branched': parent != latest,
             }
+            if canvas is not None:
+                record['canvas'] = {**canvas, 'parent_width': parent_image.width,
+                                    'parent_height': parent_image.height}
             staging = Path(tempfile.mkdtemp(dir=revisions_dir, prefix='.tmp-'))
             try:
                 save_map(staging, meta, image)
@@ -407,6 +472,60 @@ class MapStore:
                 shutil.rmtree(staging, ignore_errors=True)
                 raise
         return record
+
+    @staticmethod
+    def _check_canvas(canvas, image: GrayImage) -> dict:
+        """Kirpma/genisletme tanimini dogrular.
+
+        Args:
+            canvas: Istemcinin gonderdigi {x0, y0, width, height}.
+            image: Kaydedilecek goruntu.
+
+        Returns:
+            Tam sayilardan olusan temiz tanim.
+
+        Raises:
+            StoreError: Alan tam sayi degilse, boyut uyusmuyorsa veya sinir asiliyorsa.
+        """
+        if not isinstance(canvas, dict):
+            raise StoreError('canvas bir nesne olmali')
+        clean = {}
+        for key in ('x0', 'y0', 'width', 'height'):
+            value = canvas.get(key)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise StoreError('canvas.%s tam sayi olmali' % key)
+            clean[key] = value
+        if (clean['width'], clean['height']) != (image.width, image.height):
+            raise StoreError('canvas boyutu goruntu boyutuyla ayni olmali')
+        if clean['width'] <= 0 or clean['height'] <= 0 or \
+                clean['width'] * clean['height'] > MAX_MAP_CELLS:
+            raise StoreError('harita boyutu 1 ile %d hucre arasinda olmali' % MAX_MAP_CELLS)
+        return clean
+
+    @staticmethod
+    def _cropped_meta(meta: MapMeta, parent_height: int, canvas: dict) -> MapMeta:
+        """Yeni tuvalin origin'ini hesaplar; hicbir hucrenin dunya koordinati degismez.
+
+        Sol-alt hucre dunya konumu: x = origin_x + x0 * res, y = origin_y +
+        (parent_height - (y0 + height)) * res (satir 0 haritanin ustundedir).
+
+        Args:
+            meta: Ust revizyonun metadatasi.
+            parent_height: Ust revizyonun yuksekligi [hucre].
+            canvas: Dogrulanmis tuval tanimi.
+
+        Returns:
+            Yeni origin'li metadata (diger alanlar ayni).
+        """
+        resolution = meta.resolution_m
+        origin = [
+            meta.origin[0] + canvas['x0'] * resolution,
+            meta.origin[1] + (parent_height - (canvas['y0'] + canvas['height'])) * resolution,
+            meta.origin[2],
+        ]
+        return MapMeta(resolution_m=resolution, origin=[round(v, 6) for v in origin],
+                       mode=meta.mode, occupied_thresh=meta.occupied_thresh,
+                       free_thresh=meta.free_thresh)
 
     def _build_edits(self, map_id: str, parent: str, image: GrayImage,
                      edits: dict | None) -> dict | None:
@@ -510,7 +629,7 @@ class MapStore:
         Returns:
             Revizyon kimligi veya kayit yoksa None.
         """
-        path = self.maps_dir / validate_map_id(map_id) / ACTIVE_NAME
+        path = self.store_dir / validate_map_id(map_id) / ACTIVE_NAME
         if not path.is_file():
             return None
         data = yaml.safe_load(path.read_text()) or {}
@@ -523,7 +642,7 @@ class MapStore:
             map_id: Harita kimligi.
             revision: Etkinlestirilecek revizyon.
         """
-        map_dir = self.maps_dir / map_id
+        map_dir = self.store_dir / map_id
         revision_dir = self._revision_dir(map_id, revision)
         relative_dir = revision_dir.relative_to(map_dir)
         nav_yaml = yaml.safe_load((revision_dir / MAP_YAML_NAME).read_text())
@@ -585,4 +704,4 @@ class MapStore:
         self._revision_dir(map_id, revision)
         with self._write_lock:
             self._write_active(map_id, revision)
-        return {'revision': revision, 'nav_yaml': str(self.maps_dir / map_id / MAP_YAML_NAME)}
+        return {'revision': revision, 'nav_yaml': str(self.store_dir / map_id / MAP_YAML_NAME)}

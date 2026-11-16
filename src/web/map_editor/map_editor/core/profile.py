@@ -218,17 +218,17 @@ def validate_raw(data: object) -> dict:
     return raw
 
 
-def load_profile(maps_dir: Path, nav2_params_file: str) -> dict:
+def load_profile(config_dir: Path, nav2_params_file: str) -> dict:
     """Etkin profili verir: elle kaydedilen varsa o, yoksa param dosyasi, yoksa bos.
 
     Args:
-        maps_dir: Harita kok klasoru (robot_profile.yaml burada durur).
+        config_dir: Editor ayar klasoru (robot_profile.yaml burada durur).
         nav2_params_file: Param dosyasi yolu; bos olabilir.
 
     Returns:
         raw, source (manual, nav2_params veya none) ve nav2_params_file alanlari.
     """
-    saved_path = Path(maps_dir) / PROFILE_FILE_NAME
+    saved_path = Path(config_dir) / PROFILE_FILE_NAME
     if saved_path.is_file():
         saved = yaml.safe_load(saved_path.read_text(encoding='utf-8')) or {}
         return {'raw': validate_raw(saved.get('raw')), 'source': 'manual',
@@ -241,11 +241,11 @@ def load_profile(maps_dir: Path, nav2_params_file: str) -> dict:
     return {'raw': empty_raw(), 'source': 'none', 'nav2_params_file': nav2_params_file}
 
 
-def save_profile(maps_dir: Path, raw: dict) -> dict:
+def save_profile(config_dir: Path, raw: dict) -> dict:
     """Elle girilen veya duzeltilen profili atomik olarak kaydeder.
 
     Args:
-        maps_dir: Harita kok klasoru.
+        config_dir: Editor ayar klasoru.
         raw: Denetlenmis ham profil.
 
     Returns:
@@ -253,5 +253,5 @@ def save_profile(maps_dir: Path, raw: dict) -> dict:
     """
     saved = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     document = {'saved': saved, 'raw': validate_raw(raw)}
-    write_yaml_atomic(Path(maps_dir) / PROFILE_FILE_NAME, document)
+    write_yaml_atomic(Path(config_dir) / PROFILE_FILE_NAME, document)
     return document

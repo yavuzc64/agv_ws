@@ -101,18 +101,18 @@ def test_store_saves_zones_masks_and_activates(tmp_path: Path) -> None:
     store.import_map('kaynak.yaml', 'kat1')
     image = GrayImage(20, 20, bytes([254] * 400))
     store.save_revision('kat1', 'raw', image, '', [], {'layers': [_layer()]})
-    revision_dir = tmp_path / 'kat1' / 'revisions' / 'r0001'
+    revision_dir = store.store_dir / 'kat1' / 'revisions' / 'r0001'
     assert (revision_dir / 'masks' / 'keepout.pgm').is_file()
     assert store.load_zones('kat1', 'r0001')['layers'][0]['zones'][0]['name'] == 'kutu'
     # Bolgesiz kayit ust revizyonun bolgelerini tasir.
     store.save_revision('kat1', 'r0001', image, '', [])
     assert store.load_zones('kat1', 'r0002')['layers'][0]['id'] == 'keepout'
     store.set_active('kat1', 'r0002')
-    pointer = tmp_path / 'kat1' / 'masks' / 'keepout.yaml'
+    pointer = store.store_dir / 'kat1' / 'masks' / 'keepout.yaml'
     meta, mask = load_map(pointer)
     assert meta.mode == 'scale' and meta.free_thresh == 0.0 and meta.occupied_thresh == 1.0
     assert mask.pixels.count(mask_pixel(100)) == 15
-    index = yaml.safe_load((tmp_path / 'kat1' / 'masks' / 'index.yaml').read_text())
+    index = yaml.safe_load((store.store_dir / 'kat1' / 'masks' / 'index.yaml').read_text())
     assert index['layers'][0]['properties'] == {'purpose': 'keepout'}
     # Bolgesiz revizyon etkinlesince eski isaretci kalkar; revizyondaki maske durur.
     store.set_active('kat1', 'raw')
