@@ -1,0 +1,5 @@
+<library path="agv_local_planner">
+  <class type="agv_local_planner::AgvController" base_class_type="nav2_core::Controller">
+    <description>AGV yerel planlayicisi: pure pursuit, fren zarfi, pivot (tasarim Bolum 4).</description>
+  </class>
+</library>

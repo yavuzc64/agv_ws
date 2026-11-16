@@ -92,7 +92,7 @@ private:
   Profile profile_{Profile::NAV};                    /**< Gecerli profil. */
   std::string base_frame_;                           /**< Govde cercevesi. */
   double control_period_s_{0.05};                    /**< Kontrol periyodu [s]. */
-  double cmd_timeout_s_{0.5};                        /**< Komut bundan yasliysa sifir sayilir [s]. */
+  double cmd_timeout_s_{0.5};                        /**< Komut zaman asimi [s]. */
 };
 
 }  // namespace agv_collision_monitor

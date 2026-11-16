@@ -59,11 +59,14 @@ TEST(PathHandler, IndexDoesNotJumpOnSelfCrossingPath)
   }
   PathHandler handler;
   handler.setPath(path);
-  handler.updateClosestIndex({1.0, 0.0}, 0.5);
-  const std::size_t first_pass = handler.closestIndex();
-  EXPECT_EQ(first_pass, 10u);
+  handler.updateClosestIndex({0.0, 0.0}, 0.5);
+  EXPECT_EQ(handler.closestIndex(), 0u);
+  for (int step = 1; step <= 10; ++step) {
+    handler.updateClosestIndex({step * 0.1, 0.0}, 0.5);
+  }
+  EXPECT_EQ(handler.closestIndex(), 10u);
   handler.updateClosestIndex({1.0, 0.02}, 0.5);
-  EXPECT_EQ(handler.closestIndex(), first_pass);
+  EXPECT_EQ(handler.closestIndex(), 10u);
 }
 
 /** Indeks hicbir zaman geriye gitmez. */

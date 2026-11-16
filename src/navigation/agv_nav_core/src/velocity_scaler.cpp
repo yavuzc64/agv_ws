@@ -84,8 +84,9 @@ GovernorOutput ScaleGovernor::update(double max_scale, double dt_s, bool has_fau
     reset();
   }
   if (is_stopped_) {
-    clear_elapsed_s_ = max_scale > params_.resume_scale ? clear_elapsed_s_ + dt_s : 0.0;
-    if (clear_elapsed_s_ < params_.clear_time_s) {
+    const bool is_clear = max_scale > params_.resume_scale;
+    clear_elapsed_s_ = is_clear ? clear_elapsed_s_ + dt_s : 0.0;
+    if (!is_clear || clear_elapsed_s_ < params_.clear_time_s) {
       return {MonitorStatus::STOPPED, 0.0};
     }
     is_stopped_ = false;
