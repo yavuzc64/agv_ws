@@ -9,8 +9,8 @@ and velocity caps are derived from the top (boost) speed and the robot geometry 
     ros2 launch bringup manual_drive.launch.py plc:=false        # without the PLC light
     ros2 launch bringup manual_drive.launch.py mux:=true         # teleop -> /cmd_vel_teleop, twist_mux -> /cmd_vel
 
-With mux:=true Nav2 must publish to /cmd_vel_nav (navigation.launch.py cmd_vel_topic:=/cmd_vel_nav).
-The gamepad wins while the drive is armed; udp_teleop stops publishing when disarmed, so Nav2 takes over.
+With mux:=true the autonomous chain enters the mux on /cmd_vel_auto (agv_collision_monitor output).
+The gamepad wins while the drive is armed; udp_teleop stops publishing when disarmed, so autonomy takes over.
 """
 import math
 import os
@@ -79,7 +79,7 @@ def _launch_setup(context, *args, **kwargs):
         # sender left running) must not mix in.
         teleop_overrides["allow_ip"] = "127.0.0.1"
     if mux:
-        # The idle zero stream (50 Hz, priority 100) would block Nav2 for ever; with the mux the
+        # The idle zero stream (50 Hz, priority 100) would block autonomy for ever; with the mux the
         # teleop publishes only while armed. The driver's own cmd_vel timeout still stops the robot.
         teleop_overrides["publish_idle_zero"] = False
     nodes = [
@@ -148,7 +148,7 @@ def generate_launch_description():
             # The EKF (localization package) publishes odom -> base_link; two publishers would fight.
             arg("odom_tf", "true", "Driver publishes odom -> base_link (set false when the EKF runs)"),
             arg("plc", "true", "Also start plc_driver (main light over Modbus TCP)"),
-            arg("mux", "false", "Start twist_mux: teleop on /cmd_vel_teleop, Nav2 on /cmd_vel_nav"),
+            arg("mux", "false", "Start twist_mux: teleop on /cmd_vel_teleop, autonomy on /cmd_vel_auto"),
             arg("twist_mux_params", os.path.join(config, "twist_mux.yaml"), "twist_mux parameters"),
             arg("plc_params", os.path.join(config, "plc.yaml"), "PLC driver parameters"),
             arg("gamepad_params", os.path.join(config, "gamepad_udp_sender.yaml"),

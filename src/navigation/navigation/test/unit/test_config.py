@@ -123,24 +123,35 @@ def test_command_chain_is_twist() -> None:
     controller = _parameters(params, 'controller_server')
     assert controller['enable_stamped_cmd_vel'] is False
     assert controller['odom_topic'] == '/odometry/filtered'
-    assert controller['controller_plugins'] == ['FollowPath']
+    assert controller['controller_plugins'] == ['FollowPath', 'ElevatorApproach']
 
 
-def test_progress_checker_outlasts_mission_blocked_timeout() -> None:
-    """Monitor durdurdugunda controller action'i agv_mission karar vermeden dusurmez."""
+def test_lifecycle_managers_do_not_wait_for_respawn() -> None:
+    """K22: coken dugumu agv_manager yeniden baslatir; lifecycle yoneticisi beklemez."""
+    params = _load('nav2_params.yaml')
+    for manager in LIFECYCLE_MANAGERS:
+        assert _parameters(params, manager)['attempt_respawn_reconnection'] is False
+
+
+def test_every_controller_profile_names_the_plugin() -> None:
+    """local_planner.yaml her profil icin eklentiyi ve hiz maskesi konularini tanimlar."""
+    profiles = _parameters(_load('local_planner.yaml'), 'controller_server')
+    nav2 = _load('nav2_params.yaml')
+    speed_info = _parameters(nav2, 'speed_costmap_filter_info_server')
+    assert sorted(profiles) == sorted(_parameters(nav2, 'controller_server')['controller_plugins'])
+    for profile in profiles.values():
+        assert profile['plugin'] == 'agv_local_planner::AgvController'
+        assert profile['speed_mask_topic'] == speed_info['mask_topic']
+        assert profile['speed_filter_info_topic'] == speed_info['filter_info_topic']
+
+
+def test_every_goal_checker_is_configured() -> None:
+    """controller_server'in listeledigi her hedef denetleyicinin parametre bolumu vardir."""
     controller = _parameters(_load('nav2_params.yaml'), 'controller_server')
-    mission = _parameters(_load('mission.yaml'), 'agv_mission')
-    assert (controller['progress_checker']['movement_time_allowance']
-            > mission['blocked_timeout_s'])
-
-
-def test_local_planner_config_names_the_plugin() -> None:
-    """local_planner.yaml FollowPath eklentisini ve hiz maskesi konularini tanimlar."""
-    follow = _parameters(_load('local_planner.yaml'), 'controller_server')['FollowPath']
-    speed_info = _parameters(_load('nav2_params.yaml'), 'speed_costmap_filter_info_server')
-    assert follow['plugin'] == 'agv_local_planner::AgvController'
-    assert follow['speed_mask_topic'] == speed_info['mask_topic']
-    assert follow['speed_filter_info_topic'] == speed_info['filter_info_topic']
+    for name in controller['goal_checker_plugins'] + controller['progress_checker_plugins']:
+        assert 'plugin' in controller[name]
+    assert (controller['precise_goal_checker']['xy_goal_tolerance']
+            < controller['general_goal_checker']['xy_goal_tolerance'])
 
 
 def test_custom_configs_agree_on_the_command_chain() -> None:
@@ -155,6 +166,6 @@ def test_custom_configs_agree_on_the_command_chain() -> None:
 def test_each_custom_component_has_a_config_section() -> None:
     """Her ozel paketin config dosyasinda paket adiyla ayni dugum bolumu vardir."""
     files = {'collision_monitor': 'collision_monitor.yaml', 'motion_health': 'motion_health.yaml',
-             'recovery': 'recovery.yaml', 'mission': 'mission.yaml'}
+             'recovery': 'recovery.yaml'}
     for component, file_name in files.items():
         assert COMPONENT_PACKAGES[component] in _load(file_name)

@@ -1,7 +1,7 @@
-# agv_collision_monitor (kullanici, C++ lifecycle): Nav2 komutunu lidar verisine gore olcekler.
-# Bu dosyada yalniz arayuz anahtarlari var (docs/ARAYUZ.md 2.2). Govde cokgeni, paylar, fren ve gecikme
-# parametrelerini (body_polygon, margin_*, decel, alpha_decel, actuation_delay, k_stop, k_resume, ...)
-# monitoru yazan ekler; tasarim belgesi Bolum 8. Payler PLC koruma alanindan buyuk secilmelidir.
+# agv_collision_monitor (C++ lifecycle): otonom komutu lidar verisine gore olcekler.
+# Simdilik yalniz arayuz anahtarlari var (docs/ARAYUZ.md). Govde cokgeni, paylar, fren ve gecikme
+# parametreleri (body_polygon, margin_*, decel, alpha_decel, actuation_delay, k_stop, k_resume, ...)
+# dugumle birlikte eklenir; tasarim belgesi Bolum 8. Paylar PLC koruma alanindan buyuk secilmelidir.
 agv_collision_monitor:
   ros__parameters:
     base_frame: "base_link"

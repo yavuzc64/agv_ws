@@ -1,5 +1,5 @@
 # agv_motion_health cikisi (/motion_health): komut, enkoder, gyro ve cevre arasindaki tutarsizlik.
-# Okuyanlar: agv_mission (STUCK karari), agv_recovery (manevra sirasi).
+# Okuyanlar: agv_manager (STUCK karari), agv_recovery (manevra sirasi).
 
 # classification bit maskesidir; TILT digerleriyle birlikte gorulebilir.
 uint8 CLASS_OK = 0

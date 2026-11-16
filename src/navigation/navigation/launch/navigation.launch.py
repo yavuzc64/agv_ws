@@ -14,19 +14,20 @@
 
 """Navigasyon yigini: Nav2 (harita, AMCL, planlayici, controller, filtreler) + ozel dugumler.
 
-Yalniz navigasyon acilir; surucu, sensorler, EKF ve twist_mux bu launch'ta YOKTUR (sistem launch'i:
-bringup/launch/autonomy.launch.py). Beklenen girdiler: /scan, /odometry/filtered,
-odom -> base_link. Komut zinciri (Twist): controller_server -> /cmd_vel_nav ->
-agv_collision_monitor -> /cmd_vel_auto -> twist_mux. Monitor yoksa /cmd_vel_nav kimseye
-ulasmaz: robot otonom HAREKET ETMEZ (bilerek).
+Yalniz navigasyon acilir; surucu, sensorler, EKF ve twist_mux bu launch'ta YOKTUR. Sahada bu
+launch'i agv_manager cocuk surec olarak acar ve denetler (bringup/launch/autonomy.launch.py);
+coken dugumu yeniden baslatmak manager'in isidir, bu yuzden burada respawn yoktur.
+Beklenen girdiler: /scan, /odometry/filtered, odom -> base_link. Komut zinciri (Twist):
+controller_server -> /cmd_vel_nav -> agv_collision_monitor -> /cmd_vel_auto -> twist_mux.
+Monitor yoksa /cmd_vel_nav kimseye ulasmaz: robot otonom HAREKET ETMEZ (bilerek).
 
     ros2 launch navigation navigation.launch.py map:=$HOME/agv_ws/maps/deneme_4.yaml
     ros2 launch navigation navigation.launch.py map:=... keepout_mask:=... speed_mask:=...
     ros2 launch navigation navigation.launch.py local_planner:=false     # yalniz planlayici
     ros2 launch navigation navigation.launch.py use_sim_time:=true      # bag oynatirken
 
-Ozel paketler (agv_local_planner, agv_collision_monitor, agv_motion_health, agv_recovery,
-agv_mission) kurulu degilse uyari basilir ve atlanir; karar navigation/core/stack_layout.py'dedir.
+Ozel paketler (agv_local_planner, agv_collision_monitor, agv_motion_health, agv_recovery)
+kurulu degilse uyari basilir ve atlanir; karar navigation/core/stack_layout.py'dedir.
 Uc lifecycle grubu ayridir: lokalizasyon, filtreler, navigasyon. Dugumler ayri sureclerde
 calisir. Arayuz: docs/ARAYUZ.md.
 """
@@ -44,14 +45,12 @@ import yaml
 
 REAL_ROBOT_DOMAIN = '42'
 DEFAULT_MAP = os.path.expanduser('~/agv_ws/maps/deneme_4.yaml')
-RESPAWN_DELAY_S = 2.0   # coken dugum hemen degil 2 sn sonra kalksin: dongude CPU'yu yemesin
 NAV_CMD_VEL_TOPIC = '/cmd_vel_nav'
 CUSTOM_CONFIGS = {
     'local_planner': 'local_planner.yaml',
     'collision_monitor': 'collision_monitor.yaml',
     'motion_health': 'motion_health.yaml',
     'recovery': 'recovery.yaml',
-    'mission': 'mission.yaml',
 }
 
 
@@ -101,7 +100,7 @@ def _write_resolved_params(params: dict) -> str:
 
 def _node(package: str, executable: str, name: str, parameters: list,
           remappings=None) -> Node:
-    """Ortak ayarlarla (ekran ciktisi, respawn argumani) bir dugum olusturur.
+    """Ortak ayarlarla (ekran ciktisi) bir dugum olusturur.
 
     Args:
         package: Paket.
@@ -115,8 +114,7 @@ def _node(package: str, executable: str, name: str, parameters: list,
     """
     return Node(
         package=package, executable=executable, name=name, output='screen',
-        parameters=parameters, remappings=remappings or [],
-        respawn=LaunchConfiguration('respawn'), respawn_delay=RESPAWN_DELAY_S)
+        parameters=parameters, remappings=remappings or [])
 
 
 def _custom_params(context, component: str, sim_time: dict) -> list:
@@ -221,7 +219,7 @@ def _custom_actions(context, enabled: dict, resolved: str, sim_time: dict) -> li
             'nav2_controller', 'controller_server', 'controller_server',
             [resolved, *_custom_params(context, 'local_planner', sim_time)],
             [('cmd_vel', NAV_CMD_VEL_TOPIC)]))
-    for component in ('collision_monitor', 'recovery', 'motion_health', 'mission'):
+    for component in ('collision_monitor', 'recovery', 'motion_health'):
         if enabled[component]:
             package = COMPONENT_PACKAGES[component]
             actions.append(_node(package, package, package,
@@ -249,8 +247,6 @@ def generate_launch_description() -> LaunchDescription:
                               description='Bag oynatirken true'),
         DeclareLaunchArgument('autostart', default_value='true',
                               description='Lifecycle yoneticileri dugumleri kendisi acsin'),
-        DeclareLaunchArgument('respawn', default_value='false',
-                              description='Coken dugum yeniden baslatilsin (DOGRULANACAK)'),
     ]
     for component, file_name in CUSTOM_CONFIGS.items():
         arguments.append(DeclareLaunchArgument(

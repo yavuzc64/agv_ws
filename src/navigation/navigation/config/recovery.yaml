@@ -1,6 +1,6 @@
-# agv_recovery (kullanici, C++ lifecycle): kurtarma manevra merdiveni (tasarim 6.4).
-# Bu dosyada yalniz arayuz anahtarlari var (docs/ARAYUZ.md 2.3). Manevra parametrelerini
-# (breadcrumb_length, backup_*, wiggle_angle, rock_*, burst_*, release_distance ...) dugumu yazan ekler.
+# agv_recovery (C++ lifecycle): kurtarma manevra merdiveni (tasarim 6.4).
+# Simdilik yalniz arayuz anahtarlari var (docs/ARAYUZ.md). Manevra parametreleri
+# (breadcrumb_length, backup_*, wiggle_angle, rock_*, burst_*, release_distance ...) dugumle birlikte eklenir.
 agv_recovery:
   ros__parameters:
     base_frame: "base_link"

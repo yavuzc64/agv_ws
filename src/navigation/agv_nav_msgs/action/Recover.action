@@ -1,4 +1,4 @@
-# agv_recovery kurtarma manevrasi (/agv_recovery/recover). Cagiran: agv_mission (STUCK durumunda).
+# agv_recovery kurtarma manevrasi (/agv_recovery/recover). Cagiran: agv_manager (STUCK durumunda).
 
 # Goal: hangi takilma sinifi icin manevra merdiveni secilecegi (MotionHealth.classification).
 uint8 classification

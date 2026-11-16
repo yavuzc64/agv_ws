@@ -44,10 +44,10 @@ def test_everything_installed_manages_custom_lifecycle_nodes() -> None:
 
 
 def test_plain_nodes_are_not_lifecycle_managed() -> None:
-    """motion_health ve mission duz dugumdur; lifecycle listelerinde yer almaz."""
+    """motion_health duz dugumdur; lifecycle listelerinde yer almaz."""
     layout = select_components(ALL_REQUESTED, ALL_INSTALLED)
     managed = {n for nodes in layout.lifecycle.values() for n in nodes}
-    assert 'agv_motion_health' not in managed and 'agv_mission' not in managed
+    assert 'agv_motion_health' not in managed
 
 
 def test_disabled_component_is_skipped_without_warning() -> None:

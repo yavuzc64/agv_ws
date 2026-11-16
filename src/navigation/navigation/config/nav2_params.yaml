@@ -1,36 +1,36 @@
-# Tek kat Nav2 ayari (DECISION_LOG K21, tasarim: docs/CustomNav/local_planner_design.md).
+# Tek kat Nav2 ayari (DECISION_LOG K21, K22, tasarim: docs/CustomNav/local_planner_design.md).
 # Kullanilan Nav2 parcalari: map_server, amcl, planner_server, controller_server, costmap filtreleri
 # (keepout + speed) ve lifecycle yoneticileri. Kullanilmayanlar: bt_navigator, behavior_server,
-# velocity_smoother, smoother_server, waypoint_follower, Nav2 collision_monitor. Gorevi agv_mission yurutur.
+# velocity_smoother, smoother_server, waypoint_follower, Nav2 collision_monitor. Gorevi agv_manager yurutur.
 # Komut zinciri Twist'tir (enable_stamped_cmd_vel: false): controller_server -> /cmd_vel_nav ->
 # agv_collision_monitor -> /cmd_vel_auto -> twist_mux -> /cmd_vel -> roboteq_driver.
 # Canli engel katmani YOK: costmap'ler static + inflation + filtrelerdir; canli engel monitorun isidir.
-# Yerel planlayicinin (FollowPath) parametreleri ayri dosyadadir: config/local_planner.yaml.
+# Yerel planlayici profillerinin (FollowPath, ElevatorApproach) parametreleri ayri dosyadadir:
+# config/local_planner.yaml.
 # "TAHMIN" etiketli degerler olcume dayanmaz, sahada ayarlanir. Arayuz: docs/ARAYUZ.md.
 
 # Uc grup birbirini dusurmez. node_names burada tam listedir; launch, kurulu olmayan ozel paketleri
 # ve maskesi verilmeyen filtreleri listeden cikarir (navigation/core/stack_layout.py).
+# attempt_respawn_reconnection false: coken dugumu lifecycle yoneticisi beklemez; agv_manager
+# navigasyon surec grubunun tamamini yeniden baslatir (K22).
 lifecycle_manager_localization:
   ros__parameters:
     node_names: ["map_server", "amcl"]
     bond_timeout: 4.0
-    attempt_respawn_reconnection: true
-    bond_respawn_max_duration: 10.0
+    attempt_respawn_reconnection: false
 
 lifecycle_manager_filters:
   ros__parameters:
     node_names: ["keepout_filter_mask_server", "keepout_costmap_filter_info_server",
                  "speed_filter_mask_server", "speed_costmap_filter_info_server"]
     bond_timeout: 4.0
-    attempt_respawn_reconnection: true
-    bond_respawn_max_duration: 10.0
+    attempt_respawn_reconnection: false
 
 lifecycle_manager_navigation:
   ros__parameters:
     node_names: ["planner_server", "controller_server", "agv_collision_monitor", "agv_recovery"]
     bond_timeout: 4.0
-    attempt_respawn_reconnection: true
-    bond_respawn_max_duration: 10.0
+    attempt_respawn_reconnection: false
 
 # yaml_filename launch'taki map argumanindan gelir.
 map_server:
@@ -68,7 +68,7 @@ amcl:
     first_map_only: false
 
 # Global costmap: planlama footprint'i 0.70 x 0.70 m, base_link (aks ortasi) merkezli (kullanici).
-# Gercek govde (0.60 x 0.65) yalniz agv_collision_monitor'de kullanilir (tasarim 1.4).
+# Gercek govde (boy 0.60 x en 0.65, robot.yaml) yalniz agv_collision_monitor'de kullanilir (tasarim 1.4).
 global_costmap:
   global_costmap:
     ros__parameters:
@@ -148,19 +148,27 @@ controller_server:
     min_y_velocity_threshold: 0.5
     min_theta_velocity_threshold: 0.001
     progress_checker_plugins: ["progress_checker"]
-    goal_checker_plugins: ["general_goal_checker"]
-    controller_plugins: ["FollowPath"]   # eklenti ve parametreleri: config/local_planner.yaml
+    goal_checker_plugins: ["general_goal_checker", "precise_goal_checker"]
+    # Ayni eklenti sinifi iki profille yuklenir (config/local_planner.yaml). agv_manager FollowPath
+    # hedefinde controller_id ve goal_checker_id ile secer: normal surus FollowPath +
+    # general_goal_checker, asansore giris ElevatorApproach + precise_goal_checker.
+    controller_plugins: ["FollowPath", "ElevatorApproach"]
     # Monitor robotu durdurdugunda controller calismaya devam eder; ilerleme denetimi bunu hata
-    # sayip action'i dusurmesin diye sure agv_mission blocked_timeout_s'den (mission.yaml) uzundur.
+    # sayip action'i dusurmesin diye sure agv_manager blocked_timeout_s'den (manager.yaml) uzundur.
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
       required_movement_radius: 0.3      # [m] TAHMIN
-      movement_time_allowance: 60.0      # [s] TAHMIN; mission.yaml blocked_timeout_s (30) + pay
+      movement_time_allowance: 60.0      # [s] TAHMIN; manager.yaml blocked_timeout_s (30) + pay
     general_goal_checker:
       plugin: "nav2_controller::SimpleGoalChecker"
       stateful: true
       xy_goal_tolerance: 0.15            # [m] TAHMIN; basari esigi kullanici karari
       yaw_goal_tolerance: 0.2            # [rad] TAHMIN
+    precise_goal_checker:
+      plugin: "nav2_controller::SimpleGoalChecker"
+      stateful: true
+      xy_goal_tolerance: 0.05            # [m] TAHMIN; asansor kabinine yerlesme, sahada ayarlanir
+      yaw_goal_tolerance: 0.05           # [rad] TAHMIN; tasarim 4.6: pivot tasmasi 0.02 rad'in ustunde
 
 # Costmap filtre maske sunuculari: yaml_filename launch'taki keepout_mask / speed_mask argumanindan
 # gelir; maske verilmezse sunucu acilmaz ve filtre costmap'ten cikarilir. Maske haritayla ayni

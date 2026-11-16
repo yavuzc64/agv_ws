@@ -11,7 +11,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/MonitorState.msg"
   "msg/MotionHealth.msg"
   "msg/PlannerDebug.msg"
-  "msg/MissionState.msg"
+  "msg/ManagerState.msg"
   "srv/SetMonitorProfile.srv"
   "action/Recover.action"
   DEPENDENCIES std_msgs geometry_msgs action_msgs

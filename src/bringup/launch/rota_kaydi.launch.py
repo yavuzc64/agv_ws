@@ -19,7 +19,7 @@ ROBOT SURULUR (motorlu adim): e-stop elde, hiz tavani normal_speed (0.30 m/s). S
     ros2 launch bringup rota_kaydi.launch.py route_name:=koridor_a
     ros2 launch bringup rota_kaydi.launch.py route_name:=koridor_a gamepad:=true
 
-Acilanlar: surucu ve kumanda (manual_drive), Hokuyo, D455 (dusuk CPU profili), robot modeli,
+Acilanlar: surucu ve kumanda (manual_drive), Hokuyo, D455 (yalniz IMU profili), robot modeli,
 EKF (/odometry/filtered), harita sunucusu ve AMCL, CPU izleyici ve bag kaydi.
 
 AMCL tf_broadcast:=false ile calisir: konumunu /amcl_pose ve /particle_cloud'a yazar ama
@@ -108,8 +108,8 @@ def generate_launch_description() -> LaunchDescription:
     Returns:
         Launch tanimi.
     """
-    realsense_nav = os.path.join(
-        get_package_share_directory('realsense_bringup'), 'config', 'realsense_nav.yaml')
+    realsense_imu = os.path.join(
+        get_package_share_directory('realsense_bringup'), 'config', 'realsense_imu.yaml')
     return LaunchDescription([
         DeclareLaunchArgument('route_name', default_value='rota',
                               description='Kayit klasorune eklenen rota adi (bosluksuz)'),
@@ -118,19 +118,17 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument('gamepad', default_value='false',
                               description='Robot PC\'ye bagli kol (false: laptoptan UDP)'),
         DeclareLaunchArgument('normal_speed', default_value='0.30',
-                              description='Tam kolda tekerlek hizi [m/s]; S3 tavani 0.30'),
+                              description='Tam kolda tekerlek hizi [m/s]; kayit tavani 0.30'),
         DeclareLaunchArgument('boost_factor', default_value='1.0',
                               description='Hizlandirma carpani; kayitta 1.0 (hizlandirma yok)'),
         DeclareLaunchArgument('monitor', default_value='true',
                               description='CPU/RSS izleyici (CSV test_logs altina)'),
-        DeclareLaunchArgument('overhang', default_value='true',
-                              description='D455 bulutundan /scan_overhang uretilsin mi'),
         _include('bringup', 'manual_drive.launch.py', {
             'odom_tf': 'false', 'gamepad': LaunchConfiguration('gamepad'),
             'normal_speed': LaunchConfiguration('normal_speed'),
             'boost_factor': LaunchConfiguration('boost_factor')}),
         _include('hokuyo_bringup', 'hokuyo.launch.py'),
-        _include('realsense_bringup', 'realsense.launch.py', {'config_file': realsense_nav}),
+        _include('realsense_bringup', 'realsense.launch.py', {'config_file': realsense_imu}),
         _include('description', 'description.launch.py', {'rviz': 'false'}),
         _include('localization', 'localization.launch.py', {'slam': 'false'}),
         *_localization_nodes(),
@@ -142,6 +140,5 @@ def generate_launch_description() -> LaunchDescription:
              arguments=['--frame-id', 'map', '--child-frame-id', 'map_view']),
         OpaqueFunction(function=_monitor_action),
         _include('navigation', 'record_route.launch.py', {
-            'route_name': LaunchConfiguration('route_name'),
-            'overhang': LaunchConfiguration('overhang')}),
+            'route_name': LaunchConfiguration('route_name')}),
     ])

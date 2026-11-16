@@ -1,6 +1,8 @@
-# twist_mux: kol, manevra ve Nav2 hiz komutlarindan en yuksek oncelikli aktif olani /cmd_vel'e iletir.
-# Kullanim: manual_drive.launch.py mux:=true (udp_teleop cikisi /cmd_vel_teleop'a yonlenir, Nav2 icin
-# navigation.launch.py cmd_vel_topic:=/cmd_vel_nav verilir). archive/nav2_archive/docs/TEK_KAT_YOL_HARITASI.md S3.
+# twist_mux: kol ve otonom hiz komutlarindan en yuksek oncelikli aktif olani /cmd_vel'e iletir.
+# Kullanim: manual_drive.launch.py mux:=true (udp_teleop cikisi /cmd_vel_teleop'a yonlenir).
+# Otonom zincir (DECISION_LOG K21, K22): controller_server -> /cmd_vel_nav ve agv_recovery ->
+# /cmd_vel_recovery once agv_collision_monitor'e girer; mux'a yalniz monitorun cikisi /cmd_vel_auto gelir.
+# Kol monitoru atlar: teleop sirasinda yalniz operator ve PLC korur.
 # Konu adlari mutlak yazilir; baska bir isim alani (namespace) altinda calisirsa kaymasin.
 twist_mux:
   ros__parameters:
@@ -9,14 +11,9 @@ twist_mux:
     topics:
       teleop:
         topic: /cmd_vel_teleop
-        timeout: 0.2      # [s] udp_teleop 50 Hz yayinlar; 10 paket kacinca kol sessiz sayilir ve Nav2 devralir
+        timeout: 0.2      # [s] udp_teleop 50 Hz yayinlar; 10 paket kacinca kol sessiz sayilir ve otonom devralir
         priority: 100     # kol her zaman once gelir
-      maneuver:
-        topic: /cmd_vel_maneuver
-        timeout: 0.5      # [s] asansore giris gibi manevralar icin ayrildi, henuz yayinlayan yok
-        priority: 50
-      nav:
-        topic: /cmd_vel_nav
-        timeout: 0.5      # [s] Nav2 20 Hz civari yayinlar; sessiz kalirsa sifir hiz cikar
+      auto:
+        topic: /cmd_vel_auto
+        timeout: 0.3      # [s] monitor her dongude yayinlar (durdugunda sifir); sessiz kalirsa girdi duser
         priority: 10
-    # TODO(yavuz): locks (denetleyiciden gelen kilit konusu); bu surumde bos birakildi, S4'te karar verilir

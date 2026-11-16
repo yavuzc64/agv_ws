@@ -44,8 +44,8 @@ MIN_PEN_SPACING_M = 1.0
 """Kalemler bundan yakinsa yon hassasiyeti duser [m]: 3 cm konum hatasi 1 m'de 1.7 derece."""
 
 MIN_PATH_CLEARANCE_M = 0.6
-"""Kalemin planlanan kare yoluna (base_link) en az uzakligi [m]. Govde 0.60 x 0.60 m
-(robot.yaml), yari kosegeni 0.42 m; kapali cevrim yol sapmasi icin pay eklendi."""
+"""Kalemin planlanan kare yoluna (base_link) en az uzakligi [m]. Govde 0.60 x 0.65 m
+(robot.yaml), yari kosegeni 0.44 m; kapali cevrim yol sapmasi icin pay eklendi."""
 
 
 @dataclass

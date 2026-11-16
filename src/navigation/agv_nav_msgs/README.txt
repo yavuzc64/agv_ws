@@ -9,12 +9,12 @@ HIZLI BAŞLANGIÇ
   ros2 interface show agv_nav_msgs/msg/MonitorState
 
 ARAYÜZ
-  msg/MonitorState.msg          agv_collision_monitor -> agv_mission, agv_recovery
-  msg/MotionHealth.msg          agv_motion_health -> agv_mission, agv_recovery
+  msg/MonitorState.msg          agv_collision_monitor -> agv_manager, agv_recovery
+  msg/MotionHealth.msg          agv_motion_health -> agv_manager, agv_recovery
   msg/PlannerDebug.msg          agv_local_planner -> RViz/izleme
-  msg/MissionState.msg          agv_mission -> izleme, operatör
-  srv/SetMonitorProfile.srv     agv_mission -> agv_collision_monitor (nav / recovery)
-  action/Recover.action         agv_mission -> agv_recovery
+  msg/ManagerState.msg          agv_manager -> izleme, operatör (mod, görev, süreç grupları)
+  srv/SetMonitorProfile.srv     agv_manager -> agv_collision_monitor (nav / recovery)
+  action/Recover.action         agv_manager -> agv_recovery
 
 KISITLAR
-  agv_ öneki CONVENTIONS §1.1'e bilinçli istisnadır (DECISION_LOG K21).
+  agv_ öneki CONVENTIONS §1.1'e bilinçli istisnadır (DECISION_LOG K21, K22).

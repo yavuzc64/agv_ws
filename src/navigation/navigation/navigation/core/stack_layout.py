@@ -18,7 +18,9 @@ navigation.launch.py bu modulu kullanir: kullanicinin istedigi bilesenler, kurul
 verilen maskelerden acilacak dugumleri, lifecycle listelerini ve costmap filtre listelerini
 cikarir.
 Kurulu olmayan ozel paket (agv_local_planner, agv_collision_monitor ...) uyariyla atlanir; boylece
-launch ozel dugumler yazilmadan da calisir. Kaynak: DECISION_LOG K21, docs/ARAYUZ.md 2.6.
+launch, paketler faz faz yazilirken de calisir. Gorev yonetimi ve surec denetimi bu yiginin
+disindadir: agv_manager bu launch'i cocuk surec olarak acar. Kaynak: DECISION_LOG K21, K22,
+docs/ARAYUZ.md.
 """
 
 import copy
@@ -30,7 +32,6 @@ COMPONENT_PACKAGES: Dict[str, str] = {
     'collision_monitor': 'agv_collision_monitor',
     'motion_health': 'agv_motion_health',
     'recovery': 'agv_recovery',
-    'mission': 'agv_mission',
 }
 """Launch bileseni -> o bileseni saglayan paket."""
 

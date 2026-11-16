@@ -1,8 +1,8 @@
-# agv_local_planner (kullanici, C++): controller_server'in FollowPath eklentisi. Launch bu dosyayi
+# agv_local_planner (C++): controller_server'in yerel planlayici eklentisi. Launch bu dosyayi
 # controller_server'a nav2_params.yaml'dan SONRA ikinci parametre dosyasi olarak verir.
-# Bu dosyada yalniz arayuz anahtarlari var (docs/ARAYUZ.md 2.1). Algoritma parametrelerini (v_max, omega_max,
-# accel, decel, lookahead_*, pivot_*, envelope_horizon, corner_*, collision_sim_time, blocked_timeout ...)
-# eklentiyi yazan ekler; tasarim belgesi Bolum 8.
+# Ayni sinif iki profille yuklenir: FollowPath (normal surus) ve ElevatorApproach (asansore giris:
+# pivot ve kose durusu yok, dusuk hiz, siki tolerans). Simdilik yalniz arayuz anahtarlari var
+# (docs/ARAYUZ.md); algoritma parametreleri eklentiyle birlikte eklenir (tasarim belgesi Bolum 8).
 controller_server:
   ros__parameters:
     FollowPath:
@@ -11,3 +11,8 @@ controller_server:
       speed_mask_topic: "/speed_filter_mask"
       speed_filter_info_topic: "/speed_costmap_filter_info"
       debug_topic: "/agv_local_planner/debug"   # agv_nav_msgs/PlannerDebug
+    ElevatorApproach:
+      plugin: "agv_local_planner::AgvController"
+      speed_mask_topic: "/speed_filter_mask"
+      speed_filter_info_topic: "/speed_costmap_filter_info"
+      debug_topic: "/agv_local_planner/debug"

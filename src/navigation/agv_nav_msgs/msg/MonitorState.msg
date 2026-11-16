@@ -1,5 +1,5 @@
 # agv_collision_monitor durumu; her kontrol dongusunde /agv_collision_monitor/state konusuna yayinlanir.
-# Okuyanlar: agv_mission (BLOCKED karari), agv_recovery (on serbest mesafe), izleme.
+# Okuyanlar: agv_manager (BLOCKED karari), agv_recovery (on serbest mesafe), izleme.
 
 uint8 STATE_NOMINAL = 0    # k >= 1, komut aynen gecer
 uint8 STATE_LIMITING = 1   # 0 < k < 1, komut k ile olceklenir

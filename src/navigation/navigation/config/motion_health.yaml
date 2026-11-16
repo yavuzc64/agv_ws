@@ -1,6 +1,6 @@
-# agv_motion_health (kullanici, C++): takilma ve patinaj tespiti (tasarim 6.3).
-# Bu dosyada yalniz arayuz anahtarlari var (docs/ARAYUZ.md 2.4). CUSUM esikleri, egim esigi, v_ref kaynagi
-# gibi parametreleri dugumu yazan ekler; tasarim belgesi 6.6.
+# agv_motion_health (C++): takilma ve patinaj tespiti (tasarim 6.3).
+# Simdilik yalniz arayuz anahtarlari var (docs/ARAYUZ.md). CUSUM esikleri, egim esigi, v_ref kaynagi
+# gibi parametreler dugumle birlikte eklenir; tasarim belgesi 6.6.
 agv_motion_health:
   ros__parameters:
     base_frame: "base_link"

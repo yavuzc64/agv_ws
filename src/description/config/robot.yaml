@@ -14,8 +14,10 @@ geometry:
   wheel_width: 0.05        # olculdu (5 cm); yalnizca gorsel
   ground_clearance: 0.05    # iCarry modeli; govde alt yuzeyinin zemine gore yuksekligi
   body_length: 0.60         # iCarry modeli; sekizgen govdenin boyu (x)
-  body_width: 0.60          # iCarry modeli; sekizgen govdenin eni (y)
-  front_edge_length: 0.285  # iCarry modeli; govdenin on/arka duz kenari
+  # Kullanici bildirdi (2026-11-16): gercek en 0.65 m. Govde mesh'leri (base_octagon, bumper, cover)
+  # hala 0.60 m enle uretilmis halde; yeniden uretilene kadar gorsel 2.5 cm dar kalir.
+  body_width: 0.65          # sekizgen govdenin eni (y); agv_collision_monitor govde cokgeni buradan alir
+  front_edge_length: 0.285  # OLCULECEK: iCarry modeli 0.60 m en icin verildi; 0.65 m enle teyit edilmedi
   side_edge_length: 0.36    # iCarry modeli; govdenin yan duz kenari
   body_height: 0.33         # iCarry modeli
   tower_height: 1.04        # iCarry modeli; govde ust yuzunden itibaren

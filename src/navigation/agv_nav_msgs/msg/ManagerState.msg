@@ -1,0 +1,42 @@
+# agv_manager durumu (/agv_manager/state, transient_local): sistem modu, navigasyon gorevi ve
+# manager'in actigi surec gruplari. Yayinlayan: agv_manager. Okuyanlar: izleme, operator arayuzu.
+
+# Sistem modu: robotu o an kimin surdugu ve sistemin saglikli olup olmadigi.
+uint8 MODE_BOOT = 0         # surec gruplari aciliyor
+uint8 MODE_IDLE = 1         # hazir, hedef bekliyor
+uint8 MODE_MANUAL = 2       # kol komutu taze: otonom gorev iptal edildi
+uint8 MODE_NAVIGATING = 3   # navigasyon gorevi yurutuluyor
+uint8 MODE_RECOVERING = 4   # agv_recovery manevrasi suruyor
+uint8 MODE_HELP = 5         # isik + siren, operator onayi bekleniyor
+uint8 MODE_FAULT = 6        # bir surec grubu sagliksiz ya da yeniden baslatiliyor
+
+# Navigasyon gorevinin durumu (tasarim 3.5).
+uint8 TASK_NONE = 0
+uint8 TASK_PLAN = 1
+uint8 TASK_FOLLOW = 2
+uint8 TASK_BLOCKED = 3      # monitor STOPPED bildiriyor, bekleniyor
+uint8 TASK_RETRY = 4
+uint8 TASK_STUCK = 5
+uint8 TASK_RECOVER = 6
+uint8 TASK_SETTLE = 7       # kurtarmadan sonra lokalizasyonun oturmasi bekleniyor
+uint8 TASK_DONE = 8
+uint8 TASK_FAILED = 9
+
+# Surec grubunun durumu (group_states elemanlari).
+uint8 GROUP_STOPPED = 0
+uint8 GROUP_STARTING = 1
+uint8 GROUP_RUNNING = 2
+uint8 GROUP_UNHEALTHY = 3   # saglik kurali bozuldu, kapatilacak
+uint8 GROUP_RESTARTING = 4  # kapatildi, geri cekilme suresi bekleniyor
+uint8 GROUP_FAILED = 5      # deneme siniri asildi, yeniden baslatilmiyor
+
+std_msgs/Header header
+uint8 mode
+uint8 task_state
+geometry_msgs/PoseStamped goal
+string controller_id        # gorevde kullanilan yerel planlayici profili (FollowPath, ElevatorApproach)
+uint32 retry_count
+string[] group_names        # manager.yaml'daki sirayla
+uint8[] group_states        # group_names ile ayni uzunlukta
+uint32[] group_restarts     # grubun acilistan beri yeniden baslatilma sayisi
+string message
