@@ -1,0 +1,26 @@
+# Navigasyon icin yalniz IMU RealSense ayari (realsense.yaml ile ayni bicim).
+# Neden: D455 navigasyonda yalniz jiroskop ve ivmeolcer olarak kullanilir (DECISION_LOG K21): EKF yaw
+# hizini (/imu/yaw_rate, odom_fusion) ve agv_motion_health egimi buradan alir. Renk, derinlik ve nokta
+# bulutu kapali: CPU ve USB yuku olmaz.
+# DOGRULANACAK: realsense2_camera'nin goruntu akislari kapaliyken yalniz hareket modulunu acmasi kamerada
+# denenmedi; ilk acilista /camera/camera/imu hizina bak (ros2 topic hz).
+# Kullanim: ros2 launch realsense_bringup realsense.launch.py config_file:=<bu dosyanin yolu>
+# IMU, serial_no ve kovaryans degerleri realsense.yaml ile ayni tutulur; orada degisirse burada da degistir.
+camera_namespace: camera          # topic'ler: /camera/camera/...
+device_type: d455
+serial_no: "_146222250066"       # realsense.yaml ile ayni (sayisal oldugu icin basina _ konur)
+
+enable_color: false
+enable_depth: false
+enable_infra1: false
+enable_infra2: false
+align_depth.enable: false
+pointcloud.enable: false
+
+enable_gyro: true                 # EKF acisal hizi (yaw) ve motion_health buradan alir
+enable_accel: true                # motion_health egim (roll/pitch) icin; unite_imu_method icin de gerekli
+unite_imu_method: 2               # gyro ve accel tek /camera/camera/imu topic'inde
+angular_velocity_cov: 0.01        # [rad/s]^2; realsense.yaml ile ayni
+linear_accel_cov: 0.01            # [m/s^2]^2; realsense.yaml ile ayni
+
+publish_tf: true                  # camera_imu_optical_frame TF'i base_link'e donusum icin gerekli

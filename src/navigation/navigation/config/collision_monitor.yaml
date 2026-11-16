@@ -1,0 +1,15 @@
+# agv_collision_monitor (kullanici, C++ lifecycle): Nav2 komutunu lidar verisine gore olcekler.
+# Bu dosyada yalniz arayuz anahtarlari var (docs/ARAYUZ.md 2.2). Govde cokgeni, paylar, fren ve gecikme
+# parametrelerini (body_polygon, margin_*, decel, alpha_decel, actuation_delay, k_stop, k_resume, ...)
+# monitoru yazan ekler; tasarim belgesi Bolum 8. Payler PLC koruma alanindan buyuk secilmelidir.
+agv_collision_monitor:
+  ros__parameters:
+    base_frame: "base_link"
+    odom_topic: "/odometry/filtered"
+    scan_topic: "/scan"
+    cmd_vel_in_topic: "/cmd_vel_nav"            # profil nav
+    recovery_cmd_vel_in_topic: "/cmd_vel_recovery"   # profil recovery
+    cmd_vel_out_topic: "/cmd_vel_auto"          # twist_mux 'auto' girdisi
+    state_topic: "/agv_collision_monitor/state"  # agv_nav_msgs/MonitorState
+    debug_polygon_topic: "/agv_collision_monitor/debug_polygon"
+    # Servis: /agv_collision_monitor/set_profile (agv_nav_msgs/srv/SetMonitorProfile)

@@ -4,8 +4,9 @@
   <name>navigation</name>
   <version>0.1.0</version>
   <description>
-    Single-floor Nav2 stack for the AGV (map_server, AMCL, planner, controller, forward-only
-    behavior tree) and the floor-change helpers that sit next to Nav2.
+    Single-floor navigation bringup for the AGV: Nav2 configuration (map_server, AMCL, planner,
+    controller_server, keepout and speed filters), the launch file that adds the custom agv_* nodes
+    when they are installed, route recording and the resource monitor.
   </description>
   <maintainer email="yavuzcengiz.9304@gmail.com">agv</maintainer>
   <license>Apache-2.0</license>
@@ -13,18 +14,14 @@
   <depend>rclpy</depend>
 
   <exec_depend>nav2_amcl</exec_depend>
-  <exec_depend>nav2_behaviors</exec_depend>
-  <exec_depend>nav2_bt_navigator</exec_depend>
   <exec_depend>nav2_controller</exec_depend>
   <exec_depend>nav2_costmap_2d</exec_depend>
   <exec_depend>nav2_lifecycle_manager</exec_depend>
   <exec_depend>nav2_map_server</exec_depend>
   <exec_depend>nav2_navfn_planner</exec_depend>
   <exec_depend>nav2_planner</exec_depend>
-  <exec_depend>nav2_regulated_pure_pursuit_controller</exec_depend>
-  <exec_depend>pointcloud_to_laserscan</exec_depend>
-  <exec_depend>nav2_rotation_shim_controller</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
   <exec_depend>ros2bag</exec_depend>
   <exec_depend>rosbag2_compression_zstd</exec_depend>
 

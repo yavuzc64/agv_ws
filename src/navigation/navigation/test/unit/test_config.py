@@ -12,20 +12,27 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Nav2 ayar dosyalarinin tutarliligini denetler (ROS gerekmez)."""
+"""Nav2 ve ozel dugum ayar dosyalarinin tutarliligini denetler (ROS gerekmez)."""
 
 from pathlib import Path
-import xml.etree.ElementTree as ElementTree
 
+from navigation.core.stack_layout import (
+    COMPONENT_PACKAGES, KEEPOUT_NODES, LOCALIZATION_NODES, SPEED_NODES)
 import yaml
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
-LIFECYCLE_MANAGERS = ('lifecycle_manager_localization', 'lifecycle_manager_navigation')
+CONFIG = PACKAGE_ROOT / 'config'
+LIFECYCLE_MANAGERS = ('lifecycle_manager_localization', 'lifecycle_manager_filters',
+                      'lifecycle_manager_navigation')
+COSTMAPS = (('global_costmap', 'global_costmap'), ('local_costmap', 'local_costmap'))
+PLANNING_FOOTPRINT = '[[0.35, 0.35], [0.35, -0.35], [-0.35, -0.35], [-0.35, 0.35]]'
+UNUSED_NAV2_NODES = ('bt_navigator', 'behavior_server', 'velocity_smoother', 'smoother_server',
+                     'waypoint_follower', 'collision_monitor')
 
 
-def _load_params() -> dict:
-    """nav2_params.yaml dosyasini okur."""
-    return yaml.safe_load((PACKAGE_ROOT / 'config' / 'nav2_params.yaml').read_text())
+def _load(name: str) -> dict:
+    """Config klasorundeki bir YAML dosyasini okur."""
+    return yaml.safe_load((CONFIG / name).read_text())
 
 
 def _parameters(params: dict, node_name: str) -> dict:
@@ -33,77 +40,121 @@ def _parameters(params: dict, node_name: str) -> dict:
     return params[node_name]['ros__parameters']
 
 
+def _costmap(params: dict, outer: str, inner: str) -> dict:
+    """Ic ice costmap dugumunun parametrelerini dondurur."""
+    return params[outer][inner]['ros__parameters']
+
+
 def test_every_managed_node_has_a_parameter_section() -> None:
-    """Lifecycle yoneticilerinin yonettigi her dugumun parametre bolumu vardir."""
-    params = _load_params()
+    """Lifecycle yoneticilerinin yonettigi Nav2 dugumlerinin parametre bolumu vardir."""
+    params = _load('nav2_params.yaml')
+    custom = {'agv_collision_monitor', 'agv_recovery'}
     for manager in LIFECYCLE_MANAGERS:
         for node_name in _parameters(params, manager)['node_names']:
-            assert node_name in params, f'{node_name} icin bolum yok'
+            assert node_name in params or node_name in custom, f'{node_name} icin bolum yok'
+
+
+def test_lifecycle_lists_match_launch_layout() -> None:
+    """Nav2 YAML'indaki tam listeler stack_layout'taki dugum adlariyla aynidir."""
+    params = _load('nav2_params.yaml')
+    assert (_parameters(params, 'lifecycle_manager_localization')['node_names']
+            == LOCALIZATION_NODES)
+    assert (_parameters(params, 'lifecycle_manager_filters')['node_names']
+            == KEEPOUT_NODES + SPEED_NODES)
+    assert _parameters(params, 'lifecycle_manager_navigation')['node_names'] == [
+        'planner_server', 'controller_server', 'agv_collision_monitor', 'agv_recovery']
 
 
 def test_each_node_is_managed_by_exactly_one_group() -> None:
-    """Hicbir dugum iki grupta birden ya da hic yer almaz; gruplar birbirini dusurmez."""
-    params = _load_params()
+    """Hicbir dugum iki grupta birden yer almaz; gruplar birbirini dusurmez."""
+    params = _load('nav2_params.yaml')
     names = [n for m in LIFECYCLE_MANAGERS for n in _parameters(params, m)['node_names']]
     assert len(names) == len(set(names))
-    assert set(names) == {'map_server', 'amcl', 'planner_server', 'controller_server',
-                          'behavior_server', 'bt_navigator'}
 
 
-def test_robot_never_drives_backwards() -> None:
-    """G9: controller geri gitmez, behavior_server'da backup yoktur."""
-    params = _load_params()
-    controller = _parameters(params, 'controller_server')['FollowPath']
-    assert controller['allow_reversing'] is False
-    assert 'backup' not in _parameters(params, 'behavior_server')['behavior_plugins']
+def test_unused_nav2_nodes_are_not_configured() -> None:
+    """K21: BT, behavior_server, velocity_smoother ve Nav2 collision_monitor kullanilmaz."""
+    params = _load('nav2_params.yaml')
+    for name in UNUSED_NAV2_NODES:
+        assert name not in params
 
 
-def test_velocity_commands_are_plain_twist() -> None:
-    """Surucu Twist bekler; Nav2 TwistStamped yayinlamaz."""
-    params = _load_params()
-    assert _parameters(params, 'controller_server')['enable_stamped_cmd_vel'] is False
-    assert _parameters(params, 'behavior_server')['enable_stamped_cmd_vel'] is False
+def test_costmaps_have_no_live_obstacle_layer() -> None:
+    """K21: costmap'ler yalniz static + inflation; canli engel monitorun isidir."""
+    params = _load('nav2_params.yaml')
+    for outer, inner in COSTMAPS:
+        costmap = _costmap(params, outer, inner)
+        assert costmap['plugins'] == ['static_layer', 'inflation_layer']
+        for name in costmap['plugins'] + costmap['filters']:
+            assert 'Obstacle' not in costmap[name]['plugin']
+            assert 'Voxel' not in costmap[name]['plugin']
 
 
-def test_behavior_tree_is_valid_and_has_no_backup() -> None:
-    """Davranis agaci okunabilir ve BackUp dugumu icermez."""
-    tree = ElementTree.parse(PACKAGE_ROOT / 'behavior_trees' / 'navigate_to_pose_forward_only.xml')
-    tags = {element.tag for element in tree.iter()}
-    assert 'BehaviorTree' in tags
-    assert 'BackUp' not in tags
+def test_footprint_is_the_planning_square() -> None:
+    """Iki costmap da 0.70 x 0.70 planlama footprint'ini kullanir; sisirme kosesinden buyuktur."""
+    params = _load('nav2_params.yaml')
+    for outer, inner in COSTMAPS:
+        costmap = _costmap(params, outer, inner)
+        assert costmap['footprint'] == PLANNING_FOOTPRINT
+        assert costmap['robot_base_frame'] == 'base_link'
+        assert costmap['inflation_layer']['inflation_radius'] > 0.35 * 2 ** 0.5
 
 
-def test_footprint_is_70_cm_square_in_both_costmaps() -> None:
-    """Kullanici karari: 0.70 x 0.70 m kare footprint, iki costmap'te de ayni."""
-    params = _load_params()
-    for costmap in ('global_costmap', 'local_costmap'):
-        footprint = yaml.safe_load(_parameters(params[costmap], costmap)['footprint'])
-        xs = {abs(x) for x, _ in footprint}
-        ys = {abs(y) for _, y in footprint}
-        assert xs == {0.35} and ys == {0.35}, costmap
+def test_filter_topics_are_consistent() -> None:
+    """Costmap filtreleri, bilgi sunuculari ve maske sunuculari ayni konulari kullanir."""
+    params = _load('nav2_params.yaml')
+    for prefix, filter_type in (('keepout', 0), ('speed', 1)):
+        info = _parameters(params, f'{prefix}_costmap_filter_info_server')
+        mask = _parameters(params, f'{prefix}_filter_mask_server')
+        assert info['type'] == filter_type
+        assert info['mask_topic'] == mask['topic_name']
+        assert _costmap(params, 'global_costmap', 'global_costmap')[
+            f'{prefix}_filter']['filter_info_topic'] == info['filter_info_topic']
+    local = _costmap(params, 'local_costmap', 'local_costmap')
+    assert local['filters'] == ['keepout_filter']
+    speed = _costmap(params, 'global_costmap', 'global_costmap')['speed_filter']
+    assert speed['speed_limit_topic'] == _parameters(params, 'controller_server')[
+        'speed_limit_topic']
 
 
-def test_inflation_covers_the_circumscribed_radius() -> None:
-    """Sisirme yaricapi footprint'in en uzak noktasindan (0.495 m) buyuktur."""
-    params = _load_params()
-    for costmap in ('global_costmap', 'local_costmap'):
-        inflation = _parameters(params[costmap], costmap)['inflation_layer']
-        assert inflation['inflation_radius'] > 0.495
+def test_command_chain_is_twist() -> None:
+    """K21: controller_server Twist yayinlar (surucu ve twist_mux Twist bekler)."""
+    params = _load('nav2_params.yaml')
+    controller = _parameters(params, 'controller_server')
+    assert controller['enable_stamped_cmd_vel'] is False
+    assert controller['odom_topic'] == '/odometry/filtered'
+    assert controller['controller_plugins'] == ['FollowPath']
 
 
-def test_lidar_and_overhang_stay_in_separate_layers() -> None:
-    """Lidar ve D455 engelleri ayri katmandadir (lidar isini kamera engelini silmesin)."""
-    params = _load_params()
-    for costmap in ('global_costmap', 'local_costmap'):
-        node = _parameters(params[costmap], costmap)
-        assert 'lidar_layer' in node['plugins'] and 'overhang_layer' in node['plugins']
-        assert node['lidar_layer']['scan']['topic'] == '/scan'
-        assert node['overhang_layer']['overhang']['topic'] == '/scan_overhang'
+def test_progress_checker_outlasts_mission_blocked_timeout() -> None:
+    """Monitor durdurdugunda controller action'i agv_mission karar vermeden dusurmez."""
+    controller = _parameters(_load('nav2_params.yaml'), 'controller_server')
+    mission = _parameters(_load('mission.yaml'), 'agv_mission')
+    assert (controller['progress_checker']['movement_time_allowance']
+            > mission['blocked_timeout_s'])
 
 
-def test_overhang_band_matches_robot_height() -> None:
-    """Yukseklik bandi 1.4 m robot yuksekligini (zemin z = -0.0993) kapsar."""
-    scan = yaml.safe_load((PACKAGE_ROOT / 'config' / 'overhang_scan.yaml').read_text())
-    node = scan['pointcloud_to_laserscan']['ros__parameters']
-    assert node['target_frame'] == 'base_link'
-    assert abs(node['max_height'] + 0.0993 - 1.4) < 0.01
+def test_local_planner_config_names_the_plugin() -> None:
+    """local_planner.yaml FollowPath eklentisini ve hiz maskesi konularini tanimlar."""
+    follow = _parameters(_load('local_planner.yaml'), 'controller_server')['FollowPath']
+    speed_info = _parameters(_load('nav2_params.yaml'), 'speed_costmap_filter_info_server')
+    assert follow['plugin'] == 'agv_local_planner::AgvController'
+    assert follow['speed_mask_topic'] == speed_info['mask_topic']
+    assert follow['speed_filter_info_topic'] == speed_info['filter_info_topic']
+
+
+def test_custom_configs_agree_on_the_command_chain() -> None:
+    """Monitor, kurtarma ve controller ayni komut konularinda bulusur."""
+    monitor = _parameters(_load('collision_monitor.yaml'), 'agv_collision_monitor')
+    recovery = _parameters(_load('recovery.yaml'), 'agv_recovery')
+    assert monitor['cmd_vel_in_topic'] == '/cmd_vel_nav'
+    assert monitor['recovery_cmd_vel_in_topic'] == recovery['cmd_vel_out_topic']
+    assert recovery['monitor_state_topic'] == monitor['state_topic']
+
+
+def test_each_custom_component_has_a_config_section() -> None:
+    """Her ozel paketin config dosyasinda paket adiyla ayni dugum bolumu vardir."""
+    files = {'collision_monitor': 'collision_monitor.yaml', 'motion_health': 'motion_health.yaml',
+             'recovery': 'recovery.yaml', 'mission': 'mission.yaml'}
+    for component, file_name in files.items():
+        assert COMPONENT_PACKAGES[component] in _load(file_name)

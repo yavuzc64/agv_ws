@@ -1,0 +1,23 @@
+# agv_recovery kurtarma manevrasi (/agv_recovery/recover). Cagiran: agv_mission (STUCK durumunda).
+
+# Goal: hangi takilma sinifi icin manevra merdiveni secilecegi (MotionHealth.classification).
+uint8 classification
+---
+# Result
+uint8 PRIMITIVE_NONE = 255
+uint8 PRIMITIVE_R0_STOP = 0       # dur ve yeniden degerlendir
+uint8 PRIMITIVE_R1_RETRY = 1      # yumusak yeniden deneme
+uint8 PRIMITIVE_R2_BACKTRACK = 2  # iz uzerinden kismi geri gelme
+uint8 PRIMITIVE_R3_WIGGLE = 3     # caster hizalama salinimi
+uint8 PRIMITIVE_R4_ROCK = 4       # sallama
+uint8 PRIMITIVE_R5_BURST = 5      # yuksek hizli darbe
+uint8 PRIMITIVE_R6_WHEEL_TEST = 6 # tek teker cekis testi
+uint8 PRIMITIVE_R7_HELP = 7       # yardim cagir
+bool freed
+uint8 last_primitive
+string message
+---
+# Feedback
+uint8 primitive
+uint8 attempt
+float32 distance_m          # manevra basindan beri bagimsiz olculen yer degistirme [m]

@@ -12,58 +12,102 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Tek kat Nav2 yigini: map_server, AMCL, planner, controller, behavior, bt_navigator.
+"""Navigasyon yigini: Nav2 (harita, AMCL, planlayici, controller, filtreler) + ozel dugumler.
 
-Yalnizca Nav2 acilir; surucu, sensorler ve EKF bu launch'ta YOKTUR (sistem launch'i bringup'tadir,
-CONVENTIONS Bolum 9). Beklenen girdiler: /scan, /odometry/filtered, odom -> base_link TF'i.
-Nav2 /cmd_vel_topic argumanindaki konuya yazar: robot HAREKET EDER. E-stop elde olmali.
+Yalniz navigasyon acilir; surucu, sensorler, EKF ve twist_mux bu launch'ta YOKTUR (sistem launch'i:
+bringup/launch/autonomy.launch.py). Beklenen girdiler: /scan, /odometry/filtered,
+odom -> base_link. Komut zinciri (Twist): controller_server -> /cmd_vel_nav ->
+agv_collision_monitor -> /cmd_vel_auto -> twist_mux. Monitor yoksa /cmd_vel_nav kimseye
+ulasmaz: robot otonom HAREKET ETMEZ (bilerek).
 
-    ros2 launch navigation navigation.launch.py map:=/home/agv/agv_ws/maps/deneme_4.yaml
+    ros2 launch navigation navigation.launch.py map:=$HOME/agv_ws/maps/deneme_4.yaml
+    ros2 launch navigation navigation.launch.py map:=... keepout_mask:=... speed_mask:=...
+    ros2 launch navigation navigation.launch.py local_planner:=false     # yalniz planlayici
     ros2 launch navigation navigation.launch.py use_sim_time:=true      # bag oynatirken
 
-Iki lifecycle grubu ayridir: lokalizasyon (map_server, AMCL) ve navigasyon (geri kalani).
-Dugumler ayri sureclerde calisir (composition yok); biri olurse digerleri etkilenmez.
+Ozel paketler (agv_local_planner, agv_collision_monitor, agv_motion_health, agv_recovery,
+agv_mission) kurulu degilse uyari basilir ve atlanir; karar navigation/core/stack_layout.py'dedir.
+Uc lifecycle grubu ayridir: lokalizasyon, filtreler, navigasyon. Dugumler ayri sureclerde
+calisir. Arayuz: docs/ARAYUZ.md.
 """
 import os
+import tempfile
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction
-from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from navigation.core.stack_layout import (
+    apply_layout, COMPONENT_PACKAGES, filter_nodes, select_components)
+import yaml
 
 REAL_ROBOT_DOMAIN = '42'
 DEFAULT_MAP = os.path.expanduser('~/agv_ws/maps/deneme_4.yaml')
-BT_FILE = 'navigate_to_pose_forward_only.xml'
-RESPAWN_DELAY_S = 2.0   # coken dugum hemen degil 2 sn sonra kalksin: donguda CPU'yu yemesin
+RESPAWN_DELAY_S = 2.0   # coken dugum hemen degil 2 sn sonra kalksin: dongude CPU'yu yemesin
+NAV_CMD_VEL_TOPIC = '/cmd_vel_nav'
+CUSTOM_CONFIGS = {
+    'local_planner': 'local_planner.yaml',
+    'collision_monitor': 'collision_monitor.yaml',
+    'motion_health': 'motion_health.yaml',
+    'recovery': 'recovery.yaml',
+    'mission': 'mission.yaml',
+}
 
 
-def _check_domain(context) -> list:
-    """ROS_DOMAIN_ID gercek robotunkinden farkliysa uyari basar.
+def _is_installed(package: str) -> bool:
+    """Paketin ament dizininde kurulu olup olmadigini dondurur.
+
+    Args:
+        package: Paket adi.
+
+    Returns:
+        Kuruluysa True.
+    """
+    try:
+        get_package_share_directory(package)
+    except PackageNotFoundError:
+        return False
+    return True
+
+
+def _is_true(context, name: str) -> bool:
+    """Bir launch argumaninin dogru (true) olup olmadigini dondurur.
 
     Args:
         context: Launch baglami.
+        name: Arguman adi.
 
     Returns:
-        Uyari eylemi listesi (bos olabilir).
+        Arguman 'true' ise True.
     """
-    domain = os.environ.get('ROS_DOMAIN_ID')
-    if domain == REAL_ROBOT_DOMAIN:
-        return []
-    return [LogInfo(
-        msg=f'UYARI: ROS_DOMAIN_ID={domain}, gercek robot icin {REAL_ROBOT_DOMAIN} olmali.')]
+    return LaunchConfiguration(name).perform(context).lower() == 'true'
 
 
-def _nav2_node(package: str, executable: str, name: str, parameters: list,
-               remappings=None) -> Node:
-    """Ortak ayarlarla (ekran ciktisi, respawn argumani) bir Nav2 dugumu olusturur.
+def _write_resolved_params(params: dict) -> str:
+    """Uyarlanmis Nav2 parametrelerini gecici bir YAML dosyasina yazar.
 
     Args:
-        package: Nav2 paketi.
+        params: Uyarlanmis parametre agaci.
+
+    Returns:
+        Dosya yolu.
+    """
+    with tempfile.NamedTemporaryFile(
+            mode='w', prefix='agv_nav2_params_', suffix='.yaml', delete=False) as handle:
+        yaml.safe_dump(params, handle, sort_keys=False)
+        return handle.name
+
+
+def _node(package: str, executable: str, name: str, parameters: list,
+          remappings=None) -> Node:
+    """Ortak ayarlarla (ekran ciktisi, respawn argumani) bir dugum olusturur.
+
+    Args:
+        package: Paket.
         executable: Calistirilabilir ad.
         name: Dugum adi (parametre dosyasindaki anahtar).
-        parameters: Parametre dosyasi ve ezmeler.
+        parameters: Parametre dosyalari ve ezmeler.
         remappings: Konu yonlendirmeleri (yoksa bos).
 
     Returns:
@@ -75,64 +119,144 @@ def _nav2_node(package: str, executable: str, name: str, parameters: list,
         respawn=LaunchConfiguration('respawn'), respawn_delay=RESPAWN_DELAY_S)
 
 
+def _custom_params(context, component: str, sim_time: dict) -> list:
+    """Ozel bir bilesenin parametre dosyasi ve zaman ayarini dondurur.
+
+    Args:
+        context: Launch baglami.
+        component: Bilesen adi (CUSTOM_CONFIGS anahtari).
+        sim_time: use_sim_time ezmesi.
+
+    Returns:
+        Dugum parametre listesi.
+    """
+    return [LaunchConfiguration(f'{component}_params').perform(context), sim_time]
+
+
+def _launch_stack(context) -> list:
+    """Kurulu paketlere ve argumanlara gore dugumleri ve lifecycle yoneticilerini kurar.
+
+    Args:
+        context: Launch baglami.
+
+    Returns:
+        Uyari ve dugum eylemleri.
+    """
+    actions = []
+    domain = os.environ.get('ROS_DOMAIN_ID')
+    if domain != REAL_ROBOT_DOMAIN:
+        actions.append(LogInfo(
+            msg=f'UYARI: ROS_DOMAIN_ID={domain}, gercek robot icin {REAL_ROBOT_DOMAIN} olmali.'))
+    requested = {component: _is_true(context, component) for component in COMPONENT_PACKAGES}
+    installed = {pkg for pkg in COMPONENT_PACKAGES.values() if _is_installed(pkg)}
+    layout = select_components(requested, installed)
+    keepout_mask = LaunchConfiguration('keepout_mask').perform(context)
+    speed_mask = LaunchConfiguration('speed_mask').perform(context)
+    with open(LaunchConfiguration('params_file').perform(context)) as handle:
+        params = yaml.safe_load(handle)
+    resolved = _write_resolved_params(
+        apply_layout(params, layout, bool(keepout_mask), bool(speed_mask)))
+    for warning in layout.warnings:
+        actions.append(LogInfo(msg=f'UYARI: {warning}'))
+
+    sim_time = {'use_sim_time': LaunchConfiguration('use_sim_time')}
+    manager = {'autostart': LaunchConfiguration('autostart'), **sim_time}
+    actions += [
+        _node('nav2_map_server', 'map_server', 'map_server',
+              [resolved, {'yaml_filename': LaunchConfiguration('map')}, sim_time]),
+        _node('nav2_amcl', 'amcl', 'amcl', [resolved, sim_time]),
+        _node('nav2_planner', 'planner_server', 'planner_server', [resolved, sim_time]),
+    ]
+    actions += _filter_actions(resolved, keepout_mask, speed_mask, sim_time)
+    actions += _custom_actions(context, layout.enabled, resolved, sim_time)
+    for manager_name, nodes in layout.lifecycle.items():
+        if manager_name == 'lifecycle_manager_filters':
+            nodes = filter_nodes(bool(keepout_mask), bool(speed_mask))
+        if nodes:
+            actions.append(_node('nav2_lifecycle_manager', 'lifecycle_manager', manager_name,
+                                 [resolved, manager]))
+    return actions
+
+
+def _filter_actions(resolved: str, keepout_mask: str, speed_mask: str, sim_time: dict) -> list:
+    """Maskesi verilen costmap filtreleri icin maske ve bilgi sunucularini olusturur.
+
+    Args:
+        resolved: Uyarlanmis Nav2 parametre dosyasi.
+        keepout_mask: Keepout maskesi .yaml yolu (bos = filtre yok).
+        speed_mask: Hiz maskesi .yaml yolu (bos = filtre yok).
+        sim_time: use_sim_time ezmesi.
+
+    Returns:
+        Dugum eylemleri.
+    """
+    actions = []
+    for prefix, mask in (('keepout', keepout_mask), ('speed', speed_mask)):
+        if not mask:
+            continue
+        actions.append(_node('nav2_map_server', 'map_server', f'{prefix}_filter_mask_server',
+                             [resolved, {'yaml_filename': mask}, sim_time]))
+        actions.append(_node('nav2_map_server', 'costmap_filter_info_server',
+                             f'{prefix}_costmap_filter_info_server', [resolved, sim_time]))
+    return actions
+
+
+def _custom_actions(context, enabled: dict, resolved: str, sim_time: dict) -> list:
+    """controller_server'i ve kurulu ozel dugumleri olusturur.
+
+    Ozel dugumlerde paket, calistirilabilir ve dugum adi aynidir (docs/ARAYUZ.md).
+
+    Args:
+        context: Launch baglami.
+        enabled: Bilesen adi -> acilacak mi (stack_layout).
+        resolved: Uyarlanmis Nav2 parametre dosyasi.
+        sim_time: use_sim_time ezmesi.
+
+    Returns:
+        Dugum eylemleri.
+    """
+    actions = []
+    if enabled['local_planner']:
+        actions.append(_node(
+            'nav2_controller', 'controller_server', 'controller_server',
+            [resolved, *_custom_params(context, 'local_planner', sim_time)],
+            [('cmd_vel', NAV_CMD_VEL_TOPIC)]))
+    for component in ('collision_monitor', 'recovery', 'motion_health', 'mission'):
+        if enabled[component]:
+            package = COMPONENT_PACKAGES[component]
+            actions.append(_node(package, package, package,
+                                 _custom_params(context, component, sim_time)))
+    return actions
+
+
 def generate_launch_description() -> LaunchDescription:
-    """Nav2 dugumlerini ve iki lifecycle yoneticisini kurar.
+    """Navigasyon launch argumanlarini ve dugum kurucusunu tanimlar.
 
     Returns:
         Launch tanimi.
     """
-    share = get_package_share_directory('navigation')
-    params = LaunchConfiguration('params_file')
-    sim_time = {'use_sim_time': LaunchConfiguration('use_sim_time')}
-    bt_xml = {'default_nav_to_pose_bt_xml': os.path.join(share, 'behavior_trees', BT_FILE)}
-    # Hareket komutu veren iki dugum de ayni konuya yazar; mux gelince tek yerden degisir.
-    cmd_vel = [('cmd_vel', LaunchConfiguration('cmd_vel_topic'))]
-    manager_overrides = {'autostart': LaunchConfiguration('autostart'), **sim_time}
-
-    nodes = [
-        _nav2_node('nav2_map_server', 'map_server', 'map_server',
-                   [params, {'yaml_filename': LaunchConfiguration('map')}, sim_time]),
-        _nav2_node('nav2_amcl', 'amcl', 'amcl', [params, sim_time]),
-        _nav2_node('nav2_lifecycle_manager', 'lifecycle_manager', 'lifecycle_manager_localization',
-                   [params, manager_overrides]),
-        _nav2_node('nav2_planner', 'planner_server', 'planner_server', [params, sim_time]),
-        _nav2_node('nav2_controller', 'controller_server', 'controller_server',
-                   [params, sim_time], cmd_vel),
-        _nav2_node('nav2_behaviors', 'behavior_server', 'behavior_server',
-                   [params, sim_time], cmd_vel),
-        _nav2_node('nav2_bt_navigator', 'bt_navigator', 'bt_navigator',
-                   [params, bt_xml, sim_time]),
-        _nav2_node('nav2_lifecycle_manager', 'lifecycle_manager', 'lifecycle_manager_navigation',
-                   [params, manager_overrides]),
-    ]
-    # D455 bulutunu 0 - 1.4 m bandinda LaserScan'a indirir; paket kurulu degilse overhang:=false.
-    nodes.append(Node(
-        package='pointcloud_to_laserscan', executable='pointcloud_to_laserscan_node',
-        name='pointcloud_to_laserscan', output='screen',
-        parameters=[os.path.join(share, 'config', 'overhang_scan.yaml'), sim_time],
-        remappings=[('cloud_in', LaunchConfiguration('points_topic')), ('scan', '/scan_overhang')],
-        condition=IfCondition(LaunchConfiguration('overhang'))))
-    # twist_mux: manual_drive.launch.py mux:=true ile acilir; Nav2 icin
-    # cmd_vel_topic:=/cmd_vel_nav ver
-    # TODO(yavuz): kat yoneticisi ve scan kapisi dugumleri (navigation/nodes/), yazilinca buraya
-    # TODO(yavuz): keepout filter maske sunucusu ve filter info sunucusu (ayri map_server ornegi)
-    return LaunchDescription([
+    config = os.path.join(get_package_share_directory('navigation'), 'config')
+    arguments = [
         DeclareLaunchArgument('map', default_value=DEFAULT_MAP, description='Harita .yaml yolu'),
-        DeclareLaunchArgument(
-            'params_file', default_value=os.path.join(share, 'config', 'nav2_params.yaml'),
-            description='Nav2 parametre dosyasi'),
+        DeclareLaunchArgument('keepout_mask', default_value='',
+                              description='Keepout maskesi .yaml (bos = keepout filtresi yok)'),
+        DeclareLaunchArgument('speed_mask', default_value='',
+                              description='Hiz maskesi .yaml (bos = hiz filtresi yok)'),
+        DeclareLaunchArgument('params_file',
+                              default_value=os.path.join(config, 'nav2_params.yaml'),
+                              description='Nav2 parametre dosyasi'),
         DeclareLaunchArgument('use_sim_time', default_value='false',
                               description='Bag oynatirken true'),
         DeclareLaunchArgument('autostart', default_value='true',
                               description='Lifecycle yoneticileri dugumleri kendisi acsin'),
         DeclareLaunchArgument('respawn', default_value='false',
-                              description='Coken Nav2 dugumu yeniden baslatilsin (DOGRULANACAK)'),
-        DeclareLaunchArgument('overhang', default_value='false',
-                              description='D455 yukseklik bandi (pointcloud_to_laserscan)'),
-        DeclareLaunchArgument('points_topic', default_value='/camera/camera/depth/color/points',
-                              description='D455 nokta bulutu konusu'),
-        DeclareLaunchArgument('cmd_vel_topic', default_value='/cmd_vel',
-                              description='Nav2 hiz komutunun yazildigi konu (Twist)'),
-        OpaqueFunction(function=_check_domain),
-        *nodes,
-    ])
+                              description='Coken dugum yeniden baslatilsin (DOGRULANACAK)'),
+    ]
+    for component, file_name in CUSTOM_CONFIGS.items():
+        arguments.append(DeclareLaunchArgument(
+            component, default_value='true',
+            description=f'{COMPONENT_PACKAGES[component]} acilsin (kurulu degilse atlanir)'))
+        arguments.append(DeclareLaunchArgument(
+            f'{component}_params', default_value=os.path.join(config, file_name),
+            description=f'{COMPONENT_PACKAGES[component]} parametre dosyasi'))
+    return LaunchDescription([*arguments, OpaqueFunction(function=_launch_stack)])

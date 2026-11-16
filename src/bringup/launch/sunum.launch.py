@@ -22,7 +22,7 @@ enkoder gosterilmez. Kumanda (udp_teleop) ve Nav2 BU launch'ta YOKTUR.
     ros2 launch bringup sunum.launch.py
     ros2 launch bringup sunum.launch.py ekf:=true            # + EKF (enkoder + D455 gyro)
     ros2 launch bringup sunum.launch.py lidar:=false         # bir sensoru kapat
-    ros2 launch bringup sunum.launch.py realsense_config:=<yol>/realsense_nav.yaml
+    ros2 launch bringup sunum.launch.py realsense_config:=<yol>/realsense_imu.yaml
 
 IMU RViz'de gosterilemez (varsayilan RViz'de IMU ekrani yok, D455 yonelim de yayinlamaz);
 ekf:=true ile gyro etkisi EKF odometrisinin yaw'inda gorunur, ham deger icin

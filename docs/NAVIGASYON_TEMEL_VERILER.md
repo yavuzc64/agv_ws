@@ -1,6 +1,6 @@
 # Navigasyon ve sürüş: temel veriler
 
-**BLUF:** Yeni navigasyon planı bu dosyadaki değerlere dayanır. Robot, sürücü, sensör, TF, lokalizasyon, mevcut Nav2 ayarı, güvenlik ve bilinmeyenler burada tek yerde toplandı. Değerlerin kaynağı YAML dosyaları ve `DECISION_LOG.md`'dir. Burada bir değer değişirse önce kaynak dosya değişir, bu dosya sonra güncellenir. Eski planlar `archive/nav2_archive/` altında (K20).
+**BLUF:** Yeni navigasyonun (plan: `docs/CustomNav/local_planner_design.md`, mimari kararı K21) dayandığı robot verileri. Robot, sürücü, sensör, TF, lokalizasyon, mevcut Nav2 ayarı, güvenlik ve bilinmeyenler burada tek yerde toplandı. Değerlerin kaynağı YAML dosyaları ve `DECISION_LOG.md`'dir. Burada bir değer değişirse önce kaynak dosya değişir, bu dosya sonra güncellenir. Eski planlar ve kararlar geçersizdir, `archive/nav2_archive/` altındadır (K20).
 
 Tarih: 2026-11-16. Etiketler: **[ÖLÇÜLDÜ]** gerçek donanımda, **[KULLANICI]** kullanıcının verdiği/teyit ettiği, **[HESAP]** başka değerlerden türetilmiş, **[TAHMİN]** doğrulanmamış, **[SAHTE]** yalnız sahte veriyle denendi.
 
@@ -19,10 +19,13 @@ Tarih: 2026-11-16. Etiketler: **[ÖLÇÜLDÜ]** gerçek donanımda, **[KULLANICI
 | Gövde | 0.60 × 0.60 m sekizgen, yükseklik 0.33, yerden 0.05 | iCarry modeli |
 | Kule | gövde üstünden 1.04 m | iCarry modeli |
 | Raflar | zeminden 0.55 ve 0.90 m, 0.46 × 0.64 m (raf gövdeden geniş) | [KULLANICI] |
-| **Navigasyon footprint'i** | **0.70 × 0.70 m kare, `base_link` tam merkezli** | [KULLANICI] K18/K19 |
+| **Gerçek gövde (çarpışma monitörü)** | **0.60 × 0.65 m**; hangi kenarın önde olduğu parametre. `robot.yaml` 0.60 × 0.60 diyor: AÇIK SORU | tasarım belgesi |
+| Sarhoş teker | tasarım belgesi 1 ön + 2 arka; eski bilgi 2 + 2: AÇIK SORU | |
+| En dar kapı | 0.90 m net; kapı içinde pivot yok | tasarım belgesi |
+| **Planlama footprint'i (costmap)** | **0.70 × 0.70 m kare, `base_link` tam merkezli** | [KULLANICI] |
 | Pivot dönüşte süpürülen yarıçap | 0.495 m | [HESAP] |
 | **Robot yüksekliği** | **1.4 m** (`base_link`'te z = 1.30) | [KULLANICI] |
-| Yük | önemsiz, footprint'e taşma eklenmez (G21) | [KULLANICI] |
+| Yük | önemsiz, footprint'e taşma eklenmez | [KULLANICI] |
 
 ## 2. Sürücü ve kinematik
 
@@ -53,22 +56,23 @@ Kaynak: `src/bringup/config/roboteq.yaml`, `manual_drive.launch.py`, `roboteq_dr
 
 - Yerde denenen en yüksek hız 0.30 m/s civarı. 1.0/2.0 m/s yalnız [SAHTE]; aşamalı çıkış önerildi (K5).
 - Sıfır komutla durma sert (2.0 m/s²). Durma mesafesi ≈ `v²/2a + v·gecikme`: 0.30 m/s'de ~2 cm, 1.0 m/s'de ~25 cm, 1.5 m/s'de ~56 cm, gecikme hariç [HESAP].
+- Motor akımı yalnız `/diagnostics`'te (`motor_amps_ch1/ch2`, A, 2 Hz).
 - Sürücü yalnız `fault_flags` set olunca sıfırlar; `AmpLimit`, `Stall`, `LoopError` yalnız uyarıdır. K15'te bir kez UnderVoltage ile telemetri kesildi, nedeni bilinmiyor.
 - Geri giden teker ~2 kat akım çekiyor; sola/sağa dönüşte 5 turda 6.5–18° fark var, parametreyle düzelmiyor (K12).
 
-## 3. Komut zinciri (elle sürüş ve öncelik)
+## 3. Komut zinciri (K21: tamamı `geometry_msgs/Twist`)
 
 ```
-PS4 kol ─(evdev)─► gamepad_udp_sender ─┐
-laptop göndericisi ────────────────────┴─(UDP 5005, HMAC)─► udp_teleop ─► /cmd_vel_teleop (100) ─┐
-(manevra, yok)                                                         /cmd_vel_maneuver (50) ──┼─► twist_mux ─► /cmd_vel ─► roboteq_driver
-Nav2 controller/behavior_server ─────────────────────────────────────► /cmd_vel_nav (10) ───────┘
+controller_server (agv_local_planner) ── /cmd_vel_nav ──┐
+agv_recovery ─────────────────────────── /cmd_vel_recovery ─┴─► agv_collision_monitor ── /cmd_vel_auto (10) ─┐
+PS4 kol / laptop ─(UDP 5005, HMAC)─► udp_teleop ── /cmd_vel_teleop (100) ─────────────────────────────────────┴─► twist_mux ─► /cmd_vel ─► roboteq_driver
 ```
 
-- `twist_mux` (`bringup/config/twist_mux.yaml`): teleop timeout 0.2 s, maneuver ve nav 0.5 s; `use_stamped: false`; `locks` boş (TODO). `manual_drive.launch.py mux:=true` ile açılır ve `publish_idle_zero`'yu kapatır. Nav2'ye `cmd_vel_topic:=/cmd_vel_nav` verilmeli. Yalnız [SAHTE] yayıncılarla denendi.
-- `udp_teleop`: 50 Hz, 0.25 s paket yoksa sıfır, nötrde silahlanma, `link_hold_s: -1` (bağlantı düşünce silahlı kalır, otoriteyi tutar; R1/Options otoriteyi Nav2'ye bırakır). Pozitif dönüş kolu = sağa (`angular.z < 0`).
-- `gamepad_udp_sender`: R1 aç/kapa, Options kapat, L2 turbo; `link_timeout` 0.2 s, `hold_on_link_loss: 1`. Haritalama ışık profili `/mapping/state` bekliyor, köprüsü arşivde (şu an etkisiz).
-- Tüm girdiler susarsa `twist_mux` yayın yapmaz. Robotu sürücünün `cmd_vel_timeout` değeri (0.25 s) durdurur.
+- `twist_mux` (`bringup/config/twist_mux.yaml`, `use_stamped: false`): kol her zaman önce gelir ve monitörü atlar. `manual_drive.launch.py mux:=true` ile açılır ve `publish_idle_zero`'yu kapatır.
+- `udp_teleop`: 50 Hz, 0.25 s paket yoksa sıfır, nötrde silahlanma, `link_hold_s: -1` (bağlantı düşünce silahlı kalır; R1/Options otoriteyi bırakır). Pozitif dönüş kolu = sağa (`angular.z < 0`).
+- `gamepad_udp_sender`: R1 aç/kapa, Options kapat, L2 turbo; `link_timeout` 0.2 s.
+- Tüm girdiler susarsa `twist_mux` yayın yapmaz; robotu sürücünün `cmd_vel_timeout` (0.25 s) durdurur.
+- Arayüz sözleşmesinin tamamı: `src/navigation/navigation/docs/ARAYUZ.md`.
 
 ## 4. Sensörler
 
@@ -79,9 +83,9 @@ Nav2 controller/behavior_server ────────────────
 | Montaj (`base_link`'e göre) | x 0.25, y 0, z 0 (aks yüksekliği, zeminden ~10 cm); **ters monte roll = π**; yaw, pitch 0 | x 0.39, y 0.02 (sol), z 0.90; **pitch +1°** (aşağı), yaw 0 |
 | Kapsam | ±135° (`angle_min/max` ±2.356) | yatay FOV ~87° [TAHMİN] |
 | Durum | `urg_node` bağlanıyor ve akıyor; veri kalitesi ölçülmedi | IMU fabrika kalibrasyonu yok; gyro bias −0.00252 rad/s, gürültü std 0.0028 [ÖLÇÜLDÜ] |
+| Navigasyondaki rolü | tek mesafe sensörü: AMCL, haritalama, çarpışma monitörü | **yalnız IMU** (`realsense_imu.yaml`): EKF yaw hızı, motion_health eğim; derinlik kullanılmaz (K21) |
 
-- **D455 profilleri:** `realsense.yaml` 640×480@30, bulut ve hizalama açık (~9 M nokta/s). `realsense_nav.yaml` 424×240@15, decimation 2, hizalama kapalı (~0.4 M nokta/s), navigasyon için. `realsense_remote.yaml` 5 Hz, bulut kapalı, ağ için (hat 100 Mb/s).
-- **Yükseklik bandı** (`navigation/config/overhang_scan.yaml`, `pointcloud_to_laserscan`): `base_link`'te z 0 – 1.30 m (zemin z = −0.0993), ±0.75 rad, 0.5° adım, menzil 0.4–3.5 m (yakın kör bölge ölçülmedi). Çıktı `/scan_overhang`. Sahte bulutla [ÖLÇÜLDÜ], gerçek kamerada denenmedi.
+- **D455 profilleri:** `realsense.yaml` 640×480@30 (tam), `realsense_imu.yaml` (navigasyon, yalnız IMU, kamerada denenmedi), `realsense_remote.yaml` (ağ için 5 Hz).
 - Hokuyo güvenlik sınıfı sensör **sayılmaz**.
 
 ## 5. TF ve lokalizasyon
@@ -102,51 +106,19 @@ map ──(AMCL ya da slam_toolbox)──► odom ──(EKF)──► base_link
 - **slam_toolbox** (`localization/config/slam_toolbox.yaml`): online async; çözünürlük 0.05; lidar 0–20 m; `minimum_travel_distance`/`heading` 0.2; `enable_interactive_mode: false` (RAM). Açmak için `localization.launch.py slam:=true` (EKF ile).
 - Duraklat/devam köprüsü (`/mapping/set_paused`, `/mapping/state`) ve `ekf_mapping` demosu arşivde. Pause servisi bir toggle'dır, idempotent değildir (K16).
 - **Haritalar** (`maps/`, git dışında): `deneme`, `deneme_1…5`, `deneme_4_temiz`. Hepsi 0.05 m, trinary, ortak orijin `[-14.760, -15.225]` (deneme_4/5). `navigation.launch.py` varsayılanı `deneme_4.yaml`, `rota_kaydi` varsayılanı `deneme_5.yaml`. `maps/map_editor/` altında maske dizinli harita kopyaları var. Kaynak kodu `src/web/map_editor`'da değil, orada yalnız önbellek kalmış.
-- **Kullanıcı kararı:** AMCL'nin `/map`'i yalnız lidarla üretilir ve çalışırken **değişmez**. D455 engelleri yalnız costmap'e girer. OctoMap ve voxel kullanılmaz (K18).
+- AMCL'nin `/map`'i yalnız lidarla üretilir. Costmap'ler static + inflation + keepout/speed filtresidir; canlı engel katmanı yoktur (K21).
 
-## 7. Mevcut Nav2 ayarı (`src/navigation/navigation/config/nav2_params.yaml`)
-
-Durum: iki lifecycle grubu sahte TF ile **active** oldu [SAHTE, domain 94]. **Robotla hiç sürülmedi.**
-
-| Bölüm | Ayar |
-|---|---|
-| Lifecycle | `localization` (map_server, amcl) ve `navigation` (planner, controller, behavior, bt_navigator) ayrı; bond 4 s, `attempt_respawn_reconnection` (denenmedi) |
-| AMCL | DifferentialMotionModel, likelihood_field; 500–2000 parçacık, 60 ışın, 20 m; `update_min_d/a` 0.1; alpha1–5 0.2; `set_initial_pose: false` (RViz/`/initialpose`); `first_map_only: false` |
-| Global costmap | `map`, 1 Hz; static + `lidar_layer` (`/scan`) + `overhang_layer` (`/scan_overhang`) + inflation 0.65 m (ölçek 3.0); engel 2.5 m, raytrace 3.0 m |
-| Local costmap | `odom`, rolling 4 × 4 m, 0.05; aynı iki engel katmanı + inflation; 5 Hz |
-| Planner | NavFn, A*, tolerans 0.5, `allow_unknown` |
-| Controller | 20 Hz; **RotationShim + RPP** (demodan geldi, kesin değil; DWB aday, G23). 0.30 m/s; dönüş 0.5 rad/s; lookahead 0.3–0.9; `allow_reversing: false`. Hedef toleransı xy 0.15 m, yaw 0.2 rad. İlerleme denetimi 0.3 m / 15 s |
-| Davranışlar | yalnız `spin` ve `wait`, `backup` yok; BT `navigate_to_pose_forward_only.xml` (BackUp çıkarıldı) |
-| Mesaj tipi | `enable_stamped_cmd_vel: false` (sürücü Twist bekler) |
-| Yok | `velocity_smoother` (çift ivme sınırı olmasın; ivmeyi sürücü sınırlar), `collision_monitor`, keepout/speed filtreleri, `twist_mux` kilitleri |
-
-## 8. Güvenlik
+## 7. Güvenlik
 
 - **Donanım:** e-stop ve batarya yazılımdan bağımsız. Lidar tabanlı PLC güvenliği önde **30 cm**'de durdurur ve motor gücünü keser [KULLANICI]. Ölçüm referansı (lidar mı, ön kenar mı) ve alanın şekli bilinmiyor.
-- **Yazılım ilkesi** (K19): yazılım durma alanı PLC alanından büyük olmalı. Öneri ön kenardan ~45–50 cm, yavaşlama alanı daha önde. Ani güç kesmesi sürücüde hata bayrağı bırakabilir.
-- **Geri gitme yok** (G9): sensörler önde, arka kör. Tek istisna eşikte takılmada en fazla 1 s geri itme. Önce ışık, buzzer ve 3 s bekleme gelir (G10).
-- **PLC** (`plc.yaml`): Modbus TCP 192.168.1.20:502, unit 1, 10 Hz. Bobinler: 0 kırmızı, 1 yeşil, 2 mavi, 3 buzzer, 4 heartbeat. `enable_buzzer: false`, ama buzzer çalışıyor (G20). Durum çıktısı yok.
+- **Yazılım:** `agv_collision_monitor` güvenlik fonksiyonu değildir; PLC gücü kesmeden önce yumuşak yavaşlatıp durdurur, yani payları PLC alanından büyük seçilmelidir. Ani güç kesmesi sürücüde hata bayrağı bırakabilir.
+- **Geri gitme yok:** lidar önde, arka kör. Geri hareket yalnız `agv_recovery`'de, iz üzerinden ve mesafe sınırlı (tasarım belgesi 6.4).
+- **PLC** (`plc.yaml`): Modbus TCP 192.168.1.20:502, unit 1, 10 Hz. Bobinler: 0 kırmızı, 1 yeşil, 2 mavi, 3 buzzer, 4 heartbeat. `enable_buzzer: false`, ama buzzer çalışıyor (kullanıcı). Durum çıktısı yok. Hıza bağlı alan modu hazır ama kapalı (tasarım belgesi).
 - Ağ: PC ve Hokuyo Weidmüller AP üzerinden. Lidar sorunlarında ilk şüpheli gecikme ve paket kaybıdır.
 
-## 9. Gereksinimler (kullanıcı, eski analizden özet)
+## 8. Ölçülen performans ve kayıtlar
 
-| # | Gereksinim |
-|---|---|
-| G1–G3 | Kurumsal bina, eşya taşıma; binada değişiklik yok; her kat elle haritalanır, kat başına ayrı harita |
-| G4–G5 | Hedef = oda numarası (isimli waypoint); görev hedef katı içerir |
-| G6–G8, G13 | Asansörle elektronik bağlantı yok; insan yardımıyla kullanılır, robot kabinde yalnız; varışta hedef katta olduğu varsayılır |
-| G9–G12 | Daima ileri; eşikte en fazla 1 s geri itme; itme sürücü sınırları içinde; kabinde tam ortalama |
-| G14, G16–G17 | Paslanmaz kabin (lidar/derinlik güvenilmez); AprilTag kullanılabilir; kapı açıklığı IMU dışında ikinci yöntemle doğrulanmalı |
-| G15 | Fayans zemin; hissedilebilir şeritler robotu ciddi titretiyor → yavaşlama/keepout bölgeleri; negatif engel yok |
-| G18–G19 | Canlı log + pasif analiz + arşiv; tablet yok, SSH arayüzü |
-| G22 | Nav2/AMCL/harita hatası sistemi düşürmemeli |
-| G23 | Kontrolcü kesin değil, DWB aday |
-
-**Diğer kullanıcı kararları:** sistem Python orkestrasyon + Nav2 (C++) olacak, C++ yalnız Nav2 eklentisi gerekirse yazılacak. Masa altı gibi lidarın görmediği engeller ve yeri değişen nesneler (saksı) navigasyonu etkilemeli, ama AMCL haritası bozulmamalı (K19).
-
-## 10. Ölçülen performans ve kayıtlar
-
-- **CPU tabanı** (rota kaydı yığını: sürücü, teleop, Hokuyo, D455 `realsense_nav`, `pointcloud_to_laserscan`, EKF, map_server, AMCL; 2026-11-11, 4 çekirdek; süreç değerinde %100 = bir çekirdek):
+- **CPU tabanı** (eski rota kaydı yığını: sürücü, teleop, Hokuyo, D455 derinlik profili, `pointcloud_to_laserscan`, EKF, map_server, AMCL; 2026-11-11, 4 çekirdek; süreç değerinde %100 = bir çekirdek). Yeni yığında D455 yalnız IMU ve `pointcloud_to_laserscan` yok, sayılar düşmeli:
 
 | Süreç | Ort. CPU | Tepe | RSS |
 |---|---|---|---|
@@ -159,43 +131,43 @@ Durum: iki lifecycle grubu sahte TF ile **active** oldu [SAHTE, domain 94]. **Ro
 | roboteq | %4 | %8.5 | 37 MB |
 
   Planner, controller ve costmap'ler bu tabloda yok; Nav2 açıkken ölçülmedi.
-- **Rota kayıtları:** `test_logs/route_koridor_a_20261111_*` (6 adet, 1–77 MB; `/scan /scan_overhang /odometry/filtered /wheel_odom /tf /tf_static /cmd_vel /diagnostics /initialpose`). Çevrimdışı ayar için hazır, henüz işlenmedi.
+- **Rota kayıtları:** `test_logs/route_koridor_a_20261111_*` (6 adet, 1–77 MB; `/scan /scan_overhang (artık yok) /odometry/filtered /wheel_odom /tf /tf_static /cmd_vel /diagnostics /initialpose`). Çevrimdışı ayar için hazır, henüz işlenmedi.
 - Kalibrasyon ve EKF kayıtları: `test_logs/2026-10-26 … 2026-11-08-imu`.
 
-## 11. Bilinmeyenler (sorulacak ya da ölçülecek)
+## 9. Bilinmeyenler (sorulacak ya da ölçülecek)
 
-1. PLC 30 cm alanının referansı ve şekli.
-2. Gövdenin aks ortasına göre gerçek ofseti (footprint merkezli kabul edildi).
-3. Yazılım hız tavanı (bugün 0.30 m/s) ve başarı eşikleri (hedef hatası, tekrar sayısı).
-4. Kontrolcü seçimi (RPP mi DWB mi).
-5. EKF'nin sürüşteki davranışı, AMCL'nin gerçek koridordaki sapması.
-6. D455 yakın kör bölgesi ve FOV, Hokuyo veri kalitesi, kamera `z` değerinin `base_link`'e göre olduğu.
-7. Asansör: kabin ve kapı ölçüleri, kapı süresi, eşik; kapı sensörünün alçak robotu görüp görmediği.
-8. `robot.yaml` içindeki kalan `OLCULECEK` değerler (kule ofseti vb.).
+1. Gerçek gövde ölçüsü ve yönü (0.60 × 0.65 mı), sarhoş teker düzeni.
+2. PLC koruma alanının ölçüleri ve referansı.
+3. Fren mesafesi, komut gecikmesi, azami hız ve ivme (tasarım fazı P0).
+4. EKF'nin sürüşteki davranışı, AMCL'nin gerçek koridordaki sapması.
+5. Lidarın gövde yüzünden gerçekte gördüğü açı; Hokuyo veri kalitesi.
+6. `realsense2_camera`'nin yalnız IMU ile açılması.
+7. `robot.yaml` içindeki kalan `OLCULECEK` değerler.
 
-## 12. Çalışan araçlar ve komutlar
+## 10. Çalışan araçlar ve komutlar
 
 | Ne | Komut |
 |---|---|
 | Elle sürüş + mux | `ros2 launch bringup manual_drive.launch.py odom_tf:=false normal_speed:=0.30 boost_factor:=1.0 mux:=true` |
-| Sensörler | `hokuyo_bringup hokuyo.launch.py`, `realsense_bringup realsense.launch.py config_file:=…/realsense_nav.yaml` |
+| Sensörler | `hokuyo_bringup hokuyo.launch.py`, `realsense_bringup realsense.launch.py config_file:=…/realsense_imu.yaml` |
 | EKF | `ros2 launch localization localization.launch.py slam:=false` |
 | Haritalama | `ros2 launch localization localization.launch.py slam:=true` + elle sürüş; kayıt `map_saver_cli` |
-| Nav2 | `ros2 launch navigation navigation.launch.py map:=… cmd_vel_topic:=/cmd_vel_nav [overhang:=true]` |
-| Rota kaydı (motorlu) | `ros2 launch bringup rota_kaydi.launch.py route_name:=<ad>` (`navigation/docs/ROTA_KAYDI.md`) |
+| Navigasyon | `ros2 launch navigation navigation.launch.py map:=…` (ayrıntı: navigation README.txt) |
+| Rota kaydı (motorlu) | `ros2 launch bringup rota_kaydi.launch.py route_name:=<ad>` |
 | CPU izleme | `ros2 run navigation resource_monitor --interval 2 --csv …` |
-| Uzak RViz | `ros2 launch bringup remote_viewer.launch.py view:={full,mapping,nav2,kayit}` |
 
-ROS domain: robot 42; testler 91 (udp_teleop), 92 (odom_calibration), 93 (eski slam_demo), 94 (navigation duman testi).
+ROS domain: robot 42; testler 91 (udp_teleop), 92 (odom_calibration), 94 (navigation, agv_mission).
 
-## 13. Arşiv (`archive/nav2_archive/`, `COLCON_IGNORE` var)
+## 11. Arşiv (`archive/nav2_archive/`, `COLCON_IGNORE` var)
 
 | Yol | İçerik |
 |---|---|
-| `docs/COK_KATLI_NAVIGASYON_ANALIZI.md` | çok katlı analiz: gereksinimler G1–G23, asansör, kapı, IMU, edge case'ler, V0–V5 |
+| `DECISION_LOG_eski_navigasyon.md` | geçersiz navigasyon kararları K16–K19 |
+| `docs/COK_KATLI_NAVIGASYON_ANALIZI.md` | çok katlı analiz: asansör, kapı, IMU, edge case'ler |
 | `docs/TEK_KAT_YOL_HARITASI.md` | tek kat S1–S5 planı, engel hafızası ve harita revizyonu tasarımı |
 | `docs/Navigation_learn.md` | kavram notları (twist_mux, costmap katmanları, filtreler, collision_monitor, AprilTag) |
 | `docs/slam_demo/` | demo saha talimatı ve sürüm notları |
 | `packages/slam_demo` | geçici haritalama + Nav2 demosu, pause köprüsü, karne/metrik araçları |
 | `packages/mission_manager`, `packages/elevator` | çok katlı görev ve asansör iskeletleri (mantık yazılmamış) |
+| `local_planner_cakismasi/` | geri gitmeyen BT, `overhang_scan.yaml`, `realsense_nav.yaml` |
 | `navigation_iskelet/` | engel hafızası, harita revizyonu, kat değişimi, lokalizasyon denetimi, tarama kapısı iskeletleri |

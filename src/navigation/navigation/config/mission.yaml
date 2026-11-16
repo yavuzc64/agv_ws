@@ -1,0 +1,29 @@
+# agv_mission (Python): BT yerine gecen ince gorev dugumu (tasarim 3.5, docs/ARAYUZ.md 2.7).
+# Hedef -> plan (planner_server) -> takip (controller_server) -> bekle / yeniden planla / kurtar / yardim.
+# "TAHMIN" degerler olcume dayanmaz, sahada ayarlanir.
+agv_mission:
+  ros__parameters:
+    goal_topic: "/goal_pose"                   # RViz "2D Goal Pose"; ayrica navigate_to_pose action'i
+    planner_id: "GridBased"                    # nav2_params.yaml planner_plugins
+    controller_id: "FollowPath"                # nav2_params.yaml controller_plugins
+    goal_checker_id: "general_goal_checker"
+    progress_checker_id: "progress_checker"
+    server_wait_s: 5.0                         # [s] action sunucusu bu surede yoksa hedef reddedilir
+    # Monitor STOPPED bildirirken beklenecek en uzun sure; dolarsa yeniden planlanir. controller_server
+    # progress_checker movement_time_allowance (60 s) bundan uzun olmali (test_config denetler).
+    blocked_timeout_s: 30.0                    # [s] TAHMIN
+    max_retries: 3                             # yeniden plan sayisi; asilirsa FAILED
+    retry_delay_s: 2.0                         # [s] yeniden planlamadan once bekleme
+    # Kurtarmadan sonra lokalizasyonun oturmasi: /amcl_pose kovaryansi bu esiklerin altina inmeli.
+    settle_max_xy_variance: 0.05               # [m^2] TAHMIN
+    settle_max_yaw_variance: 0.05              # [rad^2] TAHMIN
+    settle_timeout_s: 20.0                     # [s] dolarsa HELP
+    monitor_state_timeout_s: 1.0               # [s] monitor durumu bu surede gelmezse monitor yok sayilir
+    monitor_state_topic: "/agv_collision_monitor/state"
+    motion_health_topic: "/motion_health"
+    amcl_pose_topic: "/amcl_pose"
+    state_topic: "/agv_mission/state"          # agv_nav_msgs/MissionState, transient_local
+    light_topic: "/plc/light"                  # plc_driver; HELP'te help_light yakilir
+    buzzer_topic: "/plc/buzzer"
+    help_light: "red"
+    help_buzzer: true

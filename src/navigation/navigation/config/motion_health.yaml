@@ -1,0 +1,13 @@
+# agv_motion_health (kullanici, C++): takilma ve patinaj tespiti (tasarim 6.3).
+# Bu dosyada yalniz arayuz anahtarlari var (docs/ARAYUZ.md 2.4). CUSUM esikleri, egim esigi, v_ref kaynagi
+# gibi parametreleri dugumu yazan ekler; tasarim belgesi 6.6.
+agv_motion_health:
+  ros__parameters:
+    base_frame: "base_link"
+    wheel_odom_topic: "/wheel_odom"             # ham tekerlek odometrisi; EKF cikisi DEGIL
+    yaw_rate_topic: "/imu/yaw_rate"             # base_link yaw hizi, bias duzeltilmis (odom_fusion)
+    imu_topic: "/camera/camera/imu"             # ham ivme (egim); camera_imu_optical_frame
+    cmd_vel_topic: "/cmd_vel"                   # twist_mux cikisi: surucuye giden son komut
+    scan_topic: "/scan"                         # v_ref (on sektor menzil turevi)
+    diagnostics_topic: "/diagnostics"           # istege bagli motor akimi (motor_amps_ch1/ch2, 2 Hz)
+    output_topic: "/motion_health"              # agv_nav_msgs/MotionHealth
