@@ -1,0 +1,357 @@
+# Copyright 2026 agv
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Navigasyon gorevinin durum makinesi (ROS'suz); BT yerine gecer (tasarim 3.5).
+
+Makine olay alir ve yapilacak eylemlerin listesini dondurur; eylemleri dugum uygular. Boylece
+her gecis ROS olmadan denenebilir.
+"""
+
+from dataclasses import dataclass
+from enum import Enum, IntEnum
+from typing import List
+
+
+class TaskState(IntEnum):
+    """Gorev durumlari; degerler agv_nav_msgs/ManagerState TASK_* ile aynidir."""
+
+    NONE = 0
+    PLAN = 1
+    FOLLOW = 2
+    BLOCKED = 3
+    RETRY = 4
+    STUCK = 5
+    RECOVER = 6
+    SETTLE = 7
+    DONE = 8
+    FAILED = 9
+
+
+class Event(Enum):
+    """Gorev makinesine gelen olaylar."""
+
+    GOAL = 'goal'
+    PLAN_OK = 'plan_ok'
+    PLAN_FAILED = 'plan_failed'
+    FOLLOW_DONE = 'follow_done'
+    FOLLOW_FAILED = 'follow_failed'
+    MONITOR_STOPPED = 'monitor_stopped'
+    MONITOR_CLEAR = 'monitor_clear'
+    STUCK_DETECTED = 'stuck_detected'
+    RECOVER_OK = 'recover_ok'
+    RECOVER_FAILED = 'recover_failed'
+    LOCALIZED = 'localized'
+    TICK = 'tick'
+    CANCEL = 'cancel'
+
+
+class Action(Enum):
+    """Dugumun uygulayacagi eylemler."""
+
+    REQUEST_PLAN = 'request_plan'
+    START_FOLLOW = 'start_follow'
+    CANCEL_FOLLOW = 'cancel_follow'
+    START_RECOVERY = 'start_recovery'
+    CANCEL_RECOVERY = 'cancel_recovery'
+    SET_PROFILE_NAV = 'set_profile_nav'
+    SET_PROFILE_RECOVERY = 'set_profile_recovery'
+    CALL_HELP = 'call_help'
+
+
+ACTIVE_STATES = (TaskState.PLAN, TaskState.FOLLOW, TaskState.BLOCKED, TaskState.RETRY,
+                 TaskState.STUCK, TaskState.RECOVER, TaskState.SETTLE)
+"""Gorevin surdugu durumlar; DONE, FAILED ve NONE disindakiler."""
+
+FOLLOWING_STATES = (TaskState.FOLLOW, TaskState.BLOCKED)
+"""FollowPath action'inin acik oldugu durumlar."""
+
+
+@dataclass
+class TaskConfig:
+    """Gorev makinesinin ayarlari.
+
+    Attributes:
+        blocked_timeout_s: Monitor durdururken beklenecek en uzun sure [s]; dolunca yeniden plan.
+        max_retries: Yeniden plan sayisi; asilirsa gorev basarisiz olur.
+        retry_delay_s: Yeniden planlamadan once bekleme [s].
+        settle_timeout_s: Kurtarmadan sonra lokalizasyonun oturmasi icin en uzun sure [s].
+        recovery_available: agv_recovery sunucusu var mi; yoksa takilmada dogrudan yardim cagrilir.
+    """
+
+    blocked_timeout_s: float = 30.0
+    max_retries: int = 3
+    retry_delay_s: float = 2.0
+    settle_timeout_s: float = 20.0
+    recovery_available: bool = False
+
+
+class NavTaskFsm:
+    """Hedefe gitme gorevini yurutur: planla, izle, bekle, yeniden planla, kurtar.
+
+    Attributes:
+        config: Ayarlar; recovery_available calisirken degistirilebilir.
+        state: Gecerli durum.
+        retry_count: Bu hedef icin yapilan yeniden plan sayisi.
+        message: Son gecisin kisa aciklamasi.
+    """
+
+    def __init__(self, config: TaskConfig) -> None:
+        """Makineyi bos durumda kurar.
+
+        Args:
+            config: Ayarlar.
+        """
+        self.config = config
+        self.state = TaskState.NONE
+        self.retry_count = 0
+        self.message = ''
+        self._entered_s = 0.0
+
+    @property
+    def is_active(self) -> bool:
+        """Gorev suruyor mu."""
+        return self.state in ACTIVE_STATES
+
+    def handle(self, event: Event, now_s: float) -> List[Action]:
+        """Bir olayi isler ve uygulanacak eylemleri dondurur.
+
+        Args:
+            event: Gelen olay.
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Sirayla uygulanacak eylemler (bos olabilir).
+        """
+        if event is Event.GOAL:
+            return self._on_goal(now_s)
+        if event is Event.CANCEL:
+            return self._on_cancel(now_s)
+        handler = {
+            TaskState.PLAN: self._in_plan,
+            TaskState.FOLLOW: self._in_follow,
+            TaskState.BLOCKED: self._in_blocked,
+            TaskState.RETRY: self._in_retry,
+            TaskState.RECOVER: self._in_recover,
+            TaskState.SETTLE: self._in_settle,
+        }.get(self.state)
+        return handler(event, now_s) if handler else []
+
+    def _enter(self, state: TaskState, now_s: float, message: str) -> None:
+        """Yeni duruma gecer ve giris anini saklar.
+
+        Args:
+            state: Yeni durum.
+            now_s: Tekduze saat [s].
+            message: Gecisin aciklamasi.
+        """
+        self.state = state
+        self._entered_s = now_s
+        self.message = message
+
+    def _stop_actions(self) -> List[Action]:
+        """Gecerli durumda acik olan action'lari kapatan eylemleri dondurur.
+
+        Returns:
+            Iptal ve profil eylemleri.
+        """
+        if self.state in FOLLOWING_STATES:
+            return [Action.CANCEL_FOLLOW]
+        if self.state is TaskState.RECOVER:
+            return [Action.CANCEL_RECOVERY, Action.SET_PROFILE_NAV]
+        return []
+
+    def _on_goal(self, now_s: float) -> List[Action]:
+        """Yeni hedefi kabul eder; suren gorev varsa once onu keser.
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler; sonuncusu plan istegidir.
+        """
+        actions = self._stop_actions()
+        self.retry_count = 0
+        self._enter(TaskState.PLAN, now_s, 'yeni hedef')
+        return actions + [Action.REQUEST_PLAN]
+
+    def _on_cancel(self, now_s: float) -> List[Action]:
+        """Suren gorevi iptal eder (kol devraldi, ariza ya da operator).
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Acik action'lari kapatan eylemler.
+        """
+        if not self.is_active:
+            return []
+        actions = self._stop_actions()
+        self._enter(TaskState.NONE, now_s, 'gorev iptal edildi')
+        return actions
+
+    def _fail(self, now_s: float, message: str, needs_help: bool) -> List[Action]:
+        """Gorevi basarisiz bitirir.
+
+        Args:
+            now_s: Tekduze saat [s].
+            message: Basarisizlik nedeni.
+            needs_help: Operator yardimi gerekiyor mu.
+
+        Returns:
+            Yardim gerekiyorsa CALL_HELP.
+        """
+        self._enter(TaskState.FAILED, now_s, message)
+        return [Action.CALL_HELP] if needs_help else []
+
+    def _retry(self, now_s: float, message: str) -> List[Action]:
+        """Yeniden plan sayacini artirir; sinir asildiysa gorevi bitirir.
+
+        Args:
+            now_s: Tekduze saat [s].
+            message: Yeniden planin nedeni.
+
+        Returns:
+            Eylemler (burada her zaman bos; plan istegi bekleme dolunca verilir).
+        """
+        self.retry_count += 1
+        if self.retry_count > self.config.max_retries:
+            return self._fail(now_s, f'{message}; yeniden plan siniri asildi', needs_help=False)
+        self._enter(TaskState.RETRY, now_s, message)
+        return []
+
+    def _in_plan(self, event: Event, now_s: float) -> List[Action]:
+        """PLAN durumu: yol geldiyse izlemeye gecer.
+
+        Args:
+            event: Gelen olay.
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        if event is Event.PLAN_OK:
+            self._enter(TaskState.FOLLOW, now_s, 'yol izleniyor')
+            return [Action.START_FOLLOW]
+        if event is Event.PLAN_FAILED:
+            return self._fail(now_s, 'yol planlanamadi', needs_help=False)
+        return []
+
+    def _in_follow(self, event: Event, now_s: float) -> List[Action]:
+        """FOLLOW durumu: bitis, controller hatasi, monitor durdurmasi ve takilma.
+
+        Args:
+            event: Gelen olay.
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        if event is Event.FOLLOW_DONE:
+            self._enter(TaskState.DONE, now_s, 'hedefe ulasildi')
+            return []
+        if event is Event.FOLLOW_FAILED:
+            return self._retry(now_s, 'controller hata verdi')
+        if event is Event.MONITOR_STOPPED:
+            self._enter(TaskState.BLOCKED, now_s, 'engel: monitor durdurdu')
+            return []
+        if event is Event.STUCK_DETECTED:
+            return self._on_stuck(now_s)
+        return []
+
+    def _on_stuck(self, now_s: float) -> List[Action]:
+        """Takilma bildirimi: izlemeyi keser, kurtarmayi baslatir ya da yardim cagirir.
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        if not self.config.recovery_available:
+            return [Action.CANCEL_FOLLOW] + self._fail(
+                now_s, 'takilma: kurtarma dugumu yok', needs_help=True)
+        self._enter(TaskState.RECOVER, now_s, 'takilma: kurtarma manevrasi')
+        return [Action.CANCEL_FOLLOW, Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
+
+    def _in_blocked(self, event: Event, now_s: float) -> List[Action]:
+        """BLOCKED durumu: engel kalkarsa kesintisiz devam, sure dolarsa yeniden plan.
+
+        Args:
+            event: Gelen olay.
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        if event is Event.MONITOR_CLEAR:
+            self._enter(TaskState.FOLLOW, now_s, 'engel kalkti, devam')
+            return []
+        if event is Event.FOLLOW_DONE:
+            self._enter(TaskState.DONE, now_s, 'hedefe ulasildi')
+            return []
+        if event is Event.FOLLOW_FAILED:
+            return self._retry(now_s, 'controller hata verdi')
+        if event is Event.TICK and now_s - self._entered_s > self.config.blocked_timeout_s:
+            return [Action.CANCEL_FOLLOW] + self._retry(now_s, 'engel kalkmadi')
+        return []
+
+    def _in_retry(self, event: Event, now_s: float) -> List[Action]:
+        """RETRY durumu: bekleme dolunca yeniden plan ister.
+
+        Args:
+            event: Gelen olay.
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        if event is Event.TICK and now_s - self._entered_s >= self.config.retry_delay_s:
+            self._enter(TaskState.PLAN, now_s, f'yeniden plan {self.retry_count}')
+            return [Action.REQUEST_PLAN]
+        return []
+
+    def _in_recover(self, event: Event, now_s: float) -> List[Action]:
+        """RECOVER durumu: manevra bitince lokalizasyonun oturmasi beklenir.
+
+        Args:
+            event: Gelen olay.
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        if event is Event.RECOVER_OK:
+            self._enter(TaskState.SETTLE, now_s, 'kurtuldu, lokalizasyon bekleniyor')
+            return [Action.SET_PROFILE_NAV]
+        if event is Event.RECOVER_FAILED:
+            return [Action.SET_PROFILE_NAV] + self._fail(
+                now_s, 'kurtarma basarisiz', needs_help=True)
+        return []
+
+    def _in_settle(self, event: Event, now_s: float) -> List[Action]:
+        """SETTLE durumu: patinajdan sonra odometri yanlistir; poz oturmadan plan istenmez.
+
+        Args:
+            event: Gelen olay.
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        if event is Event.LOCALIZED:
+            self._enter(TaskState.PLAN, now_s, 'lokalizasyon oturdu, yeniden plan')
+            return [Action.REQUEST_PLAN]
+        if event is Event.TICK and now_s - self._entered_s > self.config.settle_timeout_s:
+            return self._fail(now_s, 'lokalizasyon oturmadi', needs_help=True)
+        return []

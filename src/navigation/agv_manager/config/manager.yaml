@@ -1,0 +1,106 @@
+# agv_manager: surec gruplari, navigasyon gorevi, sistem modu, isik ve siren (DECISION_LOG K22).
+# Manager her grubu cocuk surec olarak acar; grubun sagligi dort kuralla olculur: surec yasiyor mu,
+# required_nodes ROS grafinda mi, health_topics taze mi, lifecycle_managers aktif mi. Bozulan grup
+# kapatilip yeniden acilir; max_restarts asilirsa mod HELP olur ve operator onayi beklenir
+# (ros2 service call /agv_manager/acknowledge std_srvs/srv/Trigger).
+# Komutlarda $(share paket) ve ~ acilir. rcl bos listeyi reddeder: bos liste [""] yazilir.
+# "TAHMIN" degerler olcume dayanmaz, sahada ayarlanir.
+agv_manager:
+  ros__parameters:
+    groups: ["drive", "lidar", "camera_imu", "description", "localization", "navigation"]
+
+    # MOTOR: surucu, kol, twist_mux ve PLC. Hiz tavani normal_speed 0.30 m/s (sahada denenen en yuksek hiz).
+    drive:
+      command: ["ros2", "launch", "bringup", "manual_drive.launch.py", "mux:=true", "odom_tf:=false",
+                "normal_speed:=0.30", "boost_factor:=1.0"]
+      required_nodes: ["roboteq_driver", "udp_teleop", "twist_mux", "plc_driver"]
+      health_topics: ["/wheel_odom"]
+      health_timeout_s: 1.0         # [s] /wheel_odom 50 Hz
+      lifecycle_managers: [""]
+      startup_grace_s: 20.0
+      max_restarts: 3
+    lidar:
+      command: ["ros2", "launch", "hokuyo_bringup", "hokuyo.launch.py"]
+      required_nodes: ["urg_node"]
+      health_topics: ["/scan"]
+      health_timeout_s: 1.0         # [s] tarama periyodu 30 ms; ag gecikmesine pay
+      lifecycle_managers: [""]
+      startup_grace_s: 20.0
+      max_restarts: 5
+    camera_imu:
+      command: ["ros2", "launch", "realsense_bringup", "realsense.launch.py",
+                "config_file:=$(share realsense_bringup)/config/realsense_imu.yaml"]
+      required_nodes: ["camera"]
+      health_topics: ["/camera/camera/imu"]
+      health_timeout_s: 1.0
+      lifecycle_managers: [""]
+      startup_grace_s: 30.0         # [s] TAHMIN; kamera USB acilisi yavas olabilir
+      max_restarts: 5
+    description:
+      command: ["ros2", "launch", "description", "description.launch.py", "rviz:=false"]
+      required_nodes: ["robot_state_publisher"]
+      health_topics: [""]
+      lifecycle_managers: [""]
+      startup_grace_s: 15.0
+      max_restarts: 3
+    localization:
+      command: ["ros2", "launch", "localization", "localization.launch.py", "slam:=false"]
+      required_nodes: ["ekf_filter_node", "imu_preprocess"]
+      health_topics: ["/odometry/filtered"]
+      health_timeout_s: 1.0
+      lifecycle_managers: [""]
+      startup_grace_s: 30.0         # EKF, lidar ve IMU gelmeden cikis vermez
+      max_restarts: 3
+    # Harita ve maskeler burada verilir. Maske editoru baska dalda; simdilik bos (dummy) maskeler
+    # kullanilir (ros2 run navigation make_blank_mask ~/agv_ws/maps/deneme_4.yaml ile uretildi).
+    navigation:
+      command: ["ros2", "launch", "navigation", "navigation.launch.py", "map:=~/agv_ws/maps/deneme_4.yaml",
+                "keepout_mask:=~/agv_ws/maps/masks/deneme_4_keepout.yaml",
+                "speed_mask:=~/agv_ws/maps/masks/deneme_4_speed.yaml"]
+      required_nodes: ["map_server", "amcl", "planner_server", "controller_server", "agv_collision_monitor"]
+      health_topics: [""]
+      lifecycle_managers: ["lifecycle_manager_localization", "lifecycle_manager_navigation"]
+      startup_grace_s: 60.0         # [s] TAHMIN; costmap'ler TF ve harita bekler
+      unhealthy_grace_s: 5.0        # lifecycle sorgusu 2 s'de bir; tek kacan cevap grubu dusurmesin
+      max_restarts: 3
+
+    # Navigasyon gorevi (tasarim 3.5).
+    planner_id: "GridBased"                    # nav2_params.yaml planner_plugins
+    controller_id: "FollowPath"                # /goal_pose ve navigate_to_pose icin profil
+    goal_checker_id: "general_goal_checker"
+    progress_checker_id: "progress_checker"
+    elevator_controller_id: "ElevatorApproach" # /agv_manager/elevator_goal icin profil
+    elevator_goal_checker_id: "precise_goal_checker"
+    # Monitor STOPPED bildirirken beklenecek en uzun sure; dolarsa yeniden planlanir. controller_server
+    # progress_checker movement_time_allowance (60 s) bundan uzun olmali.
+    blocked_timeout_s: 30.0                    # [s] TAHMIN
+    max_retries: 3
+    retry_delay_s: 2.0                         # [s]
+    settle_timeout_s: 20.0                     # [s] dolarsa HELP
+    settle_max_xy_variance: 0.05               # [m^2] TAHMIN
+    settle_max_yaw_variance: 0.05              # [rad^2] TAHMIN
+    monitor_state_timeout_s: 1.0               # [s] monitor durumu bu surede gelmezse monitor yok sayilir
+    motion_health_timeout_s: 1.0               # [s]
+    # Kol komutu geldikten sonra bu kadar sure MANUAL kalinir ve otonom gorev iptal edilir; gorev
+    # kendiliginden surmez, yeni hedef gerekir.
+    teleop_hold_s: 2.0                         # [s]
+    lifecycle_poll_s: 2.0                      # [s]
+
+    # Cevre birimleri: komutlar yalniz manager'dan gider. Isik adlari plc_driver'inkilerdir
+    # (red, green, blue, white, off, '+' ile birlesir). Renk secimleri TAHMIN: "far" ve "siren"in
+    # PLC'deki karsiligi belgelenmedi (docs/hardware.md); kullanici teyit edince guncellenir.
+    # Siren icin bringup/config/plc.yaml enable_buzzer: true olmalidir.
+    light_boot: "blue"
+    light_idle: "green"
+    light_manual: "white"
+    light_navigating: "green+blue"
+    light_recovering: "red+green"
+    light_help: "red"
+    light_fault: "red+blue"
+    buzzer_boot: false
+    buzzer_idle: false
+    buzzer_manual: false
+    buzzer_navigating: false
+    buzzer_recovering: false
+    buzzer_help: true
+    buzzer_fault: false
