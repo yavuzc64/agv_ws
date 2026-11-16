@@ -11,6 +11,7 @@ find_package(ament_cmake REQUIRED)
 
 add_library(${PROJECT_NAME} SHARED
   src/arc_collision.cpp
+  src/cusum.cpp
   src/geometry.cpp
   src/path_handler.cpp
   src/pivot_controller.cpp

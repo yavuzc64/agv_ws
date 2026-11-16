@@ -106,6 +106,7 @@ class ManagerNode(Node):
         self.monitor_seen_s = float('-inf')
         self.stuck_class = 0
         self.stuck_seen_s = float('-inf')
+        self.was_stuck = False
         self.is_localized = False
         self.last_peripheral = None
         self.last_peripheral_s = float('-inf')
@@ -154,6 +155,7 @@ class ManagerNode(Node):
         self._declare('settle_max_yaw_variance', 0.05, 'Oturmus sayilan yaw varyansi [rad^2]')
         self._declare('monitor_state_timeout_s', 1.0, 'Monitor durumu bayatlama suresi [s]')
         self._declare('motion_health_timeout_s', 1.0, 'motion_health bayatlama suresi [s]')
+        self._declare('stuck_action_enabled', False, 'Takilma bildirimi gorevi kessin mi')
         self._declare('teleop_hold_s', 2.0, 'Son kol komutundan sonra MANUAL kalma suresi [s]')
         self._declare('lifecycle_poll_s', 2.0, 'Lifecycle yoneticisi sorgu araligi [s]')
         self._declare('goal_topic', '/goal_pose', 'Hedef konusu (RViz 2D Goal Pose)')
@@ -653,7 +655,14 @@ class ManagerNode(Node):
         elif self.task.state is TaskState.BLOCKED and not is_stopped:
             self.dispatch(Event.MONITOR_CLEAR)
         health_fresh = now_s - self.stuck_seen_s < self._value('motion_health_timeout_s')
-        if self.task.state is TaskState.FOLLOW and health_fresh and self.stuck_class != 0:
+        is_stuck = health_fresh and self.stuck_class != 0
+        if is_stuck != self.was_stuck:
+            self.was_stuck = is_stuck
+            self.get_logger().warning(
+                f'motion_health sinifi: {self.stuck_class if is_stuck else 0} '
+                f'(gorev {self.task.state.name})')
+        if (self.task.state is TaskState.FOLLOW and is_stuck
+                and self._value('stuck_action_enabled')):
             self.dispatch(Event.STUCK_DETECTED)
         if self.task.state is TaskState.SETTLE and self.is_localized:
             self.dispatch(Event.LOCALIZED)
@@ -693,6 +702,8 @@ class ManagerNode(Node):
         state.group_states = [int(self.supervisor.state(name)) for name in self.supervisor.names]
         state.group_restarts = [self.supervisor.restarts(name) for name in self.supervisor.names]
         state.message = self.system.help_reason or self.task.message
+        if self.was_stuck:
+            state.message += f' [motion_health sinifi {self.stuck_class}]'
         self.state_pub.publish(state)
 
     def shut_down(self) -> None:

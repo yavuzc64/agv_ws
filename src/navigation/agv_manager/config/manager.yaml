@@ -57,7 +57,8 @@ agv_manager:
       command: ["ros2", "launch", "navigation", "navigation.launch.py", "map:=~/agv_ws/maps/deneme_4.yaml",
                 "keepout_mask:=~/agv_ws/maps/masks/deneme_4_keepout.yaml",
                 "speed_mask:=~/agv_ws/maps/masks/deneme_4_speed.yaml"]
-      required_nodes: ["map_server", "amcl", "planner_server", "controller_server", "agv_collision_monitor"]
+      required_nodes: ["map_server", "amcl", "planner_server", "controller_server", "agv_collision_monitor",
+                       "agv_motion_health"]
       health_topics: [""]
       lifecycle_managers: ["lifecycle_manager_localization", "lifecycle_manager_navigation"]
       startup_grace_s: 60.0         # [s] TAHMIN; costmap'ler TF ve harita bekler
@@ -81,6 +82,10 @@ agv_manager:
     settle_max_yaw_variance: 0.05              # [rad^2] TAHMIN
     monitor_state_timeout_s: 1.0               # [s] monitor durumu bu surede gelmezse monitor yok sayilir
     motion_health_timeout_s: 1.0               # [s]
+    # agv_motion_health takilma bildirince: false iken manager yalniz gunluge yazar ve
+    # /agv_manager/state mesajina ekler (saha testinde yanlis alarm orani olculur). true iken izlemeyi
+    # keser, agv_recovery varsa kurtarma baslatir, yoksa yardim cagirir. Yanlis alarm orani bilinmeden acma.
+    stuck_action_enabled: false
     # Kol komutu geldikten sonra bu kadar sure MANUAL kalinir ve otonom gorev iptal edilir; gorev
     # kendiliginden surmez, yeni hedef gerekir.
     teleop_hold_s: 2.0                         # [s]
