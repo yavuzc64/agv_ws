@@ -17,8 +17,9 @@
 from pathlib import Path
 
 from navigation.core.process_stats import (
-    compute_label_usage, DEFAULT_PATTERNS, parse_cpu_jiffies, parse_rss_bytes, parse_system_jiffies,
-    parse_used_memory_bytes, ProcessSnapshot, system_cpu_percent, take_snapshots, UsageSummary)
+    compute_label_usage, DEFAULT_PATTERNS, parse_cpu_jiffies, parse_rss_bytes,
+    parse_system_jiffies, parse_used_memory_bytes, ProcessSnapshot, system_cpu_percent,
+    take_snapshots, UsageSummary)
 from navigation.tools.resource_monitor import build_parser, format_summary, format_table
 
 PAGE_SIZE = 4096

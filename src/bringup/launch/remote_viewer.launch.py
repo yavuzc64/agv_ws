@@ -13,7 +13,7 @@ yuklenir, bu yuzden laptopta description paketi derli ve source edilmis olmalidi
     export ROS_STATIC_PEERS=<robotun IP'si>
     ros2 launch bringup remote_viewer.launch.py
     ros2 launch bringup remote_viewer.launch.py view:=mapping
-    ros2 launch bringup remote_viewer.launch.py view:=nav2   # slam_demo nav2_demo: harita, costmap, plan, AMCL
+    ros2 launch bringup remote_viewer.launch.py view:=nav2   # navigation.launch.py: harita, costmap, plan, AMCL
     ros2 launch bringup remote_viewer.launch.py view:=kayit  # rota_kaydi.launch.py: harita + 2D Pose Estimate
 """
 import os
@@ -74,7 +74,7 @@ def _check_topics(context, required_topics=(), *args, **kwargs):
     if missing:
         logger.warning(
             "Robotun topic'leri gorunmuyor (%s). Kontrol: robotta full_stack (haritalamada "
-            "slam_demo ekf_mapping) calisiyor mu, "
+            "localization slam:=true) calisiyor mu, "
             "ROS_DOMAIN_ID robotla ayni mi, ROS_STATIC_PEERS robotun IP'sini gosteriyor mu, "
             "ag baglantisi var mi (ping)." % ", ".join(missing)
         )

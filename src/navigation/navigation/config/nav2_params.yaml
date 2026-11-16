@@ -1,10 +1,10 @@
-# Tek kat Nav2 ayari. Degerler slam_demo/config/nav2_params.yaml (K16 demosu) uzerine kuruludur;
+# Tek kat Nav2 ayari. Degerler archive/nav2_archive/packages/slam_demo/config/nav2_params.yaml (K16 demosu) uzerine kuruludur;
 # demodan farklari: geri gitme yok (G9), iki ayri lifecycle grubu (analiz 12.2), cmd_vel Twist tipinde
 # (surucu Twist bekler, 12.3/3), BT yolu launch'tan gelir.
 # Nav2 cikisi launch'ta cmd_vel_topic argumanina yonlendirilir; twist_mux gelince /cmd_vel_nav olur.
 # Hiz tavani 0.30 m/s: haritalamada kullanilan hiz, bu robotla Nav2'de denenmis baska hiz yok.
 # Sinirlari surucu uygular (linear_accel/decel); velocity_smoother kullanilmaz (cift ivme siniri, 12.3/4).
-# "OLCULECEK" ve "DOGRULANACAK" etiketleri docs/COK_KATLI_NAVIGASYON_ANALIZI.md'deki anlamdadir.
+# "OLCULECEK" ve "DOGRULANACAK" etiketleri archive/nav2_archive/docs/COK_KATLI_NAVIGASYON_ANALIZI.md'deki anlamdadir.
 
 # Iki grup birbirini dusurmez: lokalizasyon (harita + AMCL) ve navigasyon (planlayici, kontrolcu...).
 lifecycle_manager_localization:
@@ -69,7 +69,7 @@ global_costmap:
       # costmap'e islenir (static_layer haritayi, diger katmanlar canli engeli tasir).
       # TODO(yavuz): keepout_filter ve speed_filter (serit bolgeleri; analiz G15, 12.3/6) kat maskesiyle eklenecek
       # TODO(yavuz): overlay_layer (ikinci StaticLayer, map_topic /nav_overlay, use_maximum): kalici engel
-      # hafizasi, obstacle_memory dugumu yazilinca (docs/TEK_KAT_YOL_HARITASI.md S4). /map'e dokunmaz.
+      # hafizasi, obstacle_memory dugumu yazilinca (archive/nav2_archive/docs/TEK_KAT_YOL_HARITASI.md S4). /map'e dokunmaz.
       plugins: ["static_layer", "lidar_layer", "overhang_layer", "inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"

@@ -14,7 +14,8 @@
 
 """Surec basina CPU ve bellek olcumu (ROS'suz): /proc dosyalarini ayristirir.
 
-Kaynak: docs/TEK_KAT_YOL_HARITASI.md S1 madde 2.7 ve 3. CPU yuzdesi, iki olcum arasindaki
+Kaynak: archive/nav2_archive/docs/TEK_KAT_YOL_HARITASI.md S1 madde 2.7 ve 3.
+CPU yuzdesi, iki olcum arasindaki
 utime+stime jiffy farkinin gecen sure ve CLK_TCK'ya bolunmesidir; 100 yuzde bir cekirdegin tamami
 demektir. Bellek olarak RSS (fiziksel RAM'de duran sayfalar) okunur; VSZ (ayrilan sanal alan) RAM
 kullanimini gostermez ve bu yuzden kullanilmaz.

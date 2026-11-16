@@ -1,9 +1,8 @@
 navigation
 
-BLUF: Tek kat Nav2 yığını (map_server, AMCL, planner, controller, geri gitmeyen davranış ağacı);
-slam_demo/nav2_demo'nun kalıcı karşılığı. Sürücü, sensörler ve EKF bu pakette yok. Durum: lifecycle
-grupları sahte TF ile açıldı (domain 94); robotla sürüş ve hedefe ulaşma henüz denenmedi. Kat
-yöneticisi ve tarama kapısı TODO'lu iskelet.
+BLUF: Tek kat Nav2 yığını (map_server, AMCL, planner, controller, geri gitmeyen davranış ağacı),
+rota kaydı ve CPU/bellek izleyici. Sürücü, sensörler ve EKF bu pakette yok. Durum: lifecycle
+grupları sahte TF ile açıldı (domain 94); robotla sürüş ve hedefe ulaşma henüz denenmedi.
 
 HIZLI BAŞLANGIÇ
   ros2 launch navigation navigation.launch.py map:=/home/agv/agv_ws/maps/deneme_4.yaml
@@ -52,9 +51,10 @@ KISITLAR
   ölçülmedi (S1). AMCL haritası yalnız lidardan; D455 yalnız costmap'e işlenir.
   twist_mux (bringup, mux:=true) yalnız sahte yayıncılarla denendi, robotla değil; cmd_vel_topic:=/cmd_vel_nav
   vermezsen Nav2 mux'u atlayıp /cmd_vel'e yazar. respawn ve
-  attempt_respawn_reconnection denenmedi. Keepout filtresi, kat yöneticisi, tarama kapısı TODO.
+  attempt_respawn_reconnection denenmedi. Keepout filtresi TODO. Kat yöneticisi, tarama kapısı ve engel
+  hafızası iskeletleri archive/nav2_archive/navigation_iskelet/ altında (K20).
 
 AYRINTI
   docs/ROTA_KAYDI.md   rota kaydı: ssh + laptop RViz komutları, sürüş sırası (motorlu adım)
-  ../../../docs/COK_KATLI_NAVIGASYON_ANALIZI.md   gereksinimler, mimari, kat değişimi (Bölüm 6, 12)
-  ../../../docs/TEK_KAT_YOL_HARITASI.md   tek kat 5 adımlı plan (S1-S5), CPU önlemleri
+  ../../../docs/NAVIGASYON_TEMEL_VERILER.md   sürüş ve navigasyon temel verileri (tek dosya)
+  ../../../archive/nav2_archive/docs/   eski analiz ve yol haritası (arşiv)

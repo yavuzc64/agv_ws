@@ -14,7 +14,8 @@
 
 """Surec basina CPU ve RSS'i periyodik tablo ve CSV olarak yazan komut satiri araci.
 
-Kaynak: docs/TEK_KAT_YOL_HARITASI.md S1 madde 2.7 ve 3 (taban olcumu, oneri: kalici CPU yuzde 70
+Kaynak: archive/nav2_archive/docs/TEK_KAT_YOL_HARITASI.md S1 madde 2.7 ve 3
+(taban olcumu, oneri: kalici CPU yuzde 70
 altinda). ROS gerekmez, yalniz /proc okunur. Kullanim:
     ros2 run navigation resource_monitor --interval 2 --csv ~/agv_ws/test_logs/cpu_taban.csv
 Cikista (Ctrl-C ya da --duration) etiket basina ortalama ve tepe ozeti basilir.

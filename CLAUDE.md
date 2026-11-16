@@ -16,7 +16,7 @@
 - Chat and docs in Turkish; code, comments' identifiers and commit messages follow CONVENTIONS.md.
 
 ## Current state
-- Multi-floor navigation (analysis: `docs/COK_KATLI_NAVIGASYON_ANALIZI.md`, decision K17): `src/navigation/{navigation,mission_manager,elevator}`. Only `navigation` (single-floor Nav2 launch + params) runs; the rest are TODO skeletons. Not yet driven on the real robot.
+- Navigation is being re-planned (K20). Base data for the new plan: `docs/NAVIGASYON_TEMEL_VERILER.md`. Old plans, demos (`slam_demo`) and skeletons (`mission_manager`, `elevator`) are in `archive/nav2_archive/`. `src/navigation/navigation` keeps the single-floor Nav2 launch + params, route recording and resource monitor; not yet driven on the real robot.
 - `odom_calibration`, `odom_fusion` conform to CONVENTIONS.md; `udp_teleop` and `roboteq_driver` do not yet (do not touch unless asked).
 - EKF (wheel + D455 gyro, `localization` + `odom_fusion`) runs offline and standing still only; not yet validated while driving (field plan: `src/localization/odom_fusion/docs/SAHA_KOSUSU.md`). `slip_gate` (adaptive:=true) is off by default and tested on synthetic slip only. Lesson: `docs/EKF_ile_Odom_dersi.html`.
 - Unknown (ask when needed): remaining OLCULECEK entries in `src/description/config/robot.yaml`. Lidar yaw/pitch and camera yaw are 0 (user, 2026-11-10); camera pitch +1 deg. Hokuyo IP is in `hokuyo.yaml`, RealSense serial_no (146222250066) in `realsense.yaml`; `urg_node` connects and streams from the UAM-05LP-T301, data quality not yet measured.

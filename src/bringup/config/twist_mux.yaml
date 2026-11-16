@@ -1,6 +1,6 @@
 # twist_mux: kol, manevra ve Nav2 hiz komutlarindan en yuksek oncelikli aktif olani /cmd_vel'e iletir.
 # Kullanim: manual_drive.launch.py mux:=true (udp_teleop cikisi /cmd_vel_teleop'a yonlenir, Nav2 icin
-# navigation.launch.py cmd_vel_topic:=/cmd_vel_nav verilir). docs/TEK_KAT_YOL_HARITASI.md S3.
+# navigation.launch.py cmd_vel_topic:=/cmd_vel_nav verilir). archive/nav2_archive/docs/TEK_KAT_YOL_HARITASI.md S3.
 # Konu adlari mutlak yazilir; baska bir isim alani (namespace) altinda calisirsa kaymasin.
 twist_mux:
   ros__parameters:

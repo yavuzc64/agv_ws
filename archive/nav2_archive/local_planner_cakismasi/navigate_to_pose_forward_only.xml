@@ -1,9 +1,9 @@
 <!--
   nav2_bt_navigator 1.3.13 varsayilan "navigate_to_pose_w_replanning_and_recovery.xml" agacindan
   turetildi; tek fark RoundRobin'den BackUp kurtarmasinin cikarilmasidir (G9: robot daima ileri,
-  arka tarafi sensorler gormuyor; docs/COK_KATLI_NAVIGASYON_ANALIZI.md 12.3/1).
+  arka tarafi sensorler gormuyor; archive/nav2_archive/docs/COK_KATLI_NAVIGASYON_ANALIZI.md 12.3/1).
   Kurtarma sirasi: costmap temizligi, yerinde donus, bekleme. Basarisizlikta hedef reddedilir ve
-  gorev yoneticisi HELP durumuna gecer (TODO(yavuz): mission_manager yazilinca).
+  gorev yoneticisi HELP durumuna gecer (TODO(yavuz): gorev yoneticisi yazilinca).
 -->
 <root BTCPP_format="4" main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">

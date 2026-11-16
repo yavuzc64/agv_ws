@@ -32,7 +32,7 @@ MAPPING_ACTIVE = 'mapping'
 MAPPING_PAUSED = 'paused'
 MAPPING_UNKNOWN = 'unknown'
 MAPPING_STATES = (MAPPING_ACTIVE, MAPPING_PAUSED, MAPPING_UNKNOWN)
-"""/mapping/state degerleri; slam_demo/mapping_pause.py ile ayni olmali."""
+"""/mapping/state degerleri; arsivdeki slam_demo/mapping_pause.py ile ayni olmali."""
 
 
 @dataclass(frozen=True)

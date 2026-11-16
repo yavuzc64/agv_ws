@@ -37,7 +37,8 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 REAL_ROBOT_DOMAIN = '42'
-# docs/TEK_KAT_YOL_HARITASI.md S1 madde 4 listesi + /initialpose (RViz'de verilen baslangic ve
+# archive/nav2_archive/docs/TEK_KAT_YOL_HARITASI.md S1 madde 4 listesi
+# + /initialpose (RViz'de verilen baslangic ve
 # bitis pozu) ve /amcl_pose (rota_kaydi.launch.py'deki canli AMCL, S2'de karsilastirma referansi)
 DEFAULT_TOPICS = ('/scan /scan_overhang /odometry/filtered /wheel_odom /tf /tf_static '
                   '/cmd_vel /diagnostics /initialpose /amcl_pose')
