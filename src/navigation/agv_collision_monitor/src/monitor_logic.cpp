@@ -64,20 +64,27 @@ MonitorOutput MonitorLogic::step(const MonitorInput & input)
   const ProfileParams & profile =
     input.profile == Profile::RECOVERY ? params_.recovery : params_.nav;
   const Twist2D command = applyProfile(input.command, profile);
+  // Yerinde donuste robot ilerlemez; carpisma yalniz govdenin supurdugu alanda olur. PLC sasinin
+  // sekizgenine gore algiladigi icin donus, profil ne olursa olsun sekizgen + PLC seviyesindeki
+  // paylarla (recovery govdesi) denetlenir: PLC mesafesinde carpisma yoksa robot doner.
+  const bool is_pivot = params_.pivot_uses_recovery_body &&
+    std::abs(command.linear_mps) < params_.pivot_linear_threshold_mps &&
+    std::abs(input.measured.linear_mps) < params_.pivot_linear_threshold_mps;
+  const ProfileParams & geometry = is_pivot ? params_.recovery : profile;
   // Toplam gecikme: taramanin yasi + islem ve surucu gecikmesi. Tarama ag uzerinden gec
   // geldiginde monitor kendiliginden daha temkinli olur (tasarim 5.4).
   const double reaction_time_s = input.scan_age_s + params_.actuation_delay_s;
-  inflated_footprint_ = buildFootprint(profile, input.measured, reaction_time_s);
+  inflated_footprint_ = buildFootprint(geometry, input.measured, reaction_time_s);
   std::vector<Point2D> points;
   std::vector<Point2D> band_points;
-  splitBandPoints(removeBodyPoints(input.points, profile.body), points, band_points);
+  splitBandPoints(removeBodyPoints(input.points, geometry.body), points, band_points);
 
   const CriticalTime commanded = agv_nav_core::findCriticalTime(
     points, command, inflated_footprint_, params_.arc, params_.min_points);
   const CriticalTime measured = agv_nav_core::findCriticalTime(
     points, input.measured, inflated_footprint_, params_.arc, params_.min_points);
   const BandResult band =
-    evaluateBandPoints(band_points, profile, command, input.measured, reaction_time_s);
+    evaluateBandPoints(band_points, geometry, command, input.measured, reaction_time_s);
   const double command_scale = agv_nav_core::computeMaxScale(
     commanded.time_s, command, params_.decel_mps2, params_.angular_decel_rad_s2,
     reaction_time_s);

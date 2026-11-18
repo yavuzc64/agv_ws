@@ -117,6 +117,12 @@ void CollisionMonitorNode::declareParameters()
   declareDouble(*this, "recovery_margin_front", 0.05, "recovery profili on pay [m]", 0.0, 2.0);
   declareDouble(*this, "recovery_margin_rear", 0.03, "recovery profili arka pay [m]", 0.0, 2.0);
   declareDouble(*this, "recovery_margin_side", 0.03, "recovery profili yan pay [m]", 0.0, 2.0);
+  declarePlain<bool>(
+    *this, "pivot_uses_recovery_body", true,
+    "Yerinde donus her profilde sekizgen govde ve recovery paylariyla denetlensin");
+  declareDouble(
+    *this, "pivot_linear_threshold", 0.05, "Bunun altindaki dogrusal hiz yerinde donus sayilir [m/s]",
+    0.0, 0.5);
   declareDouble(
     *this, "escape_margin", 0.03, "Pay bandindan kacarken gecerli sert pay [m]", 0.0, 0.5);
   declareDouble(
@@ -143,6 +149,8 @@ MonitorParams CollisionMonitorNode::readMonitorParams()
   params.assumed_obstacle_speed_mps = get_parameter("assumed_obstacle_speed").as_double();
   params.min_points = static_cast<std::size_t>(get_parameter("min_points").as_int());
   params.escape_margin_m = get_parameter("escape_margin").as_double();
+  params.pivot_uses_recovery_body = get_parameter("pivot_uses_recovery_body").as_bool();
+  params.pivot_linear_threshold_mps = get_parameter("pivot_linear_threshold").as_double();
   params.escape_approach_tolerance_mps = get_parameter("escape_approach_tolerance").as_double();
   params.arc.horizon_s = get_parameter("sigma_horizon").as_double();
   params.governor = {

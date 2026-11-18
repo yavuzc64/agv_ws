@@ -448,7 +448,11 @@ class ManagerNode(Node):
             return
         error_msg = wrapped.result.error_msg
         self.get_logger().warning(f'follow_path basarisiz ({wrapped.result.error_code}): {error_msg}')
-        if 'BOXED_IN' in error_msg and self._value('boxed_in_recovery_enabled'):
+        # Jazzy controller_server error_msg'i doldurmuyor; agv_local_planner kose kilidini
+        # ControllerTimedOut ile bildirir, burada sonuc kodundan taninir.
+        is_boxed_in = (wrapped.result.error_code == FollowPath.Result.CONTROLLER_TIMED_OUT
+                       or 'BOXED_IN' in error_msg)
+        if is_boxed_in and self._value('boxed_in_recovery_enabled'):
             self.dispatch(Event.BOXED_IN)
         else:
             self.dispatch(Event.FOLLOW_FAILED)

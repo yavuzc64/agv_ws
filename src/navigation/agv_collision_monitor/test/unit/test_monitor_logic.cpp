@@ -46,6 +46,8 @@ MonitorParams makeParams()
     true, 0.2, agv_nav_core::makeOctagonPolygon(0.60, 0.65, 0.285, 0.36), 0.05, 0.03, 0.03};
   params.escape_margin_m = 0.03;
   params.escape_approach_tolerance_mps = 0.01;
+  params.pivot_uses_recovery_body = true;
+  params.pivot_linear_threshold_mps = 0.05;
   return params;
 }
 
@@ -216,8 +218,8 @@ TEST(MonitorLogic, BandPointBlocksForwardButNotFreePivot)
   }
 }
 
-/** Duz govdenin kosesine carpacak donus durur; ayni yerde sekizgen (kurtarma) govde doner. */
-TEST(MonitorLogic, RecoveryOctagonClearsWhereBoxCannot)
+/** Dikdortgen kosesine carpacak donus: yerinde donus her profilde sekizgenle denetlenir ve gecer. */
+TEST(MonitorLogic, PivotUsesOctagonInEveryProfile)
 {
   // r = 0.42: dikdortgen kose yaricapi (0.442) icinde, sekizgen (0.372 + pay) disinda.
   const std::vector<Point2D> corner{{0.0, 0.42}, {0.01, 0.42}, {-0.01, 0.42}};
@@ -225,21 +227,25 @@ TEST(MonitorLogic, RecoveryOctagonClearsWhereBoxCannot)
   input.points = corner;
   input.dt_s = 0.05;
   input.command = {0.0, 0.5};
-  MonitorLogic nav(makeParams());
-  EXPECT_TRUE(std::isfinite(runSteps(nav, input, 40).time_to_collision_s));
-  input.profile = Profile::RECOVERY;
-  MonitorLogic recovery(makeParams());
-  const MonitorOutput output = runSteps(recovery, input, 40);
-  EXPECT_EQ(output.status, MonitorStatus::NOMINAL);
-  EXPECT_TRUE(std::isinf(output.time_to_collision_s));
+  MonitorParams box_only = makeParams();
+  box_only.pivot_uses_recovery_body = false;
+  MonitorLogic box(box_only);
+  EXPECT_TRUE(std::isfinite(runSteps(box, input, 40).time_to_collision_s));
+  for (const Profile profile : {Profile::NAV, Profile::RECOVERY}) {
+    input.profile = profile;
+    MonitorLogic logic(makeParams());
+    const MonitorOutput output = runSteps(logic, input, 40);
+    EXPECT_EQ(output.status, MonitorStatus::NOMINAL);
+    EXPECT_TRUE(std::isinf(output.time_to_collision_s));
+  }
 }
 
-/** Bantta olsa bile sert paya carpacak donus (kose supurme yaricapinin icinde) durdurulur. */
+/** Sekizgenin pah kosesinin supurdugu alandaki engel yerinde donusu yine durdurur. */
 TEST(MonitorLogic, EscapePivotStillChecksRealBody)
 {
   MonitorLogic logic(makeParams());
   MonitorInput input;
-  input.points = {{0.31, 0.33}, {0.315, 0.335}, {0.32, 0.33}};
+  input.points = {{0.20, 0.31}, {0.205, 0.305}, {0.195, 0.315}};
   input.command = {0.0, 0.5};
   input.dt_s = 0.05;
   EXPECT_EQ(runSteps(logic, input, 40).status, MonitorStatus::STOPPED);

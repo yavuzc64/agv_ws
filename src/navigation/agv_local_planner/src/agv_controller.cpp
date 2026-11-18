@@ -379,7 +379,9 @@ Twist2D AgvController::guardAgainstCostmap(const Twist2D & command, const StepCo
   blocked_elapsed_s_ += control_period_s_;
   if (blocked_elapsed_s_ > params_.blocked_timeout_s) {
     blocked_elapsed_s_ = 0.0;
-    throw nav2_core::NoValidControl("yol tikali: footprint olumcul hucreye giriyor");
+    // NoValidControl controller_server'da failure_tolerance icinde yutulur ve gorev hic dusmez;
+    // FailedToMakeProgress action'i bitirir, agv_manager yeniden planlar.
+    throw nav2_core::FailedToMakeProgress("yol tikali: footprint olumcul hucreye giriyor");
   }
   return {};
 }
@@ -439,10 +441,12 @@ void AgvController::updatePivotDirection(TrackingState state, const StepContext 
   ++pivot_flip_count_;
   remaining_at_flip_m_ = remaining_m;
   if (params_.boxed_in_flips > 0 && pivot_flip_count_ >= params_.boxed_in_flips) {
-    // Iki yonde de donus kesiliyor: robot iki engel arasinda salinir. Izleme burada biter;
-    // agv_manager "BOXED_IN" mesajini gorunce sekizgen govdeyle donus kurtarmasi baslatir.
+    // Iki yonde de donus kesiliyor: robot iki engel arasinda salinir. Izleme burada biter.
+    // ControllerTimedOut secildi: controller_server NoValidControl'u failure_tolerance boyunca
+    // yutar ve Jazzy'de sonucun error_msg alanini doldurmaz. agv_manager kose kilidini sonuc
+    // kodundan (CONTROLLER_TIMED_OUT, 107) tanir ve donus kurtarmasi baslatir.
     pivot_flip_count_ = 0;
-    throw nav2_core::NoValidControl("BOXED_IN: pivot iki yonde de engelleniyor");
+    throw nav2_core::ControllerTimedOut("BOXED_IN: pivot iki yonde de engelleniyor");
   }
   const double current_direction = last_command_.angular_rad_s > 0.0 ? 1.0 : -1.0;
   pivot_direction_ = -current_direction;

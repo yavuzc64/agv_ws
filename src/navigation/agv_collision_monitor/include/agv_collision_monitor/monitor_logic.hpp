@@ -56,6 +56,10 @@ struct MonitorParams
   double escape_margin_m{0.0};
   /** Pay bandindaki noktaya bundan hizli yaklasan komut durdurulur [m/s]. */
   double escape_approach_tolerance_mps{0.0};
+  /** true: yerinde donus hangi profilde olursa olsun recovery govdesi ve paylariyla denetlenir. */
+  bool pivot_uses_recovery_body{true};
+  /** Komut ve olculen dogrusal hiz bunun altindaysa hareket yerinde donus sayilir [m/s]. */
+  double pivot_linear_threshold_mps{0.05};
   agv_nav_core::ArcParams arc;            /**< Carpisma suresi ayarlari. */
   agv_nav_core::GovernorParams governor;  /**< Olcek histerezisi. */
   ProfileParams nav;                      /**< Normal surus profili. */
