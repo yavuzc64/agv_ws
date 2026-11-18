@@ -81,9 +81,17 @@ agv_manager:
     navigation_lifecycle_manager: "lifecycle_manager_navigation"
     localization_lifecycle_manager: "lifecycle_manager_localization"
     startup_retry_s: 5.0                       # [s]
+    # Kayitli poz once lidar taramasiyla haritaya oturtulur: noktalarin pose_restore_min_match orani
+    # pose_match_tolerance_m icinde duvara dusmezse poz verilmez, RViz'den beklenir (AMCL dururken
+    # guncellenmedigi icin kovaryansi dogrulugu gostermez).
+    # Dosyada kat basina yalniz son poz tutulur (ustune yazilir); pose_restore_max_age_s'den eski
+    # katlar her yazimda silinir. Asansor gorevi kati degistirince "floor" guncellenir.
+    floor: "0"
     pose_file: "~/.ros/agv_manager/last_pose.json"
     pose_save_period_s: 2.0                    # [s]
-    pose_restore_max_age_s: 1800.0             # [s] 0 = geri yukleme kapali; TAHMIN
+    pose_restore_max_age_s: 864000.0           # [s] 10 gun (kullanici, 2026-11-18); 0 = kapali
+    pose_restore_min_match: 0.5                # TAHMIN; insanlar ve yeni esyalar orani dusurur
+    pose_match_tolerance_m: 0.10               # [m] TAHMIN; harita cozunurlugu 0.05 m
     pose_restore_xy_std: 0.2                   # [m] geri yuklenen pozun belirsizligi
     pose_restore_yaw_std: 0.15                 # [rad]
 

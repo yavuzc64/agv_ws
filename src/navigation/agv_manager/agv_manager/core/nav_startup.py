@@ -64,12 +64,14 @@ class StartupInputs:
         pose_seen: Navigasyon grubu son acildigindan beri AMCL pozu geldi.
         saved_pose_available: Geri yuklenebilecek kayitli poz var.
         navigation_active: lifecycle_manager_navigation aktif.
+        pose_note: Kayitli poz neden kullanilamiyor (operatore gosterilir); bos olabilir.
     """
 
     localization_ready: bool
     pose_seen: bool
     saved_pose_available: bool
     navigation_active: bool
+    pose_note: str = ''
 
 
 class NavStartup:
@@ -110,7 +112,7 @@ class NavStartup:
             self.message = 'lokalizasyon bekleniyor'
             return StartupAction.NONE
         if not inputs.pose_seen:
-            return self._wait_pose(now_s, inputs.saved_pose_available)
+            return self._wait_pose(now_s, inputs.saved_pose_available, inputs.pose_note)
         if self.call_pending or now_s < self.next_call_s:
             return StartupAction.NONE
         self.call_pending = True
@@ -130,12 +132,14 @@ class NavStartup:
             self.next_call_s = now_s + self.config.retry_s
             self.message = f'navigasyon acilisi basarisiz (deneme {self.attempts}), tekrar denenecek'
 
-    def _wait_pose(self, now_s: float, saved_pose_available: bool) -> StartupAction:
+    def _wait_pose(self, now_s: float, saved_pose_available: bool,
+                   note: str) -> StartupAction:
         """AMCL pozu yokken kaydedilen pozu yayinlar ya da operatoru bekler.
 
         Args:
             now_s: Tekduze saat [s].
             saved_pose_available: Geri yuklenebilecek kayitli poz var mi.
+            note: Kayitli poz kullanilamiyorsa nedeni.
 
         Returns:
             PUBLISH_POSE ya da NONE.
@@ -148,5 +152,6 @@ class NavStartup:
             self.message = 'kaydedilen poz geri yuklendi; RViz\'de dogrulayin'
             return StartupAction.PUBLISH_POSE
         if not can_publish:
-            self.message = 'baslangic pozu bekleniyor (RViz 2D Pose Estimate)'
+            self.message = 'baslangic pozu bekleniyor (RViz 2D Pose Estimate)' + (
+                f': {note}' if note else '')
         return StartupAction.NONE

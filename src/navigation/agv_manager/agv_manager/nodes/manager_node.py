@@ -28,6 +28,7 @@ from agv_manager.core.nav_startup import NavStartup, StartupAction, StartupConfi
 from agv_manager.core.nav_task_fsm import Action, Event, NavTaskFsm, TaskConfig, TaskState
 from agv_manager.core.peripherals import PeripheralTable
 from agv_manager.core.pose_store import is_restorable, load_pose, save_pose, SavedPose
+from agv_manager.core.scan_match import LidarMount, OccupancyMatcher, scan_points_in_base
 from agv_manager.core.supervisor import GroupConfig, GroupHealth, GroupState, Supervisor
 from agv_manager.core.system_fsm import BLOCKING_MODES, Mode, SystemFsm, SystemInputs
 from agv_manager.nodes.process_runner import SubprocessRunner
@@ -36,6 +37,7 @@ from agv_nav_msgs.msg import ManagerState, MonitorState, MotionHealth
 from agv_nav_msgs.srv import SetMonitorProfile
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
+from nav_msgs.msg import OccupancyGrid
 from nav2_msgs.action import ComputePathToPose, FollowPath, NavigateToPose
 from nav2_msgs.srv import ManageLifecycleNodes
 from rcl_interfaces.msg import ParameterDescriptor
@@ -43,10 +45,12 @@ import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data, ReliabilityPolicy
 from rclpy.task import Future
 from rosidl_runtime_py.utilities import get_message
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String
+import yaml
 from std_srvs.srv import Trigger
 
 SHARE_TOKEN = re.compile(r'\$\(share ([A-Za-z0-9_]+)\)')
@@ -85,6 +89,19 @@ def command_argument(command: List[str], name: str) -> str:
     """
     prefix = name + ':='
     return next((word[len(prefix):] for word in command if word.startswith(prefix)), '')
+
+
+def read_lidar_mount() -> LidarMount:
+    """Lidar montajini tek kaynagindan (description/config/robot.yaml) okur.
+
+    Returns:
+        Montaj; roll pi'ye yakinsa ters monte.
+    """
+    robot_file = os.path.join(get_package_share_directory('description'), 'config', 'robot.yaml')
+    with open(robot_file) as handle:
+        lidar = yaml.safe_load(handle)['lidar']
+    return LidarMount(float(lidar['x']), float(lidar['y']), float(lidar['yaw']),
+                      math.cos(float(lidar['roll'])) < 0.0)
 
 
 def yaw_of(orientation) -> float:
@@ -141,6 +158,10 @@ class ManagerNode(Node):
         self.pose_file = os.path.expanduser(self._value('pose_file'))
         self.map_file = self._navigation_map_file()
         self.navigation_group_state = GroupState.STARTING
+        self.matcher: Optional[OccupancyMatcher] = None
+        self.last_scan: Optional[LaserScan] = None
+        self.lidar_mount = read_lidar_mount()
+        self.last_pose_note = ''
         self._create_interfaces()
         self.supervisor.start_all(time.monotonic())
         self.create_timer(TICK_PERIOD_S, self.on_tick)
@@ -200,7 +221,13 @@ class ManagerNode(Node):
         self._declare('startup_retry_s', 5.0, 'Basarisiz navigasyon acilisindan sonra bekleme [s]')
         self._declare('pose_file', '~/.ros/agv_manager/last_pose.json', 'Son AMCL pozu dosyasi')
         self._declare('pose_save_period_s', 2.0, 'Poz kayit araligi [s]')
-        self._declare('pose_restore_max_age_s', 1800.0, 'Geri yuklenecek kaydin en fazla yasi [s]')
+        self._declare('floor', '0', 'Su anki kat; poz kaydi kat basina tutulur')
+        self._declare('pose_restore_max_age_s', 864000.0, 'Geri yuklenecek kaydin en fazla yasi [s]')
+        self._declare('pose_restore_min_match', 0.5,
+                      'Kayitli pozda tarama noktalarinin haritaya oturmasi gereken en kucuk oran')
+        self._declare('pose_match_tolerance_m', 0.10, 'Noktanin dolu hucreye en fazla uzakligi [m]')
+        self._declare('map_topic', '/map', 'Harita konusu (transient_local)')
+        self._declare('scan_topic', '/scan', 'Lidar taramasi')
         self._declare('pose_restore_xy_std', 0.2, 'Geri yuklenen poz xy belirsizligi [m]')
         self._declare('pose_restore_yaw_std', 0.15, 'Geri yuklenen poz yaw belirsizligi [rad]')
         self._declare('initial_pose_topic', '/initialpose', 'AMCL baslangic pozu konusu')
@@ -276,6 +303,12 @@ class ManagerNode(Node):
         self.navigate_server = ActionServer(
             self, NavigateToPose, 'navigate_to_pose', execute_callback=self.execute_navigate,
             goal_callback=self.on_navigate_goal, cancel_callback=lambda _: CancelResponse.ACCEPT)
+        map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                             reliability=ReliabilityPolicy.RELIABLE)
+        self.create_subscription(OccupancyGrid, self._value('map_topic'), self.on_map, map_qos)
+        self.create_subscription(LaserScan, self._value('scan_topic'),
+                                 lambda message: setattr(self, 'last_scan', message),
+                                 qos_profile_sensor_data)
         self.initial_pose_pub = self.create_publisher(
             PoseWithCovarianceStamped, self._value('initial_pose_topic'), 10)
         watched = {manager for rules in self.group_rules.values()
@@ -332,9 +365,9 @@ class ManagerNode(Node):
         self.last_pose_save_s = now_s
         pose = message.pose.pose
         try:
-            save_pose(self.pose_file, SavedPose(
+            save_pose(self.pose_file, self._value('floor'), SavedPose(
                 self.map_file, pose.position.x, pose.position.y, yaw_of(pose.orientation),
-                time.time()))
+                time.time()), self._value('pose_restore_max_age_s'))
         except OSError as error:
             self.get_logger().warning(f'poz kaydedilemedi: {error}', throttle_duration_sec=60.0)
 
@@ -672,14 +705,20 @@ class ManagerNode(Node):
         localization_group = self._value('localization_group')
         ekf_running = (localization_group not in self.group_rules
                        or self.supervisor.state(localization_group) is GroupState.RUNNING)
-        saved = load_pose(self.pose_file)
-        restorable = is_restorable(
-            saved, self.map_file, time.time(), self._value('pose_restore_max_age_s'))
+        saved = None
+        restorable, note = False, ''
+        if not self.amcl_pose_seen:
+            saved = load_pose(self.pose_file, self._value('floor'))
+            restorable, note = self._check_saved_pose(saved)
+            if note and note != self.last_pose_note:
+                self.get_logger().warning(f'kayitli poz kullanilmiyor: {note}')
+            self.last_pose_note = note
         action = self.startup.step(now_s, StartupInputs(
             localization_ready=ekf_running and self._is_manager_active(
                 self._value('localization_lifecycle_manager'), now_s),
             pose_seen=self.amcl_pose_seen,
             saved_pose_available=restorable,
+            pose_note=note,
             navigation_active=self._is_manager_active(
                 self._value('navigation_lifecycle_manager'), now_s)))
         if action is StartupAction.PUBLISH_POSE:
@@ -690,6 +729,44 @@ class ManagerNode(Node):
             self.get_logger().info(f'navigasyon yoneticisi: {action.name}')
             self.manage_client.call_async(ManageLifecycleNodes.Request(command=command)) \
                 .add_done_callback(self._on_manage_result)
+
+    def on_map(self, message: OccupancyGrid) -> None:
+        """Haritayi kayitli poz denetimi icin hazirlar.
+
+        Args:
+            message: map_server haritasi.
+        """
+        info = message.info
+        self.matcher = OccupancyMatcher(
+            message.data, info.width, info.height, info.resolution, info.origin.position.x,
+            info.origin.position.y, self._value('pose_match_tolerance_m'))
+
+    def _check_saved_pose(self, saved: Optional[SavedPose]) -> tuple:
+        """Kayitli pozun yasina, haritasina ve taramanin haritaya uyumuna bakar.
+
+        Args:
+            saved: Katin kayitli pozu (None olabilir).
+
+        Returns:
+            (kullanilabilir mi, kullanilamiyorsa nedeni).
+        """
+        floor = self._value('floor')
+        if saved is None:
+            return False, f'{floor}. kat icin kayit yok'
+        if not is_restorable(saved, self.map_file, time.time(),
+                             self._value('pose_restore_max_age_s')):
+            return False, 'kayit eski ya da baska haritaya ait'
+        if self.matcher is None or self.last_scan is None:
+            return False, 'harita ya da tarama bekleniyor'
+        scan = self.last_scan
+        points = scan_points_in_base(scan.ranges, scan.angle_min, scan.angle_increment,
+                                     scan.range_min, scan.range_max, self.lidar_mount)
+        ratio = self.matcher.match_ratio(points, saved.x_m, saved.y_m, saved.yaw_rad)
+        minimum = self._value('pose_restore_min_match')
+        if ratio < minimum:
+            return False, (f'tarama kayitli poza uymuyor (uyum %{ratio * 100:.0f}, '
+                           f'gereken %{minimum * 100:.0f})')
+        return True, ''
 
     def _on_manage_result(self, future: Future) -> None:
         """manage_nodes cevabini acilis sirasina bildirir.

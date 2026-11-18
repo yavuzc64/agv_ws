@@ -12,22 +12,28 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Son oturmus AMCL pozunun dosyada saklanmasi (ROS'suz).
+"""Son oturmus AMCL pozunun kat basina dosyada saklanmasi (ROS'suz).
 
-Navigasyon grubu ya da manager yeniden baslayinca AMCL pozunu kaybeder. Kayitli poz ayni harita
-icin ve yeterince yeniyse geri yuklenir. Robot kapaliyken itildiyse poz yanlistir; bu yuzden
-yas siniri vardir ve geri yukleme operatore bildirilir.
+Dosyada her kat icin YALNIZ son poz tutulur; yeni kayit eskisinin ustune yazilir, dosya buyumez.
+Her yazimda max_age_s'den eski katlar silinir. Cok katli binada asansor gorevi kati degistirince
+o katin son pozu ayri kalir.
+
+Bicim (JSON):
+    {"version": 1, "floors": {"<kat>": {"map_file": ..., "x_m": ..., "y_m": ...,
+                                        "yaw_rad": ..., "stamp_s": ...}}}
 """
 
 from dataclasses import asdict, dataclass
 import json
 import os
-from typing import Optional
+from typing import Dict, Optional
+
+FORMAT_VERSION = 1
 
 
 @dataclass
 class SavedPose:
-    """Kayitli poz.
+    """Bir katin kayitli pozu.
 
     Attributes:
         map_file: Pozun ait oldugu harita .yaml yolu.
@@ -44,43 +50,72 @@ class SavedPose:
     stamp_s: float
 
 
-def save_pose(path: str, pose: SavedPose) -> None:
-    """Pozu dosyaya yazar; yarim kalan yazim eski kaydi bozmaz.
-
-    Args:
-        path: Dosya yolu.
-        pose: Poz.
-    """
-    directory = os.path.dirname(path)
-    if directory:
-        os.makedirs(directory, exist_ok=True)
-    temporary = path + '.tmp'
-    with open(temporary, 'w') as handle:
-        json.dump(asdict(pose), handle)
-    os.replace(temporary, path)
-
-
-def load_pose(path: str) -> Optional[SavedPose]:
-    """Kayitli pozu okur.
+def _read_floors(path: str) -> Dict[str, SavedPose]:
+    """Dosyadaki tum katlari okur; bozuk kayitlar atlanir.
 
     Args:
         path: Dosya yolu.
 
     Returns:
-        Poz; dosya yoksa ya da bozuksa None.
+        Kat -> poz; dosya yoksa ya da bozuksa bos.
     """
     try:
         with open(path) as handle:
             data = json.load(handle)
-        return SavedPose(str(data['map_file']), float(data['x_m']), float(data['y_m']),
-                         float(data['yaw_rad']), float(data['stamp_s']))
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+        entries = data['floors'].items()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+    floors = {}
+    for floor, entry in entries:
+        try:
+            floors[str(floor)] = SavedPose(
+                str(entry['map_file']), float(entry['x_m']), float(entry['y_m']),
+                float(entry['yaw_rad']), float(entry['stamp_s']))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return floors
+
+
+def save_pose(path: str, floor: str, pose: SavedPose, max_age_s: float) -> None:
+    """Katin pozunu yazar, suresi gecmis katlari siler; yarim kalan yazim eski kaydi bozmaz.
+
+    Args:
+        path: Dosya yolu.
+        floor: Kat adi.
+        pose: Poz; stamp_s su an kabul edilir.
+        max_age_s: Bundan eski katlar silinir [s]; 0 ya da negatif ise silme yapilmaz.
+    """
+    floors = _read_floors(path)
+    if max_age_s > 0.0:
+        floors = {name: entry for name, entry in floors.items()
+                  if pose.stamp_s - entry.stamp_s <= max_age_s}
+    floors[floor] = pose
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    temporary = path + '.tmp'
+    with open(temporary, 'w') as handle:
+        json.dump({'version': FORMAT_VERSION,
+                   'floors': {name: asdict(entry) for name, entry in floors.items()}}, handle)
+    os.replace(temporary, path)
+
+
+def load_pose(path: str, floor: str) -> Optional[SavedPose]:
+    """Katin kayitli pozunu okur.
+
+    Args:
+        path: Dosya yolu.
+        floor: Kat adi.
+
+    Returns:
+        Poz; dosya, kat ya da kayit yoksa None.
+    """
+    return _read_floors(path).get(floor)
 
 
 def is_restorable(pose: Optional[SavedPose], map_file: str, now_s: float,
                   max_age_s: float) -> bool:
-    """Kayitli poz geri yuklenebilir mi.
+    """Kayitli poz yasina ve haritasina gore geri yuklenebilir mi (haritaya uyum ayrica bakilir).
 
     Args:
         pose: Kayitli poz (None olabilir).
