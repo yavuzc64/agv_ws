@@ -99,7 +99,11 @@ global_costmap:
         speed_limit_topic: "/speed_limit"   # controller_server bunu dinler, eklentiye setSpeedLimit() ile iletir
       always_send_full_costmap: true
 
-# Local costmap: robotla kayan kucuk pencere; harita + keepout kontrolu icin (tasarim 4.8).
+# Local costmap: robotla kayan kucuk pencere; yalniz keepout kontrolu icin (tasarim 4.8, saha 2026-11-18).
+# Statik harita katmani BILEREK yok: lokalizasyon duvar yaninda kayinca footprint haritadaki duvarin
+# ustune duser ve yerel planlayici lidar bos derken "carpiyoruz" der (saha: yol tikali, gorev dustu).
+# Fiziksel carpisma karari yalniz canli lidardadir (agv_collision_monitor); duvarlar global planda
+# sisirmeyle hesaba katilir. Keepout anlamsal bir yasaktir, lidar goremez; bu yuzden burada kalir.
 local_costmap:
   local_costmap:
     ros__parameters:
@@ -112,11 +116,11 @@ local_costmap:
       height: 4
       resolution: 0.05
       footprint: "[[0.35, 0.35], [0.35, -0.35], [-0.35, -0.35], [-0.35, 0.35]]"
-      plugins: ["static_layer", "inflation_layer"]
+      # plugins listesi bos birakilamaz: verilmezse Nav2 varsayilani (static + obstacle + inflation)
+      # yuklenir. Tek basina inflation katmani zararsizdir; filtre katmanlardan sonra uygulandigi icin
+      # keepout hucreleri sisirilmez, footprint kontrolu onlari dogrudan gorur.
+      plugins: ["inflation_layer"]
       filters: ["keepout_filter"]
-      static_layer:
-        plugin: "nav2_costmap_2d::StaticLayer"
-        map_subscribe_transient_local: true
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         inflation_radius: 0.70           # [m] TAHMIN; global ile ayni

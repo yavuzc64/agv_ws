@@ -299,7 +299,7 @@ void AgvController::appendZoneConstraints(
   }
 }
 
-/** Yol uzerinde ilk olumcul (keepout ya da harita engeli) noktayi sifir hiz siniri olarak ekler. */
+/** Yol uzerinde ilk olumcul (keepout) noktayi sifir hiz siniri olarak ekler; local costmap'te statik harita yok. */
 void AgvController::appendObstacleConstraint(
   const StepContext & context, std::vector<SpeedConstraint> & constraints) const
 {

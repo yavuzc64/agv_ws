@@ -80,11 +80,13 @@ def test_unused_nav2_nodes_are_not_configured() -> None:
 
 
 def test_costmaps_have_no_live_obstacle_layer() -> None:
-    """K21: costmap'ler yalniz static + inflation; canli engel monitorun isidir."""
+    """K21: canli engel monitorun isidir; local costmap'te statik harita da yok (lokalizasyon kaymasi)."""
     params = _load('nav2_params.yaml')
+    assert _costmap(params, 'global_costmap', 'global_costmap')['plugins'] == [
+        'static_layer', 'inflation_layer']
+    assert _costmap(params, 'local_costmap', 'local_costmap')['plugins'] == ['inflation_layer']
     for outer, inner in COSTMAPS:
         costmap = _costmap(params, outer, inner)
-        assert costmap['plugins'] == ['static_layer', 'inflation_layer']
         for name in costmap['plugins'] + costmap['filters']:
             assert 'Obstacle' not in costmap[name]['plugin']
             assert 'Voxel' not in costmap[name]['plugin']
