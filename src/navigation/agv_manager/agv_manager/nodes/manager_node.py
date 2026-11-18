@@ -17,15 +17,18 @@
 Karar mantigi agv_manager.core altindadir; bu dugum yalniz ROS arayuzlerini baglar.
 """
 
+import math
 import os
 import re
 import time
 from typing import Dict, List, Optional
 
 from action_msgs.msg import GoalStatus
+from agv_manager.core.nav_startup import NavStartup, StartupAction, StartupConfig, StartupInputs
 from agv_manager.core.nav_task_fsm import Action, Event, NavTaskFsm, TaskConfig, TaskState
 from agv_manager.core.peripherals import PeripheralTable
-from agv_manager.core.supervisor import GroupConfig, GroupHealth, Supervisor
+from agv_manager.core.pose_store import is_restorable, load_pose, save_pose, SavedPose
+from agv_manager.core.supervisor import GroupConfig, GroupHealth, GroupState, Supervisor
 from agv_manager.core.system_fsm import BLOCKING_MODES, Mode, SystemFsm, SystemInputs
 from agv_manager.nodes.process_runner import SubprocessRunner
 from agv_nav_msgs.action import Recover
@@ -34,6 +37,7 @@ from agv_nav_msgs.srv import SetMonitorProfile
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav2_msgs.action import ComputePathToPose, FollowPath, NavigateToPose
+from nav2_msgs.srv import ManageLifecycleNodes
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
@@ -67,6 +71,26 @@ def expand_command(command: List[str]) -> List[str]:
         expanded.append(os.path.expanduser(word) if word.startswith('~') else
                         word.replace(':=~', ':=' + os.path.expanduser('~')))
     return expanded
+
+
+def command_argument(command: List[str], name: str) -> str:
+    """Launch komutundaki `ad:=deger` argumaninin degerini dondurur.
+
+    Args:
+        command: Acilmis komut.
+        name: Arguman adi.
+
+    Returns:
+        Deger; yoksa bos.
+    """
+    prefix = name + ':='
+    return next((word[len(prefix):] for word in command if word.startswith(prefix)), '')
+
+
+def yaw_of(orientation) -> float:
+    """Dortlukten (quaternion) duzlem yonunu [rad] dondurur."""
+    return math.atan2(2.0 * (orientation.w * orientation.z + orientation.x * orientation.y),
+                      1.0 - 2.0 * (orientation.y ** 2 + orientation.z ** 2))
 
 
 class ManagerNode(Node):
@@ -111,6 +135,12 @@ class ManagerNode(Node):
         self.is_localized = False
         self.last_peripheral = None
         self.last_peripheral_s = float('-inf')
+        self.startup = NavStartup(StartupConfig(retry_s=self._value('startup_retry_s')))
+        self.amcl_pose_seen = False
+        self.last_pose_save_s = float('-inf')
+        self.pose_file = os.path.expanduser(self._value('pose_file'))
+        self.map_file = self._navigation_map_file()
+        self.navigation_group_state = GroupState.STARTING
         self._create_interfaces()
         self.supervisor.start_all(time.monotonic())
         self.create_timer(TICK_PERIOD_S, self.on_tick)
@@ -161,6 +191,19 @@ class ManagerNode(Node):
         self._declare('max_turnarounds', 2, 'Bir hedef icin en fazla donus kurtarmasi')
         self._declare('teleop_hold_s', 2.0, 'Son kol komutundan sonra MANUAL kalma suresi [s]')
         self._declare('lifecycle_poll_s', 2.0, 'Lifecycle yoneticisi sorgu araligi [s]')
+        self._declare('navigation_group', 'navigation', 'Navigasyon surec grubu')
+        self._declare('localization_group', 'localization', 'EKF surec grubu')
+        self._declare('navigation_lifecycle_manager', 'lifecycle_manager_navigation',
+                      'Poz gelince baslatilan yonetici; bos ise manager baslatmaz')
+        self._declare('localization_lifecycle_manager', 'lifecycle_manager_localization',
+                      'AMCL ve map_server yoneticisi')
+        self._declare('startup_retry_s', 5.0, 'Basarisiz navigasyon acilisindan sonra bekleme [s]')
+        self._declare('pose_file', '~/.ros/agv_manager/last_pose.json', 'Son AMCL pozu dosyasi')
+        self._declare('pose_save_period_s', 2.0, 'Poz kayit araligi [s]')
+        self._declare('pose_restore_max_age_s', 1800.0, 'Geri yuklenecek kaydin en fazla yasi [s]')
+        self._declare('pose_restore_xy_std', 0.2, 'Geri yuklenen poz xy belirsizligi [m]')
+        self._declare('pose_restore_yaw_std', 0.15, 'Geri yuklenen poz yaw belirsizligi [rad]')
+        self._declare('initial_pose_topic', '/initialpose', 'AMCL baslangic pozu konusu')
         self._declare('goal_topic', '/goal_pose', 'Hedef konusu (RViz 2D Goal Pose)')
         self._declare('elevator_goal_topic', '/agv_manager/elevator_goal', 'Asansor hedefi')
         self._declare('teleop_topic', '/cmd_vel_teleop', 'Kol komutu konusu')
@@ -233,10 +276,17 @@ class ManagerNode(Node):
         self.navigate_server = ActionServer(
             self, NavigateToPose, 'navigate_to_pose', execute_callback=self.execute_navigate,
             goal_callback=self.on_navigate_goal, cancel_callback=lambda _: CancelResponse.ACCEPT)
-        for rules in self.group_rules.values():
-            for manager in rules['lifecycle_managers']:
-                self.manager_clients[manager] = self.create_client(
-                    Trigger, f'/{manager}/is_active')
+        self.initial_pose_pub = self.create_publisher(
+            PoseWithCovarianceStamped, self._value('initial_pose_topic'), 10)
+        watched = {manager for rules in self.group_rules.values()
+                   for manager in rules['lifecycle_managers']}
+        watched |= {self._value('localization_lifecycle_manager')}
+        for manager in watched:
+            self.manager_clients[manager] = self.create_client(Trigger, f'/{manager}/is_active')
+        self.manage_client = None
+        if self._value('navigation_lifecycle_manager'):
+            self.manage_client = self.create_client(
+                ManageLifecycleNodes, f'/{self._value("navigation_lifecycle_manager")}/manage_nodes')
 
     # ---------------------------------------------------------------- girdiler
 
@@ -263,16 +313,30 @@ class ManagerNode(Node):
         self.stuck_seen_s = time.monotonic()
 
     def on_amcl_pose(self, message: PoseWithCovarianceStamped) -> None:
-        """Poz kovaryansindan lokalizasyonun oturup oturmadigini cikarir.
+        """Poz kovaryansindan lokalizasyonun oturup oturmadigini cikarir; oturmus pozu kaydeder.
 
         Args:
             message: AMCL pozu.
         """
+        self.amcl_pose_seen = True
         covariance = message.pose.covariance
         xy_limit = self._value('settle_max_xy_variance')
         self.is_localized = (
             covariance[COVARIANCE_X] < xy_limit and covariance[COVARIANCE_Y] < xy_limit
             and covariance[COVARIANCE_YAW] < self._value('settle_max_yaw_variance'))
+        now_s = time.monotonic()
+        if not self.is_localized or not self.map_file:
+            return
+        if now_s - self.last_pose_save_s < self._value('pose_save_period_s'):
+            return
+        self.last_pose_save_s = now_s
+        pose = message.pose.pose
+        try:
+            save_pose(self.pose_file, SavedPose(
+                self.map_file, pose.position.x, pose.position.y, yaw_of(pose.orientation),
+                time.time()))
+        except OSError as error:
+            self.get_logger().warning(f'poz kaydedilemedi: {error}', throttle_duration_sec=60.0)
 
     def on_goal_pose(self, message: PoseStamped) -> None:
         """Normal surus hedefini baslatir.
@@ -573,6 +637,109 @@ class ManagerNode(Node):
         if not self.task.is_active:
             self.navigate_future.set_result(self.task.state)
 
+    # ---------------------------------------------------------------- navigasyon acilisi
+
+    def _navigation_map_file(self) -> str:
+        """Navigasyon grubunun komutundaki harita yolunu dondurur (poz kaydi bu haritaya aittir).
+
+        Returns:
+            Harita .yaml yolu; grup ya da arguman yoksa bos.
+        """
+        name = self._value('navigation_group')
+        if name not in self.group_rules:
+            return ''
+        return command_argument(expand_command(self._value(f'{name}.command')), 'map')
+
+    def _step_navigation_startup(self, now_s: float) -> None:
+        """Lokalizasyon ve AMCL pozu hazirsa navigasyon lifecycle yoneticisini baslatir.
+
+        Args:
+            now_s: Tekduze saat [s].
+        """
+        group = self._value('navigation_group')
+        if self.manage_client is None or group not in self.group_rules:
+            return
+        state = self.supervisor.state(group)
+        if state is GroupState.STARTING and self.navigation_group_state is not GroupState.STARTING:
+            # Grup yeniden acildi: AMCL yeni, eski poz gecersiz.
+            self.startup.reset()
+            self.amcl_pose_seen = False
+        self.navigation_group_state = state
+        if state not in (GroupState.STARTING, GroupState.RUNNING):
+            return
+        if not self.manage_client.service_is_ready():
+            return
+        localization_group = self._value('localization_group')
+        ekf_running = (localization_group not in self.group_rules
+                       or self.supervisor.state(localization_group) is GroupState.RUNNING)
+        saved = load_pose(self.pose_file)
+        restorable = is_restorable(
+            saved, self.map_file, time.time(), self._value('pose_restore_max_age_s'))
+        action = self.startup.step(now_s, StartupInputs(
+            localization_ready=ekf_running and self._is_manager_active(
+                self._value('localization_lifecycle_manager'), now_s),
+            pose_seen=self.amcl_pose_seen,
+            saved_pose_available=restorable,
+            navigation_active=self._is_manager_active(
+                self._value('navigation_lifecycle_manager'), now_s)))
+        if action is StartupAction.PUBLISH_POSE:
+            self._publish_saved_pose(saved, now_s)
+        elif action in (StartupAction.STARTUP, StartupAction.RESUME):
+            command = (ManageLifecycleNodes.Request.STARTUP if action is StartupAction.STARTUP
+                       else ManageLifecycleNodes.Request.RESUME)
+            self.get_logger().info(f'navigasyon yoneticisi: {action.name}')
+            self.manage_client.call_async(ManageLifecycleNodes.Request(command=command)) \
+                .add_done_callback(self._on_manage_result)
+
+    def _on_manage_result(self, future: Future) -> None:
+        """manage_nodes cevabini acilis sirasina bildirir.
+
+        Args:
+            future: Servis cevabi.
+        """
+        success = future.result() is not None and future.result().success
+        if not success:
+            self.get_logger().warning('navigasyon acilisi basarisiz; tekrar denenecek')
+        self.startup.on_call_result(time.monotonic(), success)
+
+    def _publish_saved_pose(self, saved: SavedPose, now_s: float) -> None:
+        """Kayitli pozu AMCL'ye baslangic pozu olarak verir.
+
+        Args:
+            saved: Kayitli poz.
+            now_s: Tekduze saat [s].
+        """
+        message = PoseWithCovarianceStamped()
+        message.header.frame_id = 'map'
+        message.header.stamp = self.get_clock().now().to_msg()
+        message.pose.pose.position.x = saved.x_m
+        message.pose.pose.position.y = saved.y_m
+        message.pose.pose.orientation.z = math.sin(saved.yaw_rad / 2.0)
+        message.pose.pose.orientation.w = math.cos(saved.yaw_rad / 2.0)
+        xy_variance = self._value('pose_restore_xy_std') ** 2
+        covariance = [0.0] * 36
+        covariance[COVARIANCE_X] = covariance[COVARIANCE_Y] = xy_variance
+        covariance[COVARIANCE_YAW] = self._value('pose_restore_yaw_std') ** 2
+        message.pose.covariance = covariance
+        self.initial_pose_pub.publish(message)
+        age_s = time.time() - saved.stamp_s
+        self.get_logger().warning(
+            f'kayitli poz geri yuklendi (x={saved.x_m:.2f}, y={saved.y_m:.2f}, '
+            f'yaw={math.degrees(saved.yaw_rad):.0f} derece, {age_s:.0f} s once); RViz\'de dogrulayin')
+
+    def _is_manager_active(self, manager: str, now_s: float) -> bool:
+        """Lifecycle yoneticisinin son sorguda aktif oldugunu dondurur.
+
+        Args:
+            manager: Yonetici adi.
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Aktif ve cevap taze ise True.
+        """
+        active, seen_s = self.manager_active.get(manager, (False, float('-inf')))
+        return active and now_s - seen_s <= 3.0 * self._value('lifecycle_poll_s')
+
     # ---------------------------------------------------------------- saglik
 
     def _watch_topic(self, topic: str) -> None:
@@ -624,10 +791,8 @@ class ManagerNode(Node):
             self._watch_topic(topic)
             if now_s - self.topic_seen_s.get(topic, float('-inf')) > rules['timeout_s']:
                 problems.append(f'konu bayat: {topic}')
-        stale_s = 3.0 * self._value('lifecycle_poll_s')
         for manager in rules['lifecycle_managers']:
-            active, seen_s = self.manager_active.get(manager, (False, float('-inf')))
-            if not active or now_s - seen_s > stale_s:
+            if not self._is_manager_active(manager, now_s):
                 problems.append(f'aktif degil: {manager}')
         return GroupHealth(problems)
 
@@ -641,6 +806,7 @@ class ManagerNode(Node):
         health = {name: self._group_health(name, now_s, nodes) for name in self.supervisor.names}
         for message in self.supervisor.tick(now_s, health):
             self.get_logger().warning(message)
+        self._step_navigation_startup(now_s)
         self._feed_task_events(now_s)
         mode = self.system.update(SystemInputs(
             all_groups_running=self.supervisor.all_running,
@@ -717,7 +883,7 @@ class ManagerNode(Node):
         state.group_names = self.supervisor.names
         state.group_states = [int(self.supervisor.state(name)) for name in self.supervisor.names]
         state.group_restarts = [self.supervisor.restarts(name) for name in self.supervisor.names]
-        state.message = self.system.help_reason or self.task.message
+        state.message = self.system.help_reason or self.startup.message or self.task.message
         if self.was_stuck:
             state.message += f' [motion_health sinifi {self.stuck_class}]'
         self.state_pub.publish(state)

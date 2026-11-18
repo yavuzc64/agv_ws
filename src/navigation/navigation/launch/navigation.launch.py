@@ -46,6 +46,7 @@ import yaml
 REAL_ROBOT_DOMAIN = '42'
 DEFAULT_MAP = os.path.expanduser('~/agv_ws/maps/deneme_4_temiz.yaml')
 NAV_CMD_VEL_TOPIC = '/cmd_vel_nav'
+NAVIGATION_MANAGER = 'lifecycle_manager_navigation'
 CUSTOM_CONFIGS = {
     'local_planner': 'local_planner.yaml',
     'collision_monitor': 'collision_monitor.yaml',
@@ -171,7 +172,6 @@ def _launch_stack(context) -> list:
         actions.append(LogInfo(msg=f'UYARI: {warning}'))
 
     sim_time = {'use_sim_time': LaunchConfiguration('use_sim_time')}
-    manager = {'autostart': LaunchConfiguration('autostart'), **sim_time}
     actions += [
         _node('nav2_map_server', 'map_server', 'map_server',
               [resolved, {'yaml_filename': LaunchConfiguration('map')}, sim_time]),
@@ -183,9 +183,12 @@ def _launch_stack(context) -> list:
     for manager_name, nodes in layout.lifecycle.items():
         if manager_name == 'lifecycle_manager_filters':
             nodes = filter_nodes(bool(keepout_mask), bool(speed_mask))
-        if nodes:
-            actions.append(_node('nav2_lifecycle_manager', 'lifecycle_manager', manager_name,
-                                 [resolved, manager]))
+        if not nodes:
+            continue
+        # Navigasyon yoneticisini agv_manager baslangic pozu gelince baslatir (navigation_autostart).
+        autostart = 'navigation_autostart' if manager_name == NAVIGATION_MANAGER else 'autostart'
+        actions.append(_node('nav2_lifecycle_manager', 'lifecycle_manager', manager_name,
+                             [resolved, {'autostart': LaunchConfiguration(autostart), **sim_time}]))
     return actions
 
 
@@ -262,6 +265,10 @@ def generate_launch_description() -> LaunchDescription:
                               description='Bag oynatirken true'),
         DeclareLaunchArgument('autostart', default_value='true',
                               description='Lifecycle yoneticileri dugumleri kendisi acsin'),
+        DeclareLaunchArgument(
+            'navigation_autostart', default_value='true',
+            description='lifecycle_manager_navigation kendisi acsin; agv_manager false verir ve '
+                        'AMCL pozu gelince manage_nodes STARTUP cagirir'),
     ]
     for component, file_name in CUSTOM_CONFIGS.items():
         arguments.append(DeclareLaunchArgument(
