@@ -14,7 +14,8 @@
 
 """Navigasyon gorev makinesinin gecislerini denetler (ROS gerekmez)."""
 
-from agv_manager.core.nav_task_fsm import Action, Event, NavTaskFsm, TaskConfig, TaskState
+from agv_manager.core.nav_task_fsm import (
+    Action, Event, NavTaskFsm, RecoverReason, TaskConfig, TaskState)
 
 
 def _following(config: TaskConfig = None) -> NavTaskFsm:
@@ -130,3 +131,34 @@ def test_events_outside_their_state_are_ignored() -> None:
     assert fsm.handle(Event.FOLLOW_DONE, 0.0) == []
     assert fsm.handle(Event.TICK, 1.0) == []
     assert fsm.state is TaskState.NONE
+
+
+def test_boxed_in_turns_around_then_replans_without_settle() -> None:
+    """Kose kilidi: profil degisir, donus kurtarmasi, sonra dogrudan yeniden plan."""
+    fsm = _following(TaskConfig(recovery_available=True))
+    fsm.handle(Event.MONITOR_STOPPED, 0.5)
+    assert fsm.handle(Event.BOXED_IN, 1.0) == [
+        Action.CANCEL_FOLLOW, Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
+    assert fsm.state is TaskState.RECOVER and fsm.recover_reason is RecoverReason.BOXED_IN
+    assert fsm.handle(Event.RECOVER_OK, 9.0) == [Action.SET_PROFILE_NAV, Action.REQUEST_PLAN]
+    assert fsm.state is TaskState.PLAN
+
+
+def test_boxed_in_limit_calls_help() -> None:
+    """Donus kurtarmasi siniri asilinca ya da kurtarma dugumu yoksa yardim cagrilir."""
+    fsm = _following(TaskConfig(recovery_available=True, max_turnarounds=1))
+    fsm.handle(Event.BOXED_IN, 1.0)
+    fsm.handle(Event.RECOVER_OK, 2.0)
+    fsm.handle(Event.PLAN_OK, 2.1)
+    assert fsm.handle(Event.BOXED_IN, 3.0) == [Action.CANCEL_FOLLOW, Action.CALL_HELP]
+    assert fsm.state is TaskState.FAILED
+    fsm = _following(TaskConfig(recovery_available=False))
+    assert Action.CALL_HELP in fsm.handle(Event.BOXED_IN, 1.0)
+
+
+def test_new_goal_resets_turnaround_count() -> None:
+    """Yeni hedef donus kurtarmasi sayacini sifirlar."""
+    fsm = _following(TaskConfig(recovery_available=True))
+    fsm.handle(Event.BOXED_IN, 1.0)
+    fsm.handle(Event.GOAL, 2.0)
+    assert fsm.turnaround_count == 0

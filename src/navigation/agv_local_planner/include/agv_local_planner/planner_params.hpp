@@ -54,6 +54,8 @@ struct PlannerParams
   double blocked_timeout_s{0.0};       /**< Yol bu kadar tikali kalirsa hata verilir [s]. */
   double transform_tolerance_s{0.0};   /**< TF bekleme suresi [s]. */
   double pivot_stall_time_s{0.0};      /**< Pivot bu kadar donmezse diger yonden donulur [s]. */
+  int boxed_in_flips{0};               /**< Bu kadar yon degisiminde kose kilidi bildirilir. */
+  double boxed_in_reset_distance_m{0.0};  /**< Bu kadar ilerlenirse yon degisimi sayaci sifirlanir [m]. */
 };
 
 PlannerParams loadPlannerParams(

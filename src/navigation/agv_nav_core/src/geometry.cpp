@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
+#include <vector>
 
 namespace agv_nav_core
 {
@@ -137,6 +139,91 @@ Box inflateBox(const Box & box, double front_m, double rear_m, double side_m)
 {
   return {box.x_min_m - rear_m, box.x_max_m + front_m, box.y_min_m - side_m,
     box.y_max_m + side_m};
+}
+
+/**
+ * base_link merkezli sekizgen govdeyi saat yonunun tersine sirali dondurur: on/arka duz kenar
+ * front_edge, yan duz kenar side_edge uzunlugunda; koseler pahlidir. Kenarlar govde olcusune
+ * esit ya da buyukse pah yoktur ve dikdortgen doner.
+ */
+Polygon makeOctagonPolygon(
+  double length_m, double width_m, double front_edge_m, double side_edge_m)
+{
+  const double half_length_m = length_m / 2.0;
+  const double half_width_m = width_m / 2.0;
+  const double half_front_m = front_edge_m / 2.0;
+  const double half_side_m = side_edge_m / 2.0;
+  if (half_front_m >= half_width_m || half_side_m >= half_length_m) {
+    return makeBoxPolygon({-half_length_m, half_length_m, -half_width_m, half_width_m});
+  }
+  return {
+    {half_length_m, -half_front_m}, {half_length_m, half_front_m},
+    {half_side_m, half_width_m}, {-half_side_m, half_width_m},
+    {-half_length_m, half_front_m}, {-half_length_m, -half_front_m},
+    {-half_side_m, -half_width_m}, {half_side_m, -half_width_m}};
+}
+
+/**
+ * Disbukey ve saat yonunun tersine sirali cokgeni onde, arkada ve yanlarda ayri paylarla
+ * buyutur. Dikdortgende sonuc inflateBox ile aynidir.
+ */
+Polygon inflatePolygon(const Polygon & polygon, double front_m, double rear_m, double side_m)
+{
+  const std::size_t count = polygon.size();
+  if (count < 3) {
+    return polygon;
+  }
+  // Her kenar disa dogru normali boyunca otelenir. Pay, normalin x bileseni icin on ya da arka,
+  // y bileseni icin yan payindan elips gibi karistirilir: eksene dik kenarlarda pay tam olarak
+  // o yonun payidir, pahli kenarlarda ikisinin arasinda kalir.
+  std::vector<Point2D> normals(count);
+  std::vector<double> offsets(count);
+  for (std::size_t i = 0; i < count; ++i) {
+    const Point2D & a = polygon[i];
+    const Point2D & b = polygon[(i + 1) % count];
+    const double length_m = distanceBetween(a, b);
+    const Point2D normal{(b.y_m - a.y_m) / length_m, -(b.x_m - a.x_m) / length_m};
+    const double margin_x_m = normal.x_m > 0.0 ? front_m : rear_m;
+    normals[i] = normal;
+    offsets[i] = normal.x_m * a.x_m + normal.y_m * a.y_m +
+      std::hypot(margin_x_m * normal.x_m, side_m * normal.y_m);
+  }
+  // Yeni kose, kosede bulusan iki otelenmis kenar dogrusunun kesisimidir (2x2 dogrusal sistem).
+  Polygon inflated(count);
+  for (std::size_t i = 0; i < count; ++i) {
+    const std::size_t previous = (i + count - 1) % count;
+    const Point2D & n1 = normals[previous];
+    const Point2D & n2 = normals[i];
+    const double determinant = n1.x_m * n2.y_m - n1.y_m * n2.x_m;
+    inflated[i] = {
+      (offsets[previous] * n2.y_m - n1.y_m * offsets[i]) / determinant,
+      (n1.x_m * offsets[i] - offsets[previous] * n2.x_m) / determinant};
+  }
+  return inflated;
+}
+
+/** Cokgen kenarlari uzerinde noktaya en yakin noktayi dondurur. */
+Point2D closestPointOnPolygon(const Point2D & point, const Polygon & polygon)
+{
+  Point2D best = point;
+  double best_distance_m = std::numeric_limits<double>::infinity();
+  for (std::size_t i = 0; i < polygon.size(); ++i) {
+    const Point2D & a = polygon[i];
+    const Point2D & b = polygon[(i + 1) % polygon.size()];
+    const double dx_m = b.x_m - a.x_m;
+    const double dy_m = b.y_m - a.y_m;
+    const double length_squared_m2 = dx_m * dx_m + dy_m * dy_m;
+    const double fraction = length_squared_m2 < kDegenerateLengthSquared_m2 ? 0.0 :
+      std::clamp(
+      ((point.x_m - a.x_m) * dx_m + (point.y_m - a.y_m) * dy_m) / length_squared_m2, 0.0, 1.0);
+    const Point2D candidate{a.x_m + fraction * dx_m, a.y_m + fraction * dy_m};
+    const double distance_m = distanceBetween(point, candidate);
+    if (distance_m < best_distance_m) {
+      best_distance_m = distance_m;
+      best = candidate;
+    }
+  }
+  return best;
 }
 
 }  // namespace agv_nav_core

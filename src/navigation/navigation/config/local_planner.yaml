@@ -32,6 +32,8 @@ controller_server:
       settle_time: 0.3              # [s] TAHMIN; pivot sonrasi sarhos tekerlerin oturmasi
       pivot_max_retries: 3
       pivot_stall_time: 2.0         # [s] pivot donmezse (monitor o yonu kesiyor) diger yonden donulur
+      boxed_in_flips: 2             # bu kadar yon degisiminde kose kilidi: agv_manager donus kurtarmasi baslatir
+      boxed_in_reset_distance: 0.5  # [m] arada bu kadar ilerlenirse sayac sifirlanir
       envelope_horizon: 4.0         # [m] local costmap penceresinin (4 m) yarisi kadar yol costmap'te gorunur
       stop_margin: 0.10             # [m]
       approach_v_min: 0.05          # [m/s]
@@ -74,6 +76,8 @@ controller_server:
       settle_time: 0.3              # [s] TAHMIN; pivot sonrasi sarhos tekerlerin oturmasi
       pivot_max_retries: 3
       pivot_stall_time: 2.0         # [s] pivot donmezse (monitor o yonu kesiyor) diger yonden donulur
+      boxed_in_flips: 2             # bu kadar yon degisiminde kose kilidi: agv_manager donus kurtarmasi baslatir
+      boxed_in_reset_distance: 0.5  # [m] arada bu kadar ilerlenirse sayac sifirlanir
       envelope_horizon: 4.0         # [m] local costmap penceresinin (4 m) yarisi kadar yol costmap'te gorunur
       stop_margin: 0.10             # [m]
       approach_v_min: 0.05          # [m/s]

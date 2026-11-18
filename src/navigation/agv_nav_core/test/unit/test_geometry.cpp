@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <cmath>
 
 #include "gtest/gtest.h"
@@ -66,4 +67,43 @@ TEST(Geometry, InflateBoxUsesSeparateMargins)
   EXPECT_DOUBLE_EQ(inflated.x_min_m, -0.35);
   EXPECT_DOUBLE_EQ(inflated.y_max_m, 0.345);
   EXPECT_DOUBLE_EQ(inflated.y_min_m, -0.345);
+}
+
+/** Dikdortgende cokgen buyutme inflateBox ile ayni sonucu verir. */
+TEST(Geometry, InflatePolygonMatchesInflateBox)
+{
+  const Box box{-0.30, 0.30, -0.325, 0.325};
+  const Polygon inflated =
+    agv_nav_core::inflatePolygon(agv_nav_core::makeBoxPolygon(box), 0.35, 0.05, 0.02);
+  const Polygon expected =
+    agv_nav_core::makeBoxPolygon(agv_nav_core::inflateBox(box, 0.35, 0.05, 0.02));
+  ASSERT_EQ(inflated.size(), expected.size());
+  for (std::size_t i = 0; i < inflated.size(); ++i) {
+    EXPECT_NEAR(inflated[i].x_m, expected[i].x_m, 1e-9);
+    EXPECT_NEAR(inflated[i].y_m, expected[i].y_m, 1e-9);
+  }
+}
+
+/** Sekizgenin kose supurme yaricapi dikdortgeninkinden kucuktur; pahsiz kenarlar kutu verir. */
+TEST(Geometry, OctagonHasSmallerSweepRadius)
+{
+  const Polygon octagon = agv_nav_core::makeOctagonPolygon(0.60, 0.65, 0.285, 0.36);
+  ASSERT_EQ(octagon.size(), 8u);
+  double sweep_m = 0.0;
+  for (const Point2D & corner : octagon) {
+    sweep_m = std::max(sweep_m, std::hypot(corner.x_m, corner.y_m));
+  }
+  EXPECT_NEAR(sweep_m, std::hypot(0.18, 0.325), 1e-9);
+  EXPECT_TRUE(agv_nav_core::isPointInPolygon({0.0, 0.0}, octagon));
+  EXPECT_FALSE(agv_nav_core::isPointInPolygon({0.29, 0.31}, octagon));
+  EXPECT_EQ(agv_nav_core::makeOctagonPolygon(0.60, 0.65, 0.65, 0.36).size(), 4u);
+}
+
+/** Cokgene en yakin nokta kenar uzerindedir. */
+TEST(Geometry, ClosestPointOnPolygonIsOnEdge)
+{
+  const Polygon box = agv_nav_core::makeBoxPolygon(Box{-1.0, 1.0, -0.5, 0.5});
+  const Point2D closest = agv_nav_core::closestPointOnPolygon({2.0, 0.2}, box);
+  EXPECT_NEAR(closest.x_m, 1.0, 1e-12);
+  EXPECT_NEAR(closest.y_m, 0.2, 1e-12);
 }

@@ -49,6 +49,7 @@ class Event(Enum):
     MONITOR_STOPPED = 'monitor_stopped'
     MONITOR_CLEAR = 'monitor_clear'
     STUCK_DETECTED = 'stuck_detected'
+    BOXED_IN = 'boxed_in'
     RECOVER_OK = 'recover_ok'
     RECOVER_FAILED = 'recover_failed'
     LOCALIZED = 'localized'
@@ -69,6 +70,13 @@ class Action(Enum):
     CALL_HELP = 'call_help'
 
 
+class RecoverReason(IntEnum):
+    """Kurtarmanin nedeni; degerler agv_nav_msgs/action/Recover REASON_* ile aynidir."""
+
+    STUCK = 0
+    BOXED_IN = 1
+
+
 ACTIVE_STATES = (TaskState.PLAN, TaskState.FOLLOW, TaskState.BLOCKED, TaskState.RETRY,
                  TaskState.STUCK, TaskState.RECOVER, TaskState.SETTLE)
 """Gorevin surdugu durumlar; DONE, FAILED ve NONE disindakiler."""
@@ -87,6 +95,7 @@ class TaskConfig:
         retry_delay_s: Yeniden planlamadan once bekleme [s].
         settle_timeout_s: Kurtarmadan sonra lokalizasyonun oturmasi icin en uzun sure [s].
         recovery_available: agv_recovery sunucusu var mi; yoksa takilmada dogrudan yardim cagrilir.
+        max_turnarounds: Bir hedef icin en fazla donus kurtarmasi; asilirsa yardim cagrilir.
     """
 
     blocked_timeout_s: float = 30.0
@@ -94,6 +103,7 @@ class TaskConfig:
     retry_delay_s: float = 2.0
     settle_timeout_s: float = 20.0
     recovery_available: bool = False
+    max_turnarounds: int = 2
 
 
 class NavTaskFsm:
@@ -103,6 +113,8 @@ class NavTaskFsm:
         config: Ayarlar; recovery_available calisirken degistirilebilir.
         state: Gecerli durum.
         retry_count: Bu hedef icin yapilan yeniden plan sayisi.
+        turnaround_count: Bu hedef icin yapilan donus kurtarmasi sayisi.
+        recover_reason: Suren ya da son kurtarmanin nedeni.
         message: Son gecisin kisa aciklamasi.
     """
 
@@ -115,6 +127,8 @@ class NavTaskFsm:
         self.config = config
         self.state = TaskState.NONE
         self.retry_count = 0
+        self.turnaround_count = 0
+        self.recover_reason = RecoverReason.STUCK
         self.message = ''
         self._entered_s = 0.0
 
@@ -182,6 +196,7 @@ class NavTaskFsm:
         """
         actions = self._stop_actions()
         self.retry_count = 0
+        self.turnaround_count = 0
         self._enter(TaskState.PLAN, now_s, 'yeni hedef')
         return actions + [Action.REQUEST_PLAN]
 
@@ -267,6 +282,8 @@ class NavTaskFsm:
             return []
         if event is Event.STUCK_DETECTED:
             return self._on_stuck(now_s)
+        if event is Event.BOXED_IN:
+            return self._on_boxed_in(now_s)
         return []
 
     def _on_stuck(self, now_s: float) -> List[Action]:
@@ -281,7 +298,31 @@ class NavTaskFsm:
         if not self.config.recovery_available:
             return [Action.CANCEL_FOLLOW] + self._fail(
                 now_s, 'takilma: kurtarma dugumu yok', needs_help=True)
+        self.recover_reason = RecoverReason.STUCK
         self._enter(TaskState.RECOVER, now_s, 'takilma: kurtarma manevrasi')
+        return [Action.CANCEL_FOLLOW, Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
+
+    def _on_boxed_in(self, now_s: float) -> List[Action]:
+        """Kose kilidi: yerel planlayici iki engel arasinda pivot salinimi bildirdi.
+
+        Monitor kurtarma profiline (sekizgen govde) alinir ve agv_recovery yerinde donus yapar;
+        donus siniri asilirsa ya da kurtarma dugumu yoksa yardim cagrilir.
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        if not self.config.recovery_available:
+            return [Action.CANCEL_FOLLOW] + self._fail(
+                now_s, 'kose kilidi: kurtarma dugumu yok', needs_help=True)
+        if self.turnaround_count >= self.config.max_turnarounds:
+            return [Action.CANCEL_FOLLOW] + self._fail(
+                now_s, 'kose kilidi: donus kurtarmasi siniri asildi', needs_help=True)
+        self.turnaround_count += 1
+        self.recover_reason = RecoverReason.BOXED_IN
+        self._enter(TaskState.RECOVER, now_s, f'kose kilidi: donus kurtarmasi {self.turnaround_count}')
         return [Action.CANCEL_FOLLOW, Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
 
     def _in_blocked(self, event: Event, now_s: float) -> List[Action]:
@@ -302,6 +343,8 @@ class NavTaskFsm:
             return []
         if event is Event.FOLLOW_FAILED:
             return self._retry(now_s, 'controller hata verdi')
+        if event is Event.BOXED_IN:
+            return self._on_boxed_in(now_s)
         if event is Event.TICK and now_s - self._entered_s > self.config.blocked_timeout_s:
             return [Action.CANCEL_FOLLOW] + self._retry(now_s, 'engel kalkmadi')
         return []
@@ -331,6 +374,10 @@ class NavTaskFsm:
         Returns:
             Eylemler.
         """
+        if event is Event.RECOVER_OK and self.recover_reason is RecoverReason.BOXED_IN:
+            # Yerinde donuste teker kaymaz; lokalizasyon bozulmaz, hemen yeniden planlanir.
+            self._enter(TaskState.PLAN, now_s, 'donus tamam, yeniden plan')
+            return [Action.SET_PROFILE_NAV, Action.REQUEST_PLAN]
         if event is Event.RECOVER_OK:
             self._enter(TaskState.SETTLE, now_s, 'kurtuldu, lokalizasyon bekleniyor')
             return [Action.SET_PROFILE_NAV]

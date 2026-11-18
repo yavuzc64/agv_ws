@@ -37,15 +37,16 @@ struct ProfileParams
 {
   bool allow_reverse{false};      /**< false: geri komut sifirlanir. */
   double max_linear_mps{0.0};     /**< Dogrusal hiz tavani [m/s]; 0 = tavan yok. */
+  /** Govde cokgeni, base_link'te, disbukey ve saat yonunun tersine sirali. */
+  agv_nav_core::Polygon body;
   double margin_front_m{0.0};     /**< On pay [m]. */
+  double margin_rear_m{0.0};      /**< Arka pay [m]. */
+  double margin_side_m{0.0};      /**< Yan pay [m]. */
 };
 
 /** Monitor mantiginin ayarlari (tasarim 5 ve 8). */
 struct MonitorParams
 {
-  agv_nav_core::Box body;                 /**< Gercek govde, base_link'te [m]. */
-  double margin_rear_m{0.0};              /**< Arka pay [m]. */
-  double margin_side_m{0.0};              /**< Yan pay [m]. */
   double decel_mps2{0.0};                 /**< Varsayilan dogrusal fren ivmesi [m/s^2]. */
   double angular_decel_rad_s2{0.0};       /**< Varsayilan acisal fren ivmesi [rad/s^2]. */
   double actuation_delay_s{0.0};          /**< Islem ve surucu gecikmesi [s]. */
@@ -112,19 +113,19 @@ private:
     const std::vector<agv_nav_core::Point2D> & points,
     std::vector<agv_nav_core::Point2D> & outside, std::vector<agv_nav_core::Point2D> & band) const;
   BandResult evaluateBandPoints(
-    const std::vector<agv_nav_core::Point2D> & band, const agv_nav_core::Twist2D & command,
-    const agv_nav_core::Twist2D & measured, double reaction_time_s) const;
+    const std::vector<agv_nav_core::Point2D> & band, const ProfileParams & profile,
+    const agv_nav_core::Twist2D & command, const agv_nav_core::Twist2D & measured,
+    double reaction_time_s) const;
   agv_nav_core::Twist2D applyProfile(
     const agv_nav_core::Twist2D & command, const ProfileParams & profile) const;
   agv_nav_core::Polygon buildFootprint(
     const ProfileParams & profile, const agv_nav_core::Twist2D & measured,
     double reaction_time_s) const;
   std::vector<agv_nav_core::Point2D> removeBodyPoints(
-    const std::vector<agv_nav_core::Point2D> & points) const;
+    const std::vector<agv_nav_core::Point2D> & points, const agv_nav_core::Polygon & body) const;
 
   MonitorParams params_;                    /**< Ayarlar. */
   agv_nav_core::ScaleGovernor governor_;    /**< Olcek histerezisi durumu. */
-  agv_nav_core::Polygon body_polygon_;      /**< Paysiz govde cokgeni. */
   agv_nav_core::Polygon inflated_footprint_;  /**< Son adimda kullanilan payli cokgen. */
 };
 

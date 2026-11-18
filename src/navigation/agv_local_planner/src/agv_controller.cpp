@@ -177,6 +177,7 @@ geometry_msgs::msg::TwistStamped AgvController::computeVelocityCommands(
     fsm_->reset(context.heading_error_rad);
     last_command_ = context.measured;
     needs_reset_ = false;
+    pivot_flip_count_ = 0;
   }
   const bool is_stopped =
     std::abs(context.measured.linear_mps) < params_.stopped_linear_mps &&
@@ -409,6 +410,8 @@ bool AgvController::isArcBlocked(const Twist2D & command, const Pose2D & costmap
  * Pivot komut edildigi halde robot donmuyorsa (ornek: monitor o yondeki donusu bir engel
  * yuzunden kesiyor) pivot_stall_time sonra donus yonunu degistirir; robot nokta donuslu
  * oldugundan hedef yone uzun yoldan da donebilir. Pivot durumundan cikinca kisa yola donulur.
+ * Bir hedefte, arada boxed_in_reset_distance kadar ilerlemeden boxed_in_flips kez yon
+ * degisirse robot iki engel arasinda kalmistir: "BOXED_IN" istisnasi firlatilir.
  */
 void AgvController::updatePivotDirection(TrackingState state, const StepContext & context)
 {
@@ -427,6 +430,20 @@ void AgvController::updatePivotDirection(TrackingState state, const StepContext 
     return;
   }
   pivot_stall_elapsed_s_ = 0.0;
+  const double remaining_m = path_handler_.remainingLength();
+  if (pivot_flip_count_ > 0 &&
+    remaining_at_flip_m_ - remaining_m > params_.boxed_in_reset_distance_m)
+  {
+    pivot_flip_count_ = 0;
+  }
+  ++pivot_flip_count_;
+  remaining_at_flip_m_ = remaining_m;
+  if (params_.boxed_in_flips > 0 && pivot_flip_count_ >= params_.boxed_in_flips) {
+    // Iki yonde de donus kesiliyor: robot iki engel arasinda salinir. Izleme burada biter;
+    // agv_manager "BOXED_IN" mesajini gorunce sekizgen govdeyle donus kurtarmasi baslatir.
+    pivot_flip_count_ = 0;
+    throw nav2_core::NoValidControl("BOXED_IN: pivot iki yonde de engelleniyor");
+  }
   const double current_direction = last_command_.angular_rad_s > 0.0 ? 1.0 : -1.0;
   pivot_direction_ = -current_direction;
   RCLCPP_WARN(

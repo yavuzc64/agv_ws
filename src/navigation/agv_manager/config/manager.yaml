@@ -59,7 +59,7 @@ agv_manager:
                 "keepout_mask:=~/agv_ws/maps/masks/deneme_4_temiz_keepout.yaml",
                 "speed_mask:=~/agv_ws/maps/masks/deneme_4_temiz_speed.yaml"]
       required_nodes: ["map_server", "amcl", "planner_server", "controller_server", "agv_collision_monitor",
-                       "agv_motion_health"]
+                       "agv_motion_health", "agv_recovery"]
       health_topics: [""]
       lifecycle_managers: ["lifecycle_manager_localization", "lifecycle_manager_navigation"]
       # Costmap'ler etkinlesirken map -> base_link bekler; bu ancak AMCL'ye 2D Pose Estimate verilince
@@ -89,6 +89,11 @@ agv_manager:
     # /agv_manager/state mesajina ekler (saha testinde yanlis alarm orani olculur). true iken izlemeyi
     # keser, agv_recovery varsa kurtarma baslatir, yoksa yardim cagirir. Yanlis alarm orani bilinmeden acma.
     stuck_action_enabled: false
+    # Yerel planlayici iki engel arasinda pivot salinimi bildirince (BOXED_IN) monitor kurtarma profiline
+    # (sekizgen govde, PLC seviyesine yakin paylar) alinir ve agv_recovery yerinde doner: engel en son
+    # goruldugu acidan sonra 100 derece, en fazla 180 derece. Sonra yeniden planlanir.
+    boxed_in_recovery_enabled: true
+    max_turnarounds: 2                         # bir hedefte bundan fazla kose kilidi olursa yardim cagrilir
     # Kol komutu geldikten sonra bu kadar sure MANUAL kalinir ve otonom gorev iptal edilir; gorev
     # kendiliginden surmez, yeni hedef gerekir.
     teleop_hold_s: 2.0                         # [s]

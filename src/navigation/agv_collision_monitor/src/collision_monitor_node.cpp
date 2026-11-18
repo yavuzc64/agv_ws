@@ -20,6 +20,7 @@
 #include <utility>
 
 #include "agv_collision_monitor/scan_source.hpp"
+#include "agv_nav_core/geometry.hpp"
 #include "rcl_interfaces/msg/floating_point_range.hpp"
 #include "rcl_interfaces/msg/integer_range.hpp"
 #include "rcl_interfaces/msg/parameter_descriptor.hpp"
@@ -90,6 +91,10 @@ void CollisionMonitorNode::declareParameters()
   declareDouble(*this, "control_rate", 30.0, "Kontrol dongusu sikligi [Hz]", 5.0, 100.0);
   declareDouble(*this, "body_length", 0.0, "Gercek govde boyu, x [m]; robot.yaml", 0.0, 3.0);
   declareDouble(*this, "body_width", 0.0, "Gercek govde eni, y [m]; robot.yaml", 0.0, 3.0);
+  declareDouble(
+    *this, "front_edge_length", 0.0, "Sekizgen govdenin on/arka duz kenari [m]; robot.yaml", 0.0, 3.0);
+  declareDouble(
+    *this, "side_edge_length", 0.0, "Sekizgen govdenin yan duz kenari [m]; robot.yaml", 0.0, 3.0);
   declareDouble(*this, "margin_front", 0.10, "nav profili on pay [m]", 0.0, 2.0);
   declareDouble(*this, "margin_rear", 0.05, "Arka pay [m]", 0.0, 2.0);
   declareDouble(*this, "margin_side", 0.05, "Yan pay [m]", 0.0, 2.0);
@@ -109,7 +114,9 @@ void CollisionMonitorNode::declareParameters()
   declareDouble(*this, "cmd_timeout", 0.5, "Komut zaman asimi [s]", 0.05, 5.0);
   declareDouble(
     *this, "recovery_max_linear", 0.0, "recovery profili hiz tavani [m/s]; 0 = yok", 0.0, 3.0);
-  declareDouble(*this, "recovery_margin_front", 0.10, "recovery profili on pay [m]", 0.0, 2.0);
+  declareDouble(*this, "recovery_margin_front", 0.05, "recovery profili on pay [m]", 0.0, 2.0);
+  declareDouble(*this, "recovery_margin_rear", 0.03, "recovery profili arka pay [m]", 0.0, 2.0);
+  declareDouble(*this, "recovery_margin_side", 0.03, "recovery profili yan pay [m]", 0.0, 2.0);
   declareDouble(
     *this, "escape_margin", 0.03, "Pay bandindan kacarken gecerli sert pay [m]", 0.0, 0.5);
   declareDouble(
@@ -128,11 +135,8 @@ void CollisionMonitorNode::declareParameters()
 MonitorParams CollisionMonitorNode::readMonitorParams()
 {
   MonitorParams params;
-  const double half_length_m = get_parameter("body_length").as_double() / 2.0;
-  const double half_width_m = get_parameter("body_width").as_double() / 2.0;
-  params.body = {-half_length_m, half_length_m, -half_width_m, half_width_m};
-  params.margin_rear_m = get_parameter("margin_rear").as_double();
-  params.margin_side_m = get_parameter("margin_side").as_double();
+  const double length_m = get_parameter("body_length").as_double();
+  const double width_m = get_parameter("body_width").as_double();
   params.decel_mps2 = get_parameter("decel").as_double();
   params.angular_decel_rad_s2 = get_parameter("alpha_decel").as_double();
   params.actuation_delay_s = get_parameter("actuation_delay").as_double();
@@ -144,10 +148,21 @@ MonitorParams CollisionMonitorNode::readMonitorParams()
   params.governor = {
     get_parameter("k_stop").as_double(), get_parameter("k_resume").as_double(),
     get_parameter("clear_time").as_double(), get_parameter("k_rise_rate").as_double()};
-  params.nav = {false, 0.0, get_parameter("margin_front").as_double()};
+  // nav: gercek govdeyi kapsayan dikdortgen, payli. recovery: sasinin sekizgeni, PLC seviyesine
+  // yakin kucuk paylarla; pahli koseler yerinde donuste dikdortgenden daha kucuk alan supurur.
+  params.nav = {
+    false, 0.0, agv_nav_core::makeBoxPolygon(
+      {-length_m / 2.0, length_m / 2.0, -width_m / 2.0, width_m / 2.0}),
+    get_parameter("margin_front").as_double(), get_parameter("margin_rear").as_double(),
+    get_parameter("margin_side").as_double()};
   params.recovery = {
     true, get_parameter("recovery_max_linear").as_double(),
-    get_parameter("recovery_margin_front").as_double()};
+    agv_nav_core::makeOctagonPolygon(
+      length_m, width_m, get_parameter("front_edge_length").as_double(),
+      get_parameter("side_edge_length").as_double()),
+    get_parameter("recovery_margin_front").as_double(),
+    get_parameter("recovery_margin_rear").as_double(),
+    get_parameter("recovery_margin_side").as_double()};
   return params;
 }
 
@@ -155,7 +170,9 @@ MonitorParams CollisionMonitorNode::readMonitorParams()
 CallbackReturn CollisionMonitorNode::on_configure(const rclcpp_lifecycle::State &)
 {
   const MonitorParams params = readMonitorParams();
-  if (params.body.x_max_m <= 0.0 || params.body.y_max_m <= 0.0) {
+  if (get_parameter("body_length").as_double() <= 0.0 ||
+    get_parameter("body_width").as_double() <= 0.0)
+  {
     RCLCPP_ERROR(get_logger(), "body_length ve body_width verilmeli (robot.yaml, launch)");
     return CallbackReturn::FAILURE;
   }

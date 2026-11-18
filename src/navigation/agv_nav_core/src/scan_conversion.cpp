@@ -12,23 +12,23 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "agv_collision_monitor/scan_conversion.hpp"
+#include "agv_nav_core/scan_conversion.hpp"
 
 #include <cmath>
 #include <cstddef>
 
-namespace agv_collision_monitor
+namespace agv_nav_core
 {
 
 /**
  * Tarama menzillerini base_link cercevesinde noktalara cevirir; sonlu olmayan ve menzil
  * araliginin disindaki isinlar atilir.
  */
-std::vector<agv_nav_core::Point2D> convertScanToPoints(
+std::vector<Point2D> convertScanToPoints(
   const std::vector<float> & ranges_m, const ScanGeometry & geometry,
   const PlanarTransform & transform)
 {
-  std::vector<agv_nav_core::Point2D> points;
+  std::vector<Point2D> points;
   points.reserve(ranges_m.size());
   for (std::size_t i = 0; i < ranges_m.size(); ++i) {
     const double range_m = ranges_m[i];
@@ -49,4 +49,4 @@ std::vector<agv_nav_core::Point2D> convertScanToPoints(
   return points;
 }
 
-}  // namespace agv_collision_monitor
+}  // namespace agv_nav_core

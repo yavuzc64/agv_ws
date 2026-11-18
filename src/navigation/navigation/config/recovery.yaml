@@ -1,6 +1,7 @@
 # agv_recovery (C++ lifecycle): kurtarma manevra merdiveni (tasarim 6.4).
-# Simdilik yalniz arayuz anahtarlari var (docs/ARAYUZ.md). Manevra parametreleri
-# (breadcrumb_length, backup_*, wiggle_angle, rock_*, burst_*, release_distance ...) dugumle birlikte eklenir.
+# Yazili manevra: kose kilidinde yerinde donus (REASON_BOXED_IN). Takilma merdiveni (REASON_STUCK:
+# breadcrumb, backup, wiggle, rock, burst ...) henuz yazilmadi; o istek basarisiz doner.
+# body_* ve *_edge_length launch'ta description/config/robot.yaml'dan verilir.
 agv_recovery:
   ros__parameters:
     base_frame: "base_link"
@@ -10,3 +11,22 @@ agv_recovery:
     motion_health_topic: "/motion_health"
     cmd_vel_out_topic: "/cmd_vel_recovery"      # monitor recovery profilinde bunu dinler
     # Action: /agv_recovery/recover (agv_nav_msgs/action/Recover)
+    action_name: "/agv_recovery/recover"
+    control_rate: 20.0            # [Hz]
+    turn_margin: 0.03             # [m] donus yonu seciminde sekizgene eklenen pay
+    # "Engel goruldu" bolgesi: nav profilindeki payli govde (collision_monitor.yaml margin_*).
+    clearance_margin_front: 0.35
+    clearance_margin_rear: 0.05
+    clearance_margin_side: 0.05
+    min_points: 3
+    max_turn_deg: 180.0           # tam arkasi
+    clearance_turn_deg: 100.0     # engelin en son goruldugu acidan sonra donulecek aci (kullanici, 2026-11-18)
+    turn_rate_max: 0.4            # [rad/s] TAHMIN; lidar arkayi gormez, donus yavas tutulur
+    turn_rate_min: 0.15           # [rad/s] sarhos teker direncini yenen taban
+    turn_alpha_decel: 0.6         # [rad/s^2]
+    turn_alpha_max: 0.8           # [rad/s^2]
+    finish_tolerance_deg: 3.0
+    stall_time: 3.0               # [s] monitor profil degisimi ve rampayi kapsar
+    stopped_rate: 0.03            # [rad/s]
+    max_direction_changes: 1      # donus kesilirse bir kez ters yone denenir
+    timeout: 40.0                 # [s]

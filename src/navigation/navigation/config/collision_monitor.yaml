@@ -42,4 +42,9 @@ agv_collision_monitor:
     scan_timeout: 0.3             # [s] tarama bundan yasliysa FAULT ve sifir komut
     cmd_timeout: 0.5              # [s] komut bundan yasliysa sifir sayilir
     recovery_max_linear: 0.0      # [m/s] 0 = tavan yok; agv_recovery ile birlikte ayarlanir
-    recovery_margin_front: 0.10   # [m] TAHMIN
+    # recovery profili (agv_recovery komutlari): govde sasinin sekizgeni, paylar PLC seviyesine yakin. PLC
+    # sekizgene gore algiladigi icin son koruma yine PLC'dedir; pahli koseler dar kosede donmeyi saglar.
+    # front_edge_length / side_edge_length launch'ta robot.yaml'dan verilir.
+    recovery_margin_front: 0.05   # [m] TAHMIN
+    recovery_margin_rear: 0.03    # [m] TAHMIN
+    recovery_margin_side: 0.03    # [m] TAHMIN

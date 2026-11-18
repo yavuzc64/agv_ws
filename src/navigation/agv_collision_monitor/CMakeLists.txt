@@ -23,7 +23,6 @@ find_package(tf2_ros REQUIRED)
 # ROS'suz cekirdek: tarama donusumu ve monitor mantigi.
 add_library(${PROJECT_NAME}_core
   src/monitor_logic.cpp
-  src/scan_conversion.cpp
 )
 target_include_directories(${PROJECT_NAME}_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

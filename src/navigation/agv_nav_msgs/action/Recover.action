@@ -1,7 +1,10 @@
-# agv_recovery kurtarma manevrasi (/agv_recovery/recover). Cagiran: agv_manager (STUCK durumunda).
+# agv_recovery kurtarma manevrasi (/agv_recovery/recover). Cagiran: agv_manager.
 
-# Goal: hangi takilma sinifi icin manevra merdiveni secilecegi (MotionHealth.classification).
-uint8 classification
+# Goal
+uint8 REASON_STUCK = 0      # agv_motion_health takilma bildirdi; manevra merdiveni classification'a gore
+uint8 REASON_BOXED_IN = 1   # yerel planlayici iki engel arasinda pivot salinimi bildirdi (BOXED_IN)
+uint8 reason
+uint8 classification        # REASON_STUCK icin MotionHealth.classification
 ---
 # Result
 uint8 PRIMITIVE_NONE = 255
@@ -13,6 +16,7 @@ uint8 PRIMITIVE_R4_ROCK = 4       # sallama
 uint8 PRIMITIVE_R5_BURST = 5      # yuksek hizli darbe
 uint8 PRIMITIVE_R6_WHEEL_TEST = 6 # tek teker cekis testi
 uint8 PRIMITIVE_R7_HELP = 7       # yardim cagir
+uint8 PRIMITIVE_R8_TURN_AROUND = 8  # sekizgen govdeyle yerinde donus: engelden sonra 100 derece, en fazla 180
 bool freed
 uint8 last_primitive
 string message
@@ -21,3 +25,4 @@ string message
 uint8 primitive
 uint8 attempt
 float32 distance_m          # manevra basindan beri bagimsiz olculen yer degistirme [m]
+float32 turned_rad          # manevra basindan beri donulen aci [rad]

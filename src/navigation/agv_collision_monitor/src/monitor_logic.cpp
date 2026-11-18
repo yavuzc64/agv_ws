@@ -31,8 +31,7 @@ using agv_nav_core::Twist2D;
 /** Mantigi verilen ayarlarla kurar; olcek yoneticisi kapali baslar. */
 MonitorLogic::MonitorLogic(const MonitorParams & params)
 : params_(params), governor_(params.governor),
-  body_polygon_(agv_nav_core::makeBoxPolygon(params.body)),
-  inflated_footprint_(body_polygon_)
+  inflated_footprint_(params.nav.body)
 {
 }
 
@@ -71,13 +70,14 @@ MonitorOutput MonitorLogic::step(const MonitorInput & input)
   inflated_footprint_ = buildFootprint(profile, input.measured, reaction_time_s);
   std::vector<Point2D> points;
   std::vector<Point2D> band_points;
-  splitBandPoints(removeBodyPoints(input.points), points, band_points);
+  splitBandPoints(removeBodyPoints(input.points, profile.body), points, band_points);
 
   const CriticalTime commanded = agv_nav_core::findCriticalTime(
     points, command, inflated_footprint_, params_.arc, params_.min_points);
   const CriticalTime measured = agv_nav_core::findCriticalTime(
     points, input.measured, inflated_footprint_, params_.arc, params_.min_points);
-  const BandResult band = evaluateBandPoints(band_points, command, input.measured, reaction_time_s);
+  const BandResult band =
+    evaluateBandPoints(band_points, profile, command, input.measured, reaction_time_s);
   const double command_scale = agv_nav_core::computeMaxScale(
     commanded.time_s, command, params_.decel_mps2, params_.angular_decel_rad_s2,
     reaction_time_s);
@@ -127,27 +127,29 @@ void MonitorLogic::splitBandPoints(
  * Pay bandina girmis noktalari (govdeye degmemis ama payin icinde) degerlendirir. Bu noktalar
  * icin payli govdeyle carpisma suresi her komutta sifirdir; oyle kalsa robot oradan hic
  * cikamaz (ornek: donuste ondeki pay bandina giren masa kosesi). Bu yuzden:
- * (1) komut, min_points kadar bant noktasina yaklastiriyorsa durulur;
- * (2) yaklastirmiyorsa (yerinde donus, noktadan uzaklasma) hareket gercek govde + sert pay
- *     ile kapali form carpisma suresinden olceklenir.
+ * (1) komutun oteleme bileseni min_points kadar bant noktasini govdeye yaklastiriyorsa durulur;
+ * (2) aksi halde hareket (donus dahil) gercek govde + sert pay ile kapali form carpisma
+ *     suresinden olceklenir. Donus yaklasma testine girmez: yerinde donuste noktanin merkeze
+ *     uzakligi degismez, carpisma yalniz nokta govdenin supurme alanindaysa olur ve bunu (2)
+ *     kesin olarak hesaplar.
  */
 MonitorLogic::BandResult MonitorLogic::evaluateBandPoints(
-  const std::vector<Point2D> & band, const Twist2D & command, const Twist2D & measured,
-  double reaction_time_s) const
+  const std::vector<Point2D> & band, const ProfileParams & profile, const Twist2D & command,
+  const Twist2D & measured, double reaction_time_s) const
 {
   BandResult result{std::numeric_limits<double>::infinity(), false, {}, false};
   if (band.empty()) {
     return result;
   }
-  const agv_nav_core::Box & body = params_.body;
   std::size_t approaching = 0;
   double nearest_m = std::numeric_limits<double>::infinity();
   for (const Point2D & point : band) {
-    // Noktanin govde kutusuna uzakliginin gradyani: kutudaki en yakin noktadan noktaya yon.
-    // Dunyada sabit nokta robot cercevesinde p' = (-v + w p_y, -w p_x) hiziyla hareket eder;
-    // gradyan yonundeki bileseni negatifse nokta govdeye yaklasiyordur.
-    const double gap_x_m = point.x_m - std::clamp(point.x_m, body.x_min_m, body.x_max_m);
-    const double gap_y_m = point.y_m - std::clamp(point.y_m, body.y_min_m, body.y_max_m);
+    // Noktanin govdeye uzakliginin gradyani: govdedeki en yakin noktadan noktaya yon. Oteleme
+    // v ile dunyada sabit nokta robot cercevesinde (-v, 0) hiziyla kayar; gradyan yonundeki
+    // bileseni negatifse oteleme noktayi govdeye yaklastiriyordur.
+    const Point2D closest = agv_nav_core::closestPointOnPolygon(point, profile.body);
+    const double gap_x_m = point.x_m - closest.x_m;
+    const double gap_y_m = point.y_m - closest.y_m;
     const double gap_m = std::hypot(gap_x_m, gap_y_m);
     if (gap_m < nearest_m) {
       nearest_m = gap_m;
@@ -157,9 +159,7 @@ MonitorLogic::BandResult MonitorLogic::evaluateBandPoints(
     if (gap_m <= 0.0) {
       continue;
     }
-    const double velocity_x_mps = -command.linear_mps + command.angular_rad_s * point.y_m;
-    const double velocity_y_mps = -command.angular_rad_s * point.x_m;
-    const double approach_mps = (gap_x_m * velocity_x_mps + gap_y_m * velocity_y_mps) / gap_m;
+    const double approach_mps = gap_x_m * -command.linear_mps / gap_m;
     if (approach_mps < -params_.escape_approach_tolerance_mps) {
       ++approaching;
     }
@@ -169,9 +169,13 @@ MonitorLogic::BandResult MonitorLogic::evaluateBandPoints(
     result.is_blocking = true;
     return result;
   }
-  const Polygon hard_footprint = agv_nav_core::makeBoxPolygon(
-    agv_nav_core::inflateBox(
-      body, params_.escape_margin_m, params_.escape_margin_m, params_.escape_margin_m));
+  // Sert pay bant genisliginden kucuk tutulur; yoksa bantta duran her nokta sert payin icinde
+  // kalir ve kacis hic mumkun olmaz (kurtarma profilinde paylar birkac santimdir).
+  const double smallest_margin_m =
+    std::min({profile.margin_front_m, profile.margin_rear_m, profile.margin_side_m});
+  const double hard_margin_m = std::min(params_.escape_margin_m, smallest_margin_m / 2.0);
+  const Polygon hard_footprint =
+    agv_nav_core::inflatePolygon(profile.body, hard_margin_m, hard_margin_m, hard_margin_m);
   const CriticalTime commanded = agv_nav_core::findCriticalTime(
     band, command, hard_footprint, params_.arc, params_.min_points);
   const CriticalTime measured_time = agv_nav_core::findCriticalTime(
@@ -210,19 +214,19 @@ Polygon MonitorLogic::buildFootprint(
   const double stopping_time_s =
     reaction_time_s + std::abs(measured.linear_mps) / params_.decel_mps2;
   const double moving_margin_m = params_.assumed_obstacle_speed_mps * stopping_time_s;
-  return agv_nav_core::makeBoxPolygon(
-    agv_nav_core::inflateBox(
-      params_.body, profile.margin_front_m + moving_margin_m,
-      params_.margin_rear_m + moving_margin_m, params_.margin_side_m + moving_margin_m));
+  return agv_nav_core::inflatePolygon(
+    profile.body, profile.margin_front_m + moving_margin_m,
+    profile.margin_rear_m + moving_margin_m, profile.margin_side_m + moving_margin_m);
 }
 
 /** Paysiz govdenin icine dusen noktalari (robotun kendi parcalari) atar. */
-std::vector<Point2D> MonitorLogic::removeBodyPoints(const std::vector<Point2D> & points) const
+std::vector<Point2D> MonitorLogic::removeBodyPoints(
+  const std::vector<Point2D> & points, const Polygon & body) const
 {
   std::vector<Point2D> kept;
   kept.reserve(points.size());
   for (const Point2D & point : points) {
-    if (!agv_nav_core::isPointInPolygon(point, body_polygon_)) {
+    if (!agv_nav_core::isPointInPolygon(point, body)) {
       kept.push_back(point);
     }
   }

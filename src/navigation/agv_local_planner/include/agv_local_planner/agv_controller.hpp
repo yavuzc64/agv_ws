@@ -120,6 +120,8 @@ private:
   double pivot_stall_elapsed_s_{0.0};               /**< Pivot komutuna ragmen donmeme suresi [s]. */
   /** Zorlanan pivot yonu: 0 kisa yol, +1 sola, -1 saga (uzun yol). */
   double pivot_direction_{0.0};
+  int pivot_flip_count_{0};                         /**< Bu hedefte pivot yon degisimi sayisi. */
+  double remaining_at_flip_m_{0.0};                 /**< Son yon degisiminde kalan yol [m]. */
 };
 
 }  // namespace agv_local_planner

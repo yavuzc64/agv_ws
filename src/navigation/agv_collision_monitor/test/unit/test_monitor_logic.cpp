@@ -18,6 +18,7 @@
 #include "gtest/gtest.h"
 
 #include "agv_collision_monitor/monitor_logic.hpp"
+#include "agv_nav_core/geometry.hpp"
 
 using agv_collision_monitor::MonitorInput;
 using agv_collision_monitor::MonitorLogic;
@@ -34,16 +35,15 @@ namespace
 MonitorParams makeParams()
 {
   MonitorParams params;
-  params.body = {-0.30, 0.30, -0.325, 0.325};
-  params.margin_rear_m = 0.05;
-  params.margin_side_m = 0.05;
+  const agv_nav_core::Polygon body = agv_nav_core::makeBoxPolygon({-0.30, 0.30, -0.325, 0.325});
   params.decel_mps2 = 1.0;
   params.angular_decel_rad_s2 = 2.0;
   params.actuation_delay_s = 0.1;
   params.min_points = 3;
   params.governor = {0.05, 0.25, 0.0, 100.0};
-  params.nav = {false, 0.0, 0.10};
-  params.recovery = {true, 0.2, 0.10};
+  params.nav = {false, 0.0, body, 0.10, 0.05, 0.05};
+  params.recovery = {
+    true, 0.2, agv_nav_core::makeOctagonPolygon(0.60, 0.65, 0.285, 0.36), 0.05, 0.03, 0.03};
   params.escape_margin_m = 0.03;
   params.escape_approach_tolerance_mps = 0.01;
   return params;
@@ -197,27 +197,41 @@ TEST(MonitorLogic, MeasuredTwistAlsoLimits)
   EXPECT_LT(runSteps(logic, input, 3).scale, 1.0);
 }
 
-/** Pay bandina girmis kose (on sol): ileri ve noktaya donus durur, noktadan uzaklasan donus gecer. */
-TEST(MonitorLogic, BandPointAllowsEscapingPivotOnly)
+/** Pay bandindaki engel: ileri gitmek durur; supurme alaninin disindaysa iki yone donus gecer. */
+TEST(MonitorLogic, BandPointBlocksForwardButNotFreePivot)
 {
-  const std::vector<Point2D> corner{{0.37, 0.20}, {0.38, 0.21}, {0.37, 0.22}};
+  const std::vector<Point2D> wall{{0.38, -0.05}, {0.38, 0.0}, {0.38, 0.05}};
   MonitorInput input;
-  input.points = corner;
+  input.points = wall;
   input.dt_s = 0.05;
-
   input.command = {0.3, 0.0};
   MonitorLogic forward(makeParams());
   EXPECT_EQ(runSteps(forward, input, 5).status, MonitorStatus::STOPPED);
+  for (const double rate : {0.5, -0.5}) {
+    input.command = {0.0, rate};
+    MonitorLogic pivot(makeParams());
+    const MonitorOutput output = runSteps(pivot, input, 40);
+    EXPECT_NE(output.status, MonitorStatus::STOPPED) << rate;
+    EXPECT_NE(output.command.angular_rad_s, 0.0) << rate;
+  }
+}
 
-  input.command = {0.0, -0.5};
-  MonitorLogic toward(makeParams());
-  EXPECT_EQ(runSteps(toward, input, 5).status, MonitorStatus::STOPPED);
-
+/** Duz govdenin kosesine carpacak donus durur; ayni yerde sekizgen (kurtarma) govde doner. */
+TEST(MonitorLogic, RecoveryOctagonClearsWhereBoxCannot)
+{
+  // r = 0.42: dikdortgen kose yaricapi (0.442) icinde, sekizgen (0.372 + pay) disinda.
+  const std::vector<Point2D> corner{{0.0, 0.42}, {0.01, 0.42}, {-0.01, 0.42}};
+  MonitorInput input;
+  input.points = corner;
+  input.dt_s = 0.05;
   input.command = {0.0, 0.5};
-  MonitorLogic away(makeParams());
-  const MonitorOutput escape = runSteps(away, input, 40);
-  EXPECT_NE(escape.status, MonitorStatus::STOPPED);
-  EXPECT_GT(escape.command.angular_rad_s, 0.0);
+  MonitorLogic nav(makeParams());
+  EXPECT_TRUE(std::isfinite(runSteps(nav, input, 40).time_to_collision_s));
+  input.profile = Profile::RECOVERY;
+  MonitorLogic recovery(makeParams());
+  const MonitorOutput output = runSteps(recovery, input, 40);
+  EXPECT_EQ(output.status, MonitorStatus::NOMINAL);
+  EXPECT_TRUE(std::isinf(output.time_to_collision_s));
 }
 
 /** Bantta olsa bile sert paya carpacak donus (kose supurme yaricapinin icinde) durdurulur. */

@@ -135,13 +135,13 @@ def _body_size() -> dict:
     """Gercek govde olcusunu tek kaynagindan (description/config/robot.yaml) okur.
 
     Returns:
-        agv_collision_monitor icin body_length ve body_width ezmesi [m].
+        agv_collision_monitor ve agv_recovery icin govde boyu, eni ve sekizgen kenarlari [m].
     """
     robot_file = os.path.join(get_package_share_directory('description'), 'config', 'robot.yaml')
     with open(robot_file) as handle:
         geometry = yaml.safe_load(handle)['geometry']
-    return {'body_length': float(geometry['body_length']),
-            'body_width': float(geometry['body_width'])}
+    return {key: float(geometry[key])
+            for key in ('body_length', 'body_width', 'front_edge_length', 'side_edge_length')}
 
 
 def _launch_stack(context) -> list:
@@ -236,7 +236,7 @@ def _custom_actions(context, enabled: dict, resolved: str, sim_time: dict) -> li
         if enabled[component]:
             package = COMPONENT_PACKAGES[component]
             parameters = _custom_params(context, component, sim_time)
-            if component == 'collision_monitor':
+            if component in ('collision_monitor', 'recovery'):
                 parameters.append(_body_size())
             actions.append(_node(package, package, package, parameters))
     return actions

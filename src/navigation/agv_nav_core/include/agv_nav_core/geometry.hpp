@@ -38,6 +38,10 @@ Intersections intersectCircleWithSegment(
   const Point2D & center, double radius_m, const Point2D & start, const Point2D & end);
 Polygon makeBoxPolygon(const Box & box);
 Box inflateBox(const Box & box, double front_m, double rear_m, double side_m);
+Polygon makeOctagonPolygon(
+  double length_m, double width_m, double front_edge_m, double side_edge_m);
+Polygon inflatePolygon(const Polygon & polygon, double front_m, double rear_m, double side_m);
+Point2D closestPointOnPolygon(const Point2D & point, const Polygon & polygon);
 
 }  // namespace agv_nav_core
 

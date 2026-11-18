@@ -11,11 +11,14 @@ find_package(ament_cmake REQUIRED)
 
 add_library(${PROJECT_NAME} SHARED
   src/arc_collision.cpp
+  src/breadcrumb.cpp
   src/cusum.cpp
   src/geometry.cpp
   src/path_handler.cpp
   src/pivot_controller.cpp
   src/pure_pursuit.cpp
+  src/recovery_primitives.cpp
+  src/scan_conversion.cpp
   src/slew_limiter.cpp
   src/speed_envelope.cpp
   src/tracking_fsm.cpp

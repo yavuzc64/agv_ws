@@ -165,6 +165,11 @@ PlannerParams loadPlannerParams(
     reader.readDouble("transform_tolerance", 0.2, "TF bekleme suresi [s]", 0.01, 2.0);
   params.pivot_stall_time_s = reader.readDouble(
     "pivot_stall_time", 2.0, "Pivot donmezse diger yonden donmeden once bekleme [s]", 0.2, 30.0);
+  params.boxed_in_flips = static_cast<int>(reader.readPlain<int64_t>(
+      "boxed_in_flips", 2, "Bu kadar pivot yon degisiminde kose kilidi bildirilir (0 = kapali)"));
+  params.boxed_in_reset_distance_m = reader.readDouble(
+    "boxed_in_reset_distance", 0.5, "Bu kadar ilerlenirse yon degisimi sayaci sifirlanir [m]",
+    0.0, 10.0);
   return params;
 }
 

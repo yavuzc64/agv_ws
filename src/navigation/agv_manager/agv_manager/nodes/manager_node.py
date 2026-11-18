@@ -83,7 +83,8 @@ class ManagerNode(Node):
             blocked_timeout_s=self._value('blocked_timeout_s'),
             max_retries=self._value('max_retries'),
             retry_delay_s=self._value('retry_delay_s'),
-            settle_timeout_s=self._value('settle_timeout_s')))
+            settle_timeout_s=self._value('settle_timeout_s'),
+            max_turnarounds=self._value('max_turnarounds')))
         self.system = SystemFsm()
         self.peripherals = PeripheralTable(
             {mode.name.lower(): self._value(f'light_{mode.name.lower()}') for mode in Mode},
@@ -156,6 +157,8 @@ class ManagerNode(Node):
         self._declare('monitor_state_timeout_s', 1.0, 'Monitor durumu bayatlama suresi [s]')
         self._declare('motion_health_timeout_s', 1.0, 'motion_health bayatlama suresi [s]')
         self._declare('stuck_action_enabled', False, 'Takilma bildirimi gorevi kessin mi')
+        self._declare('boxed_in_recovery_enabled', True, 'Kose kilidinde donus kurtarmasi yapilsin mi')
+        self._declare('max_turnarounds', 2, 'Bir hedef icin en fazla donus kurtarmasi')
         self._declare('teleop_hold_s', 2.0, 'Son kol komutundan sonra MANUAL kalma suresi [s]')
         self._declare('lifecycle_poll_s', 2.0, 'Lifecycle yoneticisi sorgu araligi [s]')
         self._declare('goal_topic', '/goal_pose', 'Hedef konusu (RViz 2D Goal Pose)')
@@ -439,8 +442,16 @@ class ManagerNode(Node):
         if handle is not self.follow_handle:
             return
         self.follow_handle = None
-        succeeded = future.result().status == GoalStatus.STATUS_SUCCEEDED
-        self.dispatch(Event.FOLLOW_DONE if succeeded else Event.FOLLOW_FAILED)
+        wrapped = future.result()
+        if wrapped.status == GoalStatus.STATUS_SUCCEEDED:
+            self.dispatch(Event.FOLLOW_DONE)
+            return
+        error_msg = wrapped.result.error_msg
+        self.get_logger().warning(f'follow_path basarisiz ({wrapped.result.error_code}): {error_msg}')
+        if 'BOXED_IN' in error_msg and self._value('boxed_in_recovery_enabled'):
+            self.dispatch(Event.BOXED_IN)
+        else:
+            self.dispatch(Event.FOLLOW_FAILED)
 
     def cancel_follow(self) -> None:
         """Suren FollowPath hedefini iptal eder."""
@@ -455,8 +466,9 @@ class ManagerNode(Node):
             return
         sequence = self.sequence
         self.recover_handle = None
-        self.recover_client.send_goal_async(
-            Recover.Goal(classification=self.stuck_class)).add_done_callback(
+        self.recover_client.send_goal_async(Recover.Goal(
+            reason=int(self.task.recover_reason),
+            classification=self.stuck_class)).add_done_callback(
                 lambda future: self._on_recover_accepted(future, sequence))
 
     def _on_recover_accepted(self, future: Future, sequence: int) -> None:
