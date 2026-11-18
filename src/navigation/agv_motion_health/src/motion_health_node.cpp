@@ -304,7 +304,7 @@ private:
   tf2_ros::TransformListener tf_listener_;       /**< TF dinleyicisi. */
   std::unique_ptr<HealthLogic> logic_;           /**< ROS'suz tespit mantigi. */
   std::unique_ptr<FrontRangeEstimator> estimator_;  /**< On sektor hiz kestirimi. */
-  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr wheel_sub_;      /**< Teker odometrisi. */
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr wheel_sub_;      /**< Teker odom. */
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr gyro_sub_;         /**< Yaw hizi. */
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;          /**< Ivme. */
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr command_sub_;  /**< Komut. */

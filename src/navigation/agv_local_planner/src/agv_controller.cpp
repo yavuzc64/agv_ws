@@ -299,7 +299,10 @@ void AgvController::appendZoneConstraints(
   }
 }
 
-/** Yol uzerinde ilk olumcul (keepout) noktayi sifir hiz siniri olarak ekler; local costmap'te statik harita yok. */
+/**
+ * Yol uzerinde ilk olumcul (keepout) noktayi sifir hiz siniri olarak ekler; local costmap'te
+ * statik harita yok.
+ */
 void AgvController::appendObstacleConstraint(
   const StepContext & context, std::vector<SpeedConstraint> & constraints) const
 {
@@ -424,7 +427,8 @@ void AgvController::updatePivotDirection(TrackingState state, const StepContext 
     pivot_stall_elapsed_s_ = 0.0;
     return;
   }
-  const bool is_commanding_turn = std::abs(last_command_.angular_rad_s) >= params_.pivot.min_rate_rad_s;
+  const bool is_commanding_turn = std::abs(last_command_.angular_rad_s) >=
+    params_.pivot.min_rate_rad_s;
   const bool is_turning = std::abs(context.measured.angular_rad_s) >= params_.stopped_angular_rad_s;
   pivot_stall_elapsed_s_ =
     is_commanding_turn && !is_turning ? pivot_stall_elapsed_s_ + control_period_s_ : 0.0;

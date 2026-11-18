@@ -37,21 +37,21 @@ from agv_nav_msgs.msg import ManagerState, MonitorState, MotionHealth
 from agv_nav_msgs.srv import SetMonitorProfile
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
-from nav_msgs.msg import OccupancyGrid
 from nav2_msgs.action import ComputePathToPose, FollowPath, NavigateToPose
 from nav2_msgs.srv import ManageLifecycleNodes
+from nav_msgs.msg import OccupancyGrid
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
 from rclpy.task import Future
 from rosidl_runtime_py.utilities import get_message
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String
-import yaml
 from std_srvs.srv import Trigger
+import yaml
 
 SHARE_TOKEN = re.compile(r'\$\(share ([A-Za-z0-9_]+)\)')
 TICK_PERIOD_S = 0.1
@@ -134,7 +134,8 @@ class ManagerNode(Node):
         self.controller_id = self._value('controller_id')
         self.goal_checker_id = self._value('goal_checker_id')
         self.path = None
-        self.sequence = 0            # her yeni hedef ve iptalde artar; eski action sonuclari yok sayilir
+        # Her yeni hedef ve iptalde artar; eski action sonuclari yok sayilir.
+        self.sequence = 0
         self.follow_handle = None
         self.recover_handle = None
         self.navigate_future: Optional[Future] = None
@@ -198,7 +199,8 @@ class ManagerNode(Node):
         self._declare('goal_checker_id', 'general_goal_checker', 'Varsayilan hedef denetleyici')
         self._declare('progress_checker_id', 'progress_checker', 'Ilerleme denetleyici')
         self._declare('elevator_controller_id', 'ElevatorApproach', 'Asansor profili')
-        self._declare('elevator_goal_checker_id', 'precise_goal_checker', 'Asansor hedef denetleyici')
+        self._declare('elevator_goal_checker_id', 'precise_goal_checker',
+                      'Asansor hedef denetleyici')
         self._declare('blocked_timeout_s', 30.0, 'Monitor durdururken bekleme [s]')
         self._declare('max_retries', 3, 'Yeniden plan siniri')
         self._declare('retry_delay_s', 2.0, 'Yeniden plandan once bekleme [s]')
@@ -208,7 +210,7 @@ class ManagerNode(Node):
         self._declare('monitor_state_timeout_s', 1.0, 'Monitor durumu bayatlama suresi [s]')
         self._declare('motion_health_timeout_s', 1.0, 'motion_health bayatlama suresi [s]')
         self._declare('stuck_action_enabled', False, 'Takilma bildirimi gorevi kessin mi')
-        self._declare('boxed_in_recovery_enabled', True, 'Kose kilidinde donus kurtarmasi yapilsin mi')
+        self._declare('boxed_in_recovery_enabled', True, 'Kose kilidinde donus kurtarmasi')
         self._declare('max_turnarounds', 2, 'Bir hedef icin en fazla donus kurtarmasi')
         self._declare('teleop_hold_s', 2.0, 'Son kol komutundan sonra MANUAL kalma suresi [s]')
         self._declare('lifecycle_poll_s', 2.0, 'Lifecycle yoneticisi sorgu araligi [s]')
@@ -222,10 +224,10 @@ class ManagerNode(Node):
         self._declare('pose_file', '~/.ros/agv_manager/last_pose.json', 'Son AMCL pozu dosyasi')
         self._declare('pose_save_period_s', 2.0, 'Poz kayit araligi [s]')
         self._declare('floor', '0', 'Su anki kat; poz kaydi kat basina tutulur')
-        self._declare('pose_restore_max_age_s', 864000.0, 'Geri yuklenecek kaydin en fazla yasi [s]')
+        self._declare('pose_restore_max_age_s', 864000.0, 'Kayitli pozun en fazla yasi [s]')
         self._declare('pose_restore_min_match', 0.5,
                       'Kayitli pozda tarama noktalarinin haritaya oturmasi gereken en kucuk oran')
-        self._declare('pose_match_tolerance_m', 0.10, 'Noktanin dolu hucreye en fazla uzakligi [m]')
+        self._declare('pose_match_tolerance_m', 0.10, 'Noktanin dolu hucreye uzakligi [m]')
         self._declare('map_topic', '/map', 'Harita konusu (transient_local)')
         self._declare('scan_topic', '/scan', 'Lidar taramasi')
         self._declare('pose_restore_xy_std', 0.2, 'Geri yuklenen poz xy belirsizligi [m]')
@@ -254,10 +256,10 @@ class ManagerNode(Node):
         configs = []
         for name in [group for group in self._value('groups') if group != EMPTY]:
             self._declare(f'{name}.command', [EMPTY], 'Grubun komutu')
-            self._declare(f'{name}.required_nodes', [EMPTY], 'ROS grafinda olmasi gereken dugumler')
+            self._declare(f'{name}.required_nodes', [EMPTY], 'ROS grafindaki dugumler')
             self._declare(f'{name}.health_topics', [EMPTY], 'Taze kalmasi gereken konular')
             self._declare(f'{name}.health_timeout_s', 2.0, 'Konu bayatlama suresi [s]')
-            self._declare(f'{name}.lifecycle_managers', [EMPTY], 'Aktif olmasi gereken yoneticiler')
+            self._declare(f'{name}.lifecycle_managers', [EMPTY], 'Aktif yoneticiler')
             self._declare(f'{name}.startup_grace_s', 30.0, 'Acilis icin taninan sure [s]')
             self._declare(f'{name}.unhealthy_grace_s', 2.0, 'Calisirken bozuk kalma suresi [s]')
             self._declare(f'{name}.max_restarts', 3, 'Ust uste yeniden baslatma siniri')
@@ -319,7 +321,8 @@ class ManagerNode(Node):
         self.manage_client = None
         if self._value('navigation_lifecycle_manager'):
             self.manage_client = self.create_client(
-                ManageLifecycleNodes, f'/{self._value("navigation_lifecycle_manager")}/manage_nodes')
+                ManageLifecycleNodes,
+                f'/{self._value("navigation_lifecycle_manager")}/manage_nodes')
 
     # ---------------------------------------------------------------- girdiler
 
@@ -372,7 +375,7 @@ class ManagerNode(Node):
             self.get_logger().warning(f'poz kaydedilemedi: {error}', throttle_duration_sec=60.0)
 
     def on_goal_pose(self, message: PoseStamped) -> None:
-        """Normal surus hedefini baslatir.
+        """Hedefi normal surus profiliyle baslatir.
 
         Args:
             message: Hedef poz.
@@ -442,7 +445,8 @@ class ManagerNode(Node):
             Action.CANCEL_FOLLOW: self.cancel_follow,
             Action.START_RECOVERY: self.start_recovery,
             Action.CANCEL_RECOVERY: self.cancel_recovery,
-            Action.SET_PROFILE_NAV: lambda: self.set_profile(SetMonitorProfile.Request.PROFILE_NAV),
+            Action.SET_PROFILE_NAV:
+                lambda: self.set_profile(SetMonitorProfile.Request.PROFILE_NAV),
             Action.SET_PROFILE_RECOVERY:
                 lambda: self.set_profile(SetMonitorProfile.Request.PROFILE_RECOVERY),
             Action.CALL_HELP: lambda: self.system.request_help(self.task.message),
@@ -510,7 +514,7 @@ class ManagerNode(Node):
             lambda future: self._on_follow_accepted(future, sequence))
 
     def _on_follow_accepted(self, future: Future, sequence: int) -> None:
-        """FollowPath kabul edildiyse tutamaci saklar; gorev degistiyse hemen iptal eder.
+        """Kabul edilen FollowPath tutamacini saklar; gorev degistiyse hemen iptal eder.
 
         Args:
             future: Hedef kabul cevabi.
@@ -530,7 +534,7 @@ class ManagerNode(Node):
             lambda result: self._on_follow_result(result, handle))
 
     def _on_follow_result(self, future: Future, handle) -> None:
-        """FollowPath sonucunu bildirir; kendi iptal ettigimiz hedefin sonucu yok sayilir.
+        """Gelen FollowPath sonucunu bildirir; kendi iptal ettigimiz hedefinki yok sayilir.
 
         Args:
             future: Action sonucu.
@@ -544,7 +548,8 @@ class ManagerNode(Node):
             self.dispatch(Event.FOLLOW_DONE)
             return
         error_msg = wrapped.result.error_msg
-        self.get_logger().warning(f'follow_path basarisiz ({wrapped.result.error_code}): {error_msg}')
+        self.get_logger().warning(
+            f'follow_path basarisiz ({wrapped.result.error_code}): {error_msg}')
         # Jazzy controller_server error_msg'i doldurmuyor; agv_local_planner kose kilidini
         # ControllerTimedOut ile bildirir, burada sonuc kodundan taninir.
         is_boxed_in = (wrapped.result.error_code == FollowPath.Result.CONTROLLER_TIMED_OUT
@@ -802,7 +807,8 @@ class ManagerNode(Node):
         age_s = time.time() - saved.stamp_s
         self.get_logger().warning(
             f'kayitli poz geri yuklendi (x={saved.x_m:.2f}, y={saved.y_m:.2f}, '
-            f'yaw={math.degrees(saved.yaw_rad):.0f} derece, {age_s:.0f} s once); RViz\'de dogrulayin')
+            f'yaw={math.degrees(saved.yaw_rad):.0f} derece, {age_s:.0f} s once); '
+            "RViz'de dogrulayin")
 
     def _is_manager_active(self, manager: str, now_s: float) -> bool:
         """Lifecycle yoneticisinin son sorguda aktif oldugunu dondurur.
@@ -937,7 +943,8 @@ class ManagerNode(Node):
             now_s: Tekduze saat [s].
         """
         command = self.peripherals.select(mode)
-        if command == self.last_peripheral and now_s - self.last_peripheral_s < PERIPHERAL_REFRESH_S:
+        is_recent = now_s - self.last_peripheral_s < PERIPHERAL_REFRESH_S
+        if command == self.last_peripheral and is_recent:
             return
         self.last_peripheral, self.last_peripheral_s = command, now_s
         self.light_pub.publish(String(data=command.light))

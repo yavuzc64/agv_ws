@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Kayitli pozun haritaya uyumu: lidar noktalarinin ne kadari haritadaki engellere oturuyor (ROS'suz).
+"""Kayitli pozun haritaya uyumu: lidar noktalarinin haritadaki engellere oturma orani (ROS'suz).
 
 AMCL robot dururken guncellenmez (update_min_d, update_min_a); geri yuklenen pozun kovaryansi
 robot hareket edene kadar verilen degerde kalir ve dogrulugu gostermez. Bu yuzden poz AMCL'ye
@@ -106,7 +106,7 @@ class OccupancyMatcher:
 
 def scan_points_in_base(ranges, angle_min: float, angle_increment: float, range_min: float,
                         range_max: float, mount: LidarMount) -> np.ndarray:
-    """LaserScan mesafelerini base_link duzleminde noktalara cevirir; gecersizler atilir.
+    """Tarama (LaserScan) mesafelerini base_link duzleminde noktalara cevirir.
 
     Args:
         ranges: Mesafeler [m].

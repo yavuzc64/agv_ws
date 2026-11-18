@@ -78,7 +78,7 @@ HealthOutput HealthLogic::step(const HealthInput & input)
   return output;
 }
 
-/** Egim esigin ustunde tilt_hold_time kadar kalirsa true dondurur (yer seridi sicramasi sayilmaz). */
+/** Egim esik ustunde tilt_hold_time kadar kalirsa true dondurur (kisa sicrama sayilmaz). */
 bool HealthLogic::updateTiltAlarm(double tilt_rad, double dt_s)
 {
   tilt_elapsed_s_ = tilt_rad > params_.tilt_threshold_rad ? tilt_elapsed_s_ + dt_s : 0.0;

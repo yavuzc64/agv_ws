@@ -123,6 +123,7 @@ LadderStep run(
 
 }  // namespace
 
+/** Hic kipirdamayan robot STALL merdiveninin tum basamaklarini dener ve yardim ister. */
 TEST(StuckLadder, StuckRobotWalksWholeStallLadderAndCallsHelp)
 {
   StuckLadder ladder(makeParams(), kStall, straightTrail());
@@ -137,6 +138,7 @@ TEST(StuckLadder, StuckRobotWalksWholeStallLadderAndCallsHelp)
   EXPECT_EQ(last.primitive, Primitive::R7_HELP);   // R7 basladigi adimda biter
 }
 
+/** Serbest robot R2 ile izden geri gelir ve kurtulmus sayilir. */
 TEST(StuckLadder, FreeRobotIsReleasedByBacktrack)
 {
   StuckLadder ladder(makeParams(), kStall, straightTrail());
@@ -154,6 +156,7 @@ TEST(StuckLadder, FreeRobotIsReleasedByBacktrack)
   EXPECT_NEAR(robot.pose.y_m, 0.0, 0.01);
 }
 
+/** Basamak boyunca takilma alarmi suruyorsa yer degistirme kurtulma sayilmaz. */
 TEST(StuckLadder, AlarmDuringStepPreventsRelease)
 {
   StuckLadder ladder(makeParams(), kStall, straightTrail());
@@ -163,6 +166,7 @@ TEST(StuckLadder, AlarmDuringStepPreventsRelease)
   EXPECT_FALSE(last.freed);
 }
 
+/** Iz yoksa R2 atlanir; geri komut yalniz sallamadan gelir. */
 TEST(StuckLadder, BacktrackWithoutTrailIsSkipped)
 {
   StuckLadder ladder(makeParams(), kStall, {});
@@ -176,6 +180,7 @@ TEST(StuckLadder, BacktrackWithoutTrailIsSkipped)
   }
 }
 
+/** Onde serbest mesafe yoksa R5 darbesi atlanir. */
 TEST(StuckLadder, BurstIsSkippedWithoutFreeSpace)
 {
   LadderParams params = makeParams();
@@ -191,6 +196,7 @@ TEST(StuckLadder, BurstIsSkippedWithoutFreeSpace)
   }
 }
 
+/** R6 govdeyi donduren (cekisli) tekerle cikar. */
 TEST(StuckLadder, WheelTestDrivesWithTheWheelThatTurnsTheBody)
 {
   // Yalniz sag teker cekisli: sol teker komutu (w < 0) govdeyi dondurmez.

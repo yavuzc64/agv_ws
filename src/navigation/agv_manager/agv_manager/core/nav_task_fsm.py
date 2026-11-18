@@ -322,7 +322,8 @@ class NavTaskFsm:
                 now_s, 'kose kilidi: donus kurtarmasi siniri asildi', needs_help=True)
         self.turnaround_count += 1
         self.recover_reason = RecoverReason.BOXED_IN
-        self._enter(TaskState.RECOVER, now_s, f'kose kilidi: donus kurtarmasi {self.turnaround_count}')
+        self._enter(TaskState.RECOVER, now_s,
+                    f'kose kilidi: donus kurtarmasi {self.turnaround_count}')
         return [Action.CANCEL_FOLLOW, Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
 
     def _in_blocked(self, event: Event, now_s: float) -> List[Action]:

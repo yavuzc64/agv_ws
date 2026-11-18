@@ -104,7 +104,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """
     parser = argparse.ArgumentParser(description='Bos keepout ve hiz maskesi uretir.')
     parser.add_argument('map_yaml', help='Harita .yaml yolu')
-    parser.add_argument('--out-dir', default=None, help='Cikti klasoru (varsayilan: <harita>/masks)')
+    parser.add_argument('--out-dir', default=None,
+                        help='Cikti klasoru (varsayilan: <harita>/masks)')
     arguments = parser.parse_args(argv)
     map_yaml = os.path.expanduser(arguments.map_yaml)
     out_dir = os.path.expanduser(arguments.out_dir) if arguments.out_dir else os.path.join(

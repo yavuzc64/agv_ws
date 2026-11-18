@@ -92,7 +92,8 @@ void CollisionMonitorNode::declareParameters()
   declareDouble(*this, "body_length", 0.0, "Gercek govde boyu, x [m]; robot.yaml", 0.0, 3.0);
   declareDouble(*this, "body_width", 0.0, "Gercek govde eni, y [m]; robot.yaml", 0.0, 3.0);
   declareDouble(
-    *this, "front_edge_length", 0.0, "Sekizgen govdenin on/arka duz kenari [m]; robot.yaml", 0.0, 3.0);
+    *this, "front_edge_length", 0.0, "Sekizgen govdenin on/arka duz kenari [m]; robot.yaml", 0.0,
+      3.0);
   declareDouble(
     *this, "side_edge_length", 0.0, "Sekizgen govdenin yan duz kenari [m]; robot.yaml", 0.0, 3.0);
   declareDouble(*this, "margin_front", 0.10, "nav profili on pay [m]", 0.0, 2.0);
@@ -121,7 +122,8 @@ void CollisionMonitorNode::declareParameters()
     *this, "pivot_uses_recovery_body", true,
     "Yerinde donus her profilde sekizgen govde ve recovery paylariyla denetlensin");
   declareDouble(
-    *this, "pivot_linear_threshold", 0.05, "Bunun altindaki dogrusal hiz yerinde donus sayilir [m/s]",
+    *this, "pivot_linear_threshold", 0.05,
+      "Bunun altindaki dogrusal hiz yerinde donus sayilir [m/s]",
     0.0, 0.5);
   declareDouble(
     *this, "escape_margin", 0.03, "Pay bandindan kacarken gecerli sert pay [m]", 0.0, 0.5);

@@ -44,9 +44,9 @@ struct HealthParams
   CusumParams slip;                  /**< Enkoder ve cevre otelemede anlasamiyor [m/s]. */
   double tilt_threshold_rad{0.0};    /**< Egim alarmi esigi [rad]. */
   double tilt_hold_time_s{0.0};      /**< Egimin esigin ustunde kalmasi gereken sure [s]. */
-  double half_track_m{0.0};          /**< Iz genisliginin yarisi; donmeyi teker hizina cevirir [m]. */
+  double half_track_m{0.0};          /**< Iz genisliginin yarisi [m]. */
   double min_command_mps{0.0};       /**< Bunun altindaki teker hizi komutu sifir sayilir [m/s]. */
-  double ramp_time_s{0.0};           /**< Komut basladiktan sonra birikimin sifir tutuldugu sure [s]. */
+  double ramp_time_s{0.0};           /**< Komut basinda birikimin sifir kaldigi sure [s]. */
 };
 
 /** Bir adimin girdileri. */

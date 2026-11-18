@@ -196,10 +196,11 @@ def _launch_stack(context) -> list:
             nodes = filter_nodes(bool(keepout_mask), bool(speed_mask))
         if not nodes:
             continue
-        # Navigasyon yoneticisini agv_manager baslangic pozu gelince baslatir (navigation_autostart).
+        # Navigasyon yoneticisini agv_manager poz gelince baslatir (navigation_autostart).
         autostart = 'navigation_autostart' if manager_name == NAVIGATION_MANAGER else 'autostart'
         actions.append(_node('nav2_lifecycle_manager', 'lifecycle_manager', manager_name,
-                             [resolved, {'autostart': LaunchConfiguration(autostart), **sim_time}]))
+                             [resolved, {'autostart': LaunchConfiguration(autostart),
+                                         **sim_time}]))
     return actions
 
 

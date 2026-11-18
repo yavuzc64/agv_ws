@@ -130,7 +130,8 @@ class NavStartup:
         self.call_pending = False
         if not success:
             self.next_call_s = now_s + self.config.retry_s
-            self.message = f'navigasyon acilisi basarisiz (deneme {self.attempts}), tekrar denenecek'
+            self.message = (f'navigasyon acilisi basarisiz (deneme {self.attempts}), '
+                            'tekrar denenecek')
 
     def _wait_pose(self, now_s: float, saved_pose_available: bool,
                    note: str) -> StartupAction:
@@ -149,7 +150,7 @@ class NavStartup:
         if can_publish and now_s - self.last_pose_publish_s >= self.config.pose_publish_period_s:
             self.pose_publishes += 1
             self.last_pose_publish_s = now_s
-            self.message = 'kaydedilen poz geri yuklendi; RViz\'de dogrulayin'
+            self.message = "kaydedilen poz geri yuklendi; RViz'de dogrulayin"
             return StartupAction.PUBLISH_POSE
         if not can_publish:
             self.message = 'baslangic pozu bekleniyor (RViz 2D Pose Estimate)' + (

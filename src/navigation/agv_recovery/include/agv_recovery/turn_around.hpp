@@ -29,7 +29,7 @@ namespace agv_recovery
 struct TurnAroundParams
 {
   double max_turn_rad{0.0};         /**< En fazla donus; tam arkasi pi [rad]. */
-  double clearance_turn_rad{0.0};   /**< Engelin en son goruldugu acidan sonra donulecek aci [rad]. */
+  double clearance_turn_rad{0.0};   /**< Engel son gorulduktan sonra donus [rad]. */
   double finish_tolerance_rad{0.0}; /**< Kalan aci bunun altina inince manevra biter [rad]. */
   agv_nav_core::PivotParams pivot;  /**< Donus hizi profili. */
   double angular_accel_rad_s2{0.0}; /**< Donus ivme siniri [rad/s^2]. */

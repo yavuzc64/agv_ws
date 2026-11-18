@@ -218,7 +218,7 @@ TEST(MonitorLogic, BandPointBlocksForwardButNotFreePivot)
   }
 }
 
-/** Dikdortgen kosesine carpacak donus: yerinde donus her profilde sekizgenle denetlenir ve gecer. */
+/** Dikdortgen kosesine carpacak donus her profilde sekizgenle denetlenir ve gecer. */
 TEST(MonitorLogic, PivotUsesOctagonInEveryProfile)
 {
   // r = 0.42: dikdortgen kose yaricapi (0.442) icinde, sekizgen (0.372 + pay) disinda.

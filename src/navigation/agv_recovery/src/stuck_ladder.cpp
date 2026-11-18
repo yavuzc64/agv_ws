@@ -106,17 +106,18 @@ LadderStep StuckLadder::update(const LadderInput & input)
     alarm_seen_ = true;
   }
 
+  const bool is_burst_blocked = primitive == Primitive::R5_BURST &&
+    elapsed_s_ <= input.dt_s + 1e-9 &&
+    !agv_nav_core::isBurstAllowed(
+    input.front_free_m, params_.primitive.burst_speed_mps, params_.burst_detection_delay_s,
+    params_.burst_decel_mps2, params_.burst_margin_m);
   PrimitiveCommand command;
   if (primitive == Primitive::R2_BACKTRACK) {
     command = computeBacktrack(input.pose);
   } else if (primitive == Primitive::R6_WHEEL_TEST) {
     command = computeWheelTest(input);
-  } else if (primitive == Primitive::R5_BURST && elapsed_s_ <= input.dt_s + 1e-9 &&
-    !agv_nav_core::isBurstAllowed(
-      input.front_free_m, params_.primitive.burst_speed_mps, params_.burst_detection_delay_s,
-      params_.burst_decel_mps2, params_.burst_margin_m))
-  {
-    command = {{}, true};   // onde yeterli serbest mesafe yok: darbe atlanir
+  } else if (is_burst_blocked) {
+    command = {{}, true};
   } else {
     command = agv_nav_core::computeOpenLoopCommand(primitive, elapsed_s_, params_.primitive);
   }
@@ -131,7 +132,6 @@ LadderStep StuckLadder::update(const LadderInput & input)
     return step;
   }
 
-  // Basamak bitti: kurtulma olculur.
   const bool freed = !isPreparationStep() && !alarm_seen_ &&
     max_distance_m_ >= params_.release_distance_m;
   if (freed) {
@@ -145,7 +145,7 @@ LadderStep StuckLadder::update(const LadderInput & input)
     attempt_ = 1;
   }
   step_pending_ = true;
-  return step;   // komut sifir: bir sonraki adimda yeni basamak baslar
+  return step;
 }
 
 /** Yeni basamagin sayaclarini sifirlar. */

@@ -117,7 +117,7 @@ private:
   double control_period_s_{0.05};                   /**< Kontrol periyodu [s]. */
   double blocked_elapsed_s_{0.0};                   /**< Yolun tikali kaldigi sure [s]. */
   bool needs_reset_{true};                          /**< Yeni yolda durum sifirlanacak. */
-  double pivot_stall_elapsed_s_{0.0};               /**< Pivot komutuna ragmen donmeme suresi [s]. */
+  double pivot_stall_elapsed_s_{0.0};               /**< Pivota ragmen donmeme suresi [s]. */
   /** Zorlanan pivot yonu: 0 kisa yol, +1 sola, -1 saga (uzun yol). */
   double pivot_direction_{0.0};
   int pivot_flip_count_{0};                         /**< Bu hedefte pivot yon degisimi sayisi. */

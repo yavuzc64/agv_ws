@@ -148,9 +148,13 @@ double chooseTurnDirection(
 std::size_t countPointsInside(
   const std::vector<Point2D> & points, const agv_nav_core::Polygon & polygon)
 {
-  return static_cast<std::size_t>(std::count_if(
-      points.begin(), points.end(),
-      [&polygon](const Point2D & point) {return agv_nav_core::isPointInPolygon(point, polygon);}));
+  std::size_t count = 0;
+  for (const Point2D & point : points) {
+    if (agv_nav_core::isPointInPolygon(point, polygon)) {
+      ++count;
+    }
+  }
+  return count;
 }
 
 }  // namespace agv_recovery

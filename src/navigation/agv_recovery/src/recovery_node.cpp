@@ -125,7 +125,7 @@ protected:
     return CallbackReturn::SUCCESS;
   }
 
-  /** Suren manevrayi keser, sifir komut yayinlar ve dongüyu durdurur. */
+  /** Suren manevrayi keser, sifir komut yayinlar ve donguyu durdurur. */
   CallbackReturn on_deactivate(const rclcpp_lifecycle::State &) override
   {
     is_active_ = false;
@@ -188,7 +188,8 @@ private:
     declareText("base_frame", "base_link", "Govde cercevesi");
     declareText("odom_topic", "/odometry/filtered", "Yaw ve donme hizi kaynagi (EKF)");
     declareText("scan_topic", "/scan", "LaserScan konusu");
-    declareText("cmd_vel_out_topic", "/cmd_vel_recovery", "Kurtarma komutu (monitor recovery profili)");
+    declareText("cmd_vel_out_topic", "/cmd_vel_recovery",
+        "Kurtarma komutu (monitor recovery profili)");
     declareText("action_name", "/agv_recovery/recover", "Recover action adi");
     declareDouble("control_rate", 20.0, "Kontrol dongusu sikligi [Hz]", 5.0, 100.0);
     declareDouble("body_length", 0.0, "Govde boyu [m]; robot.yaml", 0.0, 3.0);
@@ -207,17 +208,19 @@ private:
       360.0);
     declareDouble("turn_rate_max", 0.4, "Azami donus hizi [rad/s]", 0.05, 2.0);
     declareDouble("turn_rate_min", 0.15, "Taban donus hizi [rad/s]", 0.0, 1.0);
-    declareDouble("turn_alpha_decel", 0.6, "Donus karekok profili yavaslamasi [rad/s^2]", 0.05, 10.0);
+    declareDouble("turn_alpha_decel", 0.6, "Donus karekok profili yavaslamasi [rad/s^2]", 0.05,
+        10.0);
     declareDouble("turn_alpha_max", 0.8, "Donus ivme siniri [rad/s^2]", 0.05, 10.0);
-    declareDouble("finish_tolerance_deg", 3.0, "Hedef aciya bu kadar kalinca biter [derece]", 0.1, 30.0);
+    declareDouble("finish_tolerance_deg", 3.0, "Hedef aciya bu kadar kalinca biter [derece]", 0.1,
+        30.0);
     declareDouble("stall_time", 3.0, "Komuta ragmen donulmezse yon degisir [s]", 0.5, 30.0);
     declareDouble("stopped_rate", 0.03, "Durmus sayilan donme hizi [rad/s]", 0.001, 0.5);
     declareDouble("timeout", 40.0, "Manevranin en uzun suresi [s]", 5.0, 300.0);
     declare_parameter("max_direction_changes", 1);
     declare_parameter("min_points", 3);
-    // Takilma merdiveni (REASON_STUCK).
     declareText("motion_health_topic", "/motion_health", "MotionHealth konusu");
-    declareDouble("motion_health_timeout", 0.5, "Bundan eski takilma bilgisi yok sayilir [s]", 0.05, 5.0);
+    declareDouble("motion_health_timeout", 0.5, "Bundan eski takilma bilgisi yok sayilir [s]", 0.05,
+        5.0);
     declareDouble("track_width", 0.0, "Etkin iz genisligi [m]; robot.yaml", 0.0, 2.0);
     declareDouble("breadcrumb_length", 3.0, "Iz tamponu uzunlugu [m]", 0.1, 50.0);
     declareDouble("breadcrumb_spacing", 0.05, "Iz kayit araligi [m]", 0.01, 1.0);
@@ -313,7 +316,8 @@ private:
         get_parameter("side_edge_length").as_double()),
       turn_margin_m, turn_margin_m, turn_margin_m);
     clearance_box_ = agv_nav_core::inflatePolygon(
-      agv_nav_core::makeBoxPolygon({-length_m / 2.0, length_m / 2.0, -width_m / 2.0, width_m / 2.0}),
+      agv_nav_core::makeBoxPolygon({-length_m / 2.0, length_m / 2.0, -width_m / 2.0,
+        width_m / 2.0}),
       get_parameter("clearance_margin_front").as_double(),
       get_parameter("clearance_margin_rear").as_double(),
       get_parameter("clearance_margin_side").as_double());
@@ -561,14 +565,14 @@ private:
   rclcpp_lifecycle::LifecyclePublisher<geometry_msgs::msg::Twist>::SharedPtr cmd_pub_;
   rclcpp_action::Server<Recover>::SharedPtr action_server_;  /**< Recover sunucusu. */
   rclcpp::TimerBase::SharedPtr timer_;                       /**< Kontrol dongusu. */
-  std::shared_ptr<GoalHandle> pending_goal_;                 /**< Kabul edilmis, baslamamis hedef. */
+  std::shared_ptr<GoalHandle> pending_goal_;                 /**< Baslamamis hedef. */
   std::shared_ptr<GoalHandle> active_goal_;                  /**< Suren hedef. */
   std::unique_ptr<TurnAround> turn_around_;                  /**< Suren donus manevrasi. */
   std::unique_ptr<StuckLadder> ladder_;                      /**< Suren takilma merdiveni. */
   std::unique_ptr<agv_nav_core::Breadcrumb> breadcrumb_;     /**< Son gecilen yol (odom). */
   rclcpp::Subscription<agv_nav_msgs::msg::MotionHealth>::SharedPtr health_sub_;  /**< Takilma. */
   agv_nav_msgs::msg::MotionHealth::ConstSharedPtr last_health_;  /**< Son takilma bilgisi. */
-  rclcpp::Time last_health_time_;                            /**< Son takilma bilgisinin geldigi an. */
+  rclcpp::Time last_health_time_;                            /**< Son takilma bilgisi ani. */
   rclcpp::Time last_step_time_;                              /**< Merdivenin son adimi. */
   LadderParams ladder_params_;                               /**< Merdiven ayarlari. */
   double health_timeout_s_{0.5};                             /**< Takilma bilgisi bayatlama [s]. */

@@ -250,7 +250,7 @@ class Supervisor:
 
     def _step_starting(self, group: _GroupRuntime, now_s: float, health: GroupHealth,
                        alive: bool) -> None:
-        """STARTING: saglikli olunca RUNNING; surec oldu ya da sure dolduysa UNHEALTHY.
+        """Bir adim, STARTING: saglikli olunca RUNNING; surec oldu ya da sure dolduysa UNHEALTHY.
 
         Args:
             group: Grup.
@@ -265,11 +265,12 @@ class Supervisor:
             group.since_s = now_s
             group.reason = ''
         elif now_s - group.since_s > group.config.startup_grace_s:
-            self._mark_unhealthy(group, now_s, 'acilis suresi doldu: ' + ', '.join(health.problems))
+            self._mark_unhealthy(
+                group, now_s, 'acilis suresi doldu: ' + ', '.join(health.problems))
 
     def _step_running(self, group: _GroupRuntime, now_s: float, health: GroupHealth,
                       alive: bool) -> None:
-        """RUNNING: surec olurse hemen, saglik kurali bozuk kalirsa sure dolunca UNHEALTHY.
+        """Bir adim, RUNNING: surec olurse hemen, kural bozuk kalirsa sure dolunca UNHEALTHY.
 
         Args:
             group: Grup.

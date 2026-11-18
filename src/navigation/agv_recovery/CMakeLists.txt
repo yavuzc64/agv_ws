@@ -43,6 +43,8 @@ install(TARGETS ${PROJECT_NAME} DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  find_package(ament_lint_auto REQUIRED)
+  ament_lint_auto_find_test_dependencies()
   ament_add_gtest(test_turn_around test/unit/test_turn_around.cpp)
   target_link_libraries(test_turn_around ${PROJECT_NAME}_core)
   ament_add_gtest(test_stuck_ladder test/unit/test_stuck_ladder.cpp)
