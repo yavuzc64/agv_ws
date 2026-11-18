@@ -4,10 +4,10 @@
 # pivot ve kose durusu yok, dusuk hiz, siki tolerans). Parametrelerin anlami: tasarim belgesi Bolum 4 ve 8.
 controller_server:
   ros__parameters:
-    # Normal surus. Hiz ve ivme degerleri TAHMIN: sahada denenmis en yuksek hiz 0.30 m/s,
-    # surucu rampasi 1.0 / 2.0 m/s^2 (manual_drive). Fren mesafesi olculunce guncellenir.
+    # Normal surus. Hiz tavani 0.40 m/s; ivme degerleri TAHMIN (sahada denenmis en yuksek hiz 0.30 m/s,
+    # surucu rampasi 1.0 / 2.0 m/s^2, manual_drive). Fren mesafesi olculunce guncellenir.
     FollowPath:
-      v_max: 0.30                   # [m/s] TAHMIN
+      v_max: 0.40                   # [m/s] kullanici tavani (2026-11-18); manager.yaml normal_speed ile ayni
       omega_max: 0.8                # [rad/s] TAHMIN
       accel: 0.3                    # [m/s^2] TAHMIN
       decel: 0.5                    # [m/s^2] TAHMIN; surucu rampasinin (2.0) cok altinda, yumusak fren
@@ -18,7 +18,7 @@ controller_server:
       goal_tolerance: 0.15          # [m] general_goal_checker tolerans vermezse
       plugin: "agv_local_planner::AgvController"
       wheel_track: 0.518            # [m] etkin iz genisligi; description/config/robot.yaml track_width ile ayni olmali
-      wheel_speed_max: 0.35            # [m/s] TAHMIN; surucu tavani manual_drive normal_speed (0.30) ile uyumlu
+      wheel_speed_max: 0.40            # [m/s] surucunun teker basina tavani (manager.yaml normal_speed)
       a_lat_max: 0.5                # [m/s^2] rafli aracta yukun kaymamasi icin; yuke gore ayarlanir
       lookahead_time: 1.2           # [s]
       lookahead_min: 0.35           # [m]

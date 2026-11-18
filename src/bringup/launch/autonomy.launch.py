@@ -14,7 +14,7 @@
 
 """Otonom yigin: tek komutla agv_manager'i acar; gerisini manager kendisi baslatir ve denetler.
 
-MOTOR SURER. Her surus ayri onayla: hiz tavani 0.30 m/s (manager.yaml drive grubu ve
+MOTOR SURER. Her surus ayri onayla: hiz tavani 0.40 m/s (manager.yaml drive grubu ve
 local_planner.yaml v_max), e-stop elde, rota bos. Kol her zaman onceliklidir ve carpisma
 monitorunu atlar.
 
@@ -24,7 +24,8 @@ monitorunu atlar.
 
 Manager'in actigi gruplar (agv_manager/config/manager.yaml): drive (surucu, kol, twist_mux,
 PLC), lidar, camera_imu, description, localization (EKF), navigation (Nav2 + ozel dugumler).
-Baslangic pozu RViz "2D Pose Estimate", hedef "2D Goal Pose" ile verilir. Durum:
+Laptopta: ros2 launch bringup remote_viewer.launch.py view:=customnav. Baslangic pozu RViz
+"2D Pose Estimate", hedef "2D Goal Pose" ile verilir. Durum:
 ros2 topic echo /agv_manager/state. Yardim cagrisini kapatma:
 ros2 service call /agv_manager/acknowledge std_srvs/srv/Trigger
 """

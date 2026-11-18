@@ -15,7 +15,9 @@ agv_collision_monitor:
     # Servis: /agv_collision_monitor/set_profile (agv_nav_msgs/srv/SetMonitorProfile)
     control_rate: 30.0            # [Hz] Hokuyo tarama periyodu 30 ms
     # body_length / body_width launch'ta description/config/robot.yaml'dan verilir (0.60 x 0.65 m).
-    margin_front: 0.10            # [m] TAHMIN; PLC koruma alani (onde 30 cm) ile birlikte sahada ayarlanir
+    # PLC onde 30 cm'de gucu keser (referansi belgelenmedi). Monitor ondan once durmali, yoksa PLC
+    # gucu keser ve surucude hata bayragi kalabilir: 30 cm + 5 cm pay.
+    margin_front: 0.35            # [m] TAHMIN; PLC alaninin referansi olculunce guncellenir
     margin_rear: 0.05             # [m] TAHMIN
     margin_side: 0.05             # [m] 0.90 m kapida yan basina butce 12.5 cm (tasarim 5.2)
     # Fren degerleri gercek kabiliyetten BUYUK verilirse formul iyimser olur. Surucu rampasi

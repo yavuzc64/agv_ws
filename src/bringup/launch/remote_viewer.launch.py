@@ -15,6 +15,7 @@ yuklenir, bu yuzden laptopta description paketi derli ve source edilmis olmalidi
     ros2 launch bringup remote_viewer.launch.py view:=mapping
     ros2 launch bringup remote_viewer.launch.py view:=nav2   # navigation.launch.py: harita, costmap, plan, AMCL
     ros2 launch bringup remote_viewer.launch.py view:=kayit  # rota_kaydi.launch.py: harita + 2D Pose Estimate
+    ros2 launch bringup remote_viewer.launch.py view:=customnav  # autonomy.launch.py: Nav2 + monitor
 """
 import os
 import subprocess
@@ -33,6 +34,8 @@ VIEWS = {
     "mapping": ("mapping_remote.rviz", "map", ("/tf", "/robot_description", "/map")),
     "nav2": ("nav2_remote.rviz", "map", ("/tf", "/robot_description", "/map", "/scan")),
     "kayit": ("kayit_remote.rviz", "map", ("/map",)),
+    "customnav": ("customnav_remote.rviz", "map",
+                  ("/tf", "/robot_description", "/map", "/scan", "/agv_manager/state")),
 }
 
 
@@ -120,7 +123,7 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription(
         [
             DeclareLaunchArgument(
-                "view", default_value="full", description="Gorunum: full, mapping, nav2 veya kayit"
+                "view", default_value="full", description="Gorunum: full, mapping, nav2, kayit veya customnav"
             ),
             DeclareLaunchArgument(
                 "fixed_frame",
