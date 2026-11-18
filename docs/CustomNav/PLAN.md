@@ -38,7 +38,7 @@ gamepad_udp_sender → udp_teleop → /cmd_vel_teleop ────────�
 | 4 | `agv_manager` + `autonomy.launch.py` + boş maskeler | bitti, sahada denendi |
 | 5 | `agv_motion_health`: yalnız tespit, manager'a sinyal | bitti, sahada sinyal toplanıyor |
 | 6a | `agv_recovery`: köşe kilidinde dönüş (R8) | bitti, sahada denenecek |
-| 6b | `agv_recovery`: takılma merdiveni R0–R4, R6 (`agv_nav_core` iz tamponu ve manevra fonksiyonları hazır) | yapılmadı |
+| 6b | `agv_recovery`: takılma merdiveni R0–R4, R6 (R5 kapalı) | bitti (2026-11-18); manager'da `stuck_action_enabled: false` |
 | 7 | Lifecycle açılışı: navigasyon başlangıç pozunu bekler; manager pozu görünce başlatır, poz yeniden başlatmada korunur | bitti (2026-11-18), sahada denenecek |
 | 8 | **Engelden dolaşma** (aşağıda) | yapılmadı |
 | 9 | Kapanış: README'ler, `ARAYUZ.md`, DECISION_LOG (K22), CLAUDE.md, lint, saha test listesi | yapılmadı |

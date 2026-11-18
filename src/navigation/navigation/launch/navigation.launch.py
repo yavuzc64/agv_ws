@@ -145,6 +145,17 @@ def _body_size() -> dict:
             for key in ('body_length', 'body_width', 'front_edge_length', 'side_edge_length')}
 
 
+def _track_width() -> dict:
+    """Etkin iz genisligini robot.yaml'dan okur (agv_recovery tek teker testi, R6).
+
+    Returns:
+        track_width [m].
+    """
+    robot_file = os.path.join(get_package_share_directory('description'), 'config', 'robot.yaml')
+    with open(robot_file) as handle:
+        return {'track_width': float(yaml.safe_load(handle)['geometry']['track_width'])}
+
+
 def _launch_stack(context) -> list:
     """Kurulu paketlere ve argumanlara gore dugumleri ve lifecycle yoneticilerini kurar.
 
@@ -241,6 +252,8 @@ def _custom_actions(context, enabled: dict, resolved: str, sim_time: dict) -> li
             parameters = _custom_params(context, component, sim_time)
             if component in ('collision_monitor', 'recovery'):
                 parameters.append(_body_size())
+            if component == 'recovery':
+                parameters.append(_track_width())
             actions.append(_node(package, package, package, parameters))
     return actions
 

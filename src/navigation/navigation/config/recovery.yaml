@@ -1,7 +1,11 @@
-# agv_recovery (C++ lifecycle): kurtarma manevra merdiveni (tasarim 6.4).
-# Yazili manevra: kose kilidinde yerinde donus (REASON_BOXED_IN). Takilma merdiveni (REASON_STUCK:
-# breadcrumb, backup, wiggle, rock, burst ...) henuz yazilmadi; o istek basarisiz doner.
-# body_* ve *_edge_length launch'ta description/config/robot.yaml'dan verilir.
+# agv_recovery (C++ lifecycle): kurtarma manevralari (tasarim 6.4).
+# - REASON_BOXED_IN: kose kilidinde yerinde donus.
+# - REASON_STUCK: takilma sinifina gore merdiven. STALL: R0 R2 R3 R4 (R5) R7; SLIP_ONE: R0 R6 R2 R7;
+#   SLIP_BOTH: R0 R4 R7; sinif yoksa R0 R1 R7. Her basamaktan sonra kurtulma olculur (yer degistirme
+#   release_distance'i asti ve motion_health alarmi gelmedi). R7: yardim, gorev manager'da FAILED.
+#   Manager'da stuck_action_enabled false iken bu dal hic cagrilmaz (yanlis alarm orani olculuyor).
+# body_*, *_edge_length ve track_width launch'ta description/config/robot.yaml'dan verilir.
+# Hiz ve sureler TAHMIN; sahada once acik alanda, dusuk hizla denenir (tasarim 10.4).
 agv_recovery:
   ros__parameters:
     base_frame: "base_link"
@@ -30,3 +34,34 @@ agv_recovery:
     stopped_rate: 0.03            # [rad/s]
     max_direction_changes: 1      # donus kesilirse bir kez ters yone denenir
     timeout: 40.0                 # [s]
+
+    # Takilma merdiveni (REASON_STUCK)
+    motion_health_timeout: 0.5    # [s]
+    breadcrumb_length: 3.0        # [m] iz tamponu (odom); manevra yokken kaydedilir
+    breadcrumb_spacing: 0.05      # [m]
+    backup_distance: 0.5          # [m] R2 en uzun geri gelme; kayitli izi asamaz
+    backup_speed: 0.08            # [m/s] TAHMIN; arka lidar icin kor, yavas tutulur
+    backup_lookahead: 0.25        # [m]
+    backup_tolerance: 0.05        # [m]
+    release_distance: 0.10        # [m] TAHMIN; kurtulma icin gereken yer degistirme
+    alarm_grace: 1.0              # [s] basamak basinda onceki alarm yok sayilir
+    primitive_timeout: 15.0       # [s]
+    max_attempts_per_step: 2      # R0 ve R3 tekrarlanmaz
+    settle_time: 1.0              # [s] R0
+    retry_speed: 0.08             # [m/s] R1
+    retry_time: 2.0               # [s] R1
+    wiggle_rate: 0.3              # [rad/s] R3
+    wiggle_angle_deg: 10.0        # R3 genlik
+    wiggle_cycles: 2
+    rock_speed: 0.12              # [m/s] R4 son tur
+    rock_pulse_time: 0.6          # [s] R4
+    rock_cycles: 3
+    burst_enabled: false          # R5 bilerek kapali (tasarim 6.4): yalniz PLC korumasi calisirken ac
+    burst_speed: 0.3              # [m/s]
+    burst_time: 0.5               # [s]
+    burst_detection_delay: 0.3    # [s] TAHMIN
+    burst_decel: 0.5              # [m/s^2] TAHMIN
+    burst_margin: 0.3             # [m] onde serbest mesafe, tasma ustune
+    wheel_test_speed: 0.1         # [m/s] R6
+    wheel_test_pulse: 0.8         # [s] R6
+    wheel_test_drive: 1.5         # [s] R6
