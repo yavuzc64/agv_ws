@@ -110,6 +110,11 @@ void CollisionMonitorNode::declareParameters()
   declareDouble(
     *this, "recovery_max_linear", 0.0, "recovery profili hiz tavani [m/s]; 0 = yok", 0.0, 3.0);
   declareDouble(*this, "recovery_margin_front", 0.10, "recovery profili on pay [m]", 0.0, 2.0);
+  declareDouble(
+    *this, "escape_margin", 0.03, "Pay bandindan kacarken gecerli sert pay [m]", 0.0, 0.5);
+  declareDouble(
+    *this, "escape_approach_tolerance", 0.01,
+    "Pay bandindaki noktaya bundan hizli yaklasan komut durdurulur [m/s]", 0.0, 0.5);
   rcl_interfaces::msg::ParameterDescriptor points_descriptor;
   points_descriptor.description = "Kritik sure icin gereken en az lidar noktasi";
   rcl_interfaces::msg::IntegerRange points_range;
@@ -133,6 +138,8 @@ MonitorParams CollisionMonitorNode::readMonitorParams()
   params.actuation_delay_s = get_parameter("actuation_delay").as_double();
   params.assumed_obstacle_speed_mps = get_parameter("assumed_obstacle_speed").as_double();
   params.min_points = static_cast<std::size_t>(get_parameter("min_points").as_int());
+  params.escape_margin_m = get_parameter("escape_margin").as_double();
+  params.escape_approach_tolerance_mps = get_parameter("escape_approach_tolerance").as_double();
   params.arc.horizon_s = get_parameter("sigma_horizon").as_double();
   params.governor = {
     get_parameter("k_stop").as_double(), get_parameter("k_resume").as_double(),

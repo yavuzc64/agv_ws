@@ -44,7 +44,7 @@ from navigation.core.stack_layout import (
 import yaml
 
 REAL_ROBOT_DOMAIN = '42'
-DEFAULT_MAP = os.path.expanduser('~/agv_ws/maps/deneme_4.yaml')
+DEFAULT_MAP = os.path.expanduser('~/agv_ws/maps/deneme_4_temiz.yaml')
 NAV_CMD_VEL_TOPIC = '/cmd_vel_nav'
 CUSTOM_CONFIGS = {
     'local_planner': 'local_planner.yaml',

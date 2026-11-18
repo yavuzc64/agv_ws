@@ -187,6 +187,7 @@ geometry_msgs::msg::TwistStamped AgvController::computeVelocityCommands(
   if (fsm_->hasPivotFailed()) {
     throw nav2_core::FailedToMakeProgress("pivot yola hizalanamadi");
   }
+  updatePivotDirection(state, context);
   const SpeedDecision decision =
     state == TrackingState::TRACK ? decideTrackSpeed(context) : SpeedDecision{};
   Twist2D command = shapeCommand(state, context, decision);
@@ -333,12 +334,13 @@ Twist2D AgvController::shapeCommand(
   const Pose2D goal = path_handler_.goal();
   switch (state) {
     case TrackingState::ROTATE_TO_PATH:
-      target.angular_rad_s =
-        agv_nav_core::computePivotRate(context.heading_error_rad, params_.pivot);
+      target.angular_rad_s = agv_nav_core::computePivotRate(
+        selectPivotError(context.heading_error_rad), params_.pivot);
       break;
     case TrackingState::ROTATE_TO_GOAL:
       target.angular_rad_s = agv_nav_core::computePivotRate(
-        agv_nav_core::normalizeAngle(goal.yaw_rad - context.robot.yaw_rad), params_.pivot);
+        selectPivotError(agv_nav_core::normalizeAngle(goal.yaw_rad - context.robot.yaw_rad)),
+        params_.pivot);
       break;
     case TrackingState::TRACK:
       target.linear_mps = params_.drive_reverse ? -decision.speed_mps : decision.speed_mps;
@@ -401,6 +403,44 @@ bool AgvController::isArcBlocked(const Twist2D & command, const Pose2D & costmap
     }
   }
   return false;
+}
+
+/**
+ * Pivot komut edildigi halde robot donmuyorsa (ornek: monitor o yondeki donusu bir engel
+ * yuzunden kesiyor) pivot_stall_time sonra donus yonunu degistirir; robot nokta donuslu
+ * oldugundan hedef yone uzun yoldan da donebilir. Pivot durumundan cikinca kisa yola donulur.
+ */
+void AgvController::updatePivotDirection(TrackingState state, const StepContext & context)
+{
+  const bool is_pivoting =
+    state == TrackingState::ROTATE_TO_PATH || state == TrackingState::ROTATE_TO_GOAL;
+  if (!is_pivoting) {
+    pivot_direction_ = 0.0;
+    pivot_stall_elapsed_s_ = 0.0;
+    return;
+  }
+  const bool is_commanding_turn = std::abs(last_command_.angular_rad_s) >= params_.pivot.min_rate_rad_s;
+  const bool is_turning = std::abs(context.measured.angular_rad_s) >= params_.stopped_angular_rad_s;
+  pivot_stall_elapsed_s_ =
+    is_commanding_turn && !is_turning ? pivot_stall_elapsed_s_ + control_period_s_ : 0.0;
+  if (pivot_stall_elapsed_s_ < params_.pivot_stall_time_s) {
+    return;
+  }
+  pivot_stall_elapsed_s_ = 0.0;
+  const double current_direction = last_command_.angular_rad_s > 0.0 ? 1.0 : -1.0;
+  pivot_direction_ = -current_direction;
+  RCLCPP_WARN(
+    logger_, "%s: pivot donmuyor, yon degistiriliyor (%s)", name_.c_str(),
+    pivot_direction_ > 0.0 ? "sola" : "saga");
+}
+
+/** Zorlanan yon varsa hatayi o yonden (gerekirse 2 pi ekleyerek uzun yoldan) ifade eder. */
+double AgvController::selectPivotError(double heading_error_rad) const
+{
+  if (pivot_direction_ == 0.0 || heading_error_rad * pivot_direction_ >= 0.0) {
+    return heading_error_rad;
+  }
+  return heading_error_rad + pivot_direction_ * 2.0 * M_PI;
 }
 
 /** Durumu, hizi belirleyen siniri ve lookahead noktasini saha ayari icin yayinlar. */

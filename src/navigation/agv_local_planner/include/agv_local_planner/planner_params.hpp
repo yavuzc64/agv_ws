@@ -53,6 +53,7 @@ struct PlannerParams
   int collision_sim_steps{0};          /**< O suredeki ornek sayisi. */
   double blocked_timeout_s{0.0};       /**< Yol bu kadar tikali kalirsa hata verilir [s]. */
   double transform_tolerance_s{0.0};   /**< TF bekleme suresi [s]. */
+  double pivot_stall_time_s{0.0};      /**< Pivot bu kadar donmezse diger yonden donulur [s]. */
 };
 
 PlannerParams loadPlannerParams(

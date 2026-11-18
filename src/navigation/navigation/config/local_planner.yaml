@@ -31,6 +31,7 @@ controller_server:
       pivot_exit_angle: 0.15        # [rad]
       settle_time: 0.3              # [s] TAHMIN; pivot sonrasi sarhos tekerlerin oturmasi
       pivot_max_retries: 3
+      pivot_stall_time: 2.0         # [s] pivot donmezse (monitor o yonu kesiyor) diger yonden donulur
       envelope_horizon: 4.0         # [m] local costmap penceresinin (4 m) yarisi kadar yol costmap'te gorunur
       stop_margin: 0.10             # [m]
       approach_v_min: 0.05          # [m/s]
@@ -72,6 +73,7 @@ controller_server:
       pivot_exit_angle: 0.15        # [rad]
       settle_time: 0.3              # [s] TAHMIN; pivot sonrasi sarhos tekerlerin oturmasi
       pivot_max_retries: 3
+      pivot_stall_time: 2.0         # [s] pivot donmezse (monitor o yonu kesiyor) diger yonden donulur
       envelope_horizon: 4.0         # [m] local costmap penceresinin (4 m) yarisi kadar yol costmap'te gorunur
       stop_margin: 0.10             # [m]
       approach_v_min: 0.05          # [m/s]

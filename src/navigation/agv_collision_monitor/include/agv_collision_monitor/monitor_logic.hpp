@@ -51,6 +51,10 @@ struct MonitorParams
   double actuation_delay_s{0.0};          /**< Islem ve surucu gecikmesi [s]. */
   double assumed_obstacle_speed_mps{0.0}; /**< Engelin robota yaklasma hizi varsayimi [m/s]. */
   std::size_t min_points{1};              /**< Kritik sure icin gereken en az nokta. */
+  /** Pay bandindaki noktalar icin gecerli sert pay; kacis hareketleri buna gore denetlenir [m]. */
+  double escape_margin_m{0.0};
+  /** Pay bandindaki noktaya bundan hizli yaklasan komut durdurulur [m/s]. */
+  double escape_approach_tolerance_mps{0.0};
   agv_nav_core::ArcParams arc;            /**< Carpisma suresi ayarlari. */
   agv_nav_core::GovernorParams governor;  /**< Olcek histerezisi. */
   ProfileParams nav;                      /**< Normal surus profili. */
@@ -95,6 +99,21 @@ public:
   void reset();
 
 private:
+  /** Pay bandindaki noktalarin degerlendirmesi. */
+  struct BandResult
+  {
+    double max_scale{0.0};           /**< Bant noktalarinin izin verdigi en buyuk olcek. */
+    bool is_blocking{false};         /**< Komut bant noktalarina yaklasiyor mu. */
+    agv_nav_core::Point2D nearest;   /**< Govdeye en yakin bant noktasi. */
+    bool has_nearest{false};         /**< nearest gecerli mi. */
+  };
+
+  void splitBandPoints(
+    const std::vector<agv_nav_core::Point2D> & points,
+    std::vector<agv_nav_core::Point2D> & outside, std::vector<agv_nav_core::Point2D> & band) const;
+  BandResult evaluateBandPoints(
+    const std::vector<agv_nav_core::Point2D> & band, const agv_nav_core::Twist2D & command,
+    const agv_nav_core::Twist2D & measured, double reaction_time_s) const;
   agv_nav_core::Twist2D applyProfile(
     const agv_nav_core::Twist2D & command, const ProfileParams & profile) const;
   agv_nav_core::Polygon buildFootprint(

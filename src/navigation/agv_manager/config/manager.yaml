@@ -53,11 +53,11 @@ agv_manager:
       startup_grace_s: 30.0         # EKF, lidar ve IMU gelmeden cikis vermez
       max_restarts: 3
     # Harita ve maskeler burada verilir. Maske editoru baska dalda; simdilik bos (dummy) maskeler
-    # kullanilir (ros2 run navigation make_blank_mask ~/agv_ws/maps/deneme_4.yaml ile uretildi).
+    # kullanilir (ros2 run navigation make_blank_mask ~/agv_ws/maps/deneme_4_temiz.yaml ile uretildi).
     navigation:
-      command: ["ros2", "launch", "navigation", "navigation.launch.py", "map:=~/agv_ws/maps/deneme_4.yaml",
-                "keepout_mask:=~/agv_ws/maps/masks/deneme_4_keepout.yaml",
-                "speed_mask:=~/agv_ws/maps/masks/deneme_4_speed.yaml"]
+      command: ["ros2", "launch", "navigation", "navigation.launch.py", "map:=~/agv_ws/maps/deneme_4_temiz.yaml",
+                "keepout_mask:=~/agv_ws/maps/masks/deneme_4_temiz_keepout.yaml",
+                "speed_mask:=~/agv_ws/maps/masks/deneme_4_temiz_speed.yaml"]
       required_nodes: ["map_server", "amcl", "planner_server", "controller_server", "agv_collision_monitor",
                        "agv_motion_health"]
       health_topics: [""]

@@ -28,6 +28,11 @@ agv_collision_monitor:
     assumed_obstacle_speed: 0.0   # [m/s] 0 = statik engel varsayimi (tasarim 5.6)
     sigma_horizon: 5.0            # [s]
     min_points: 3                 # tek hatali lidar noktasi robotu durdurmasin
+    # Pay bandina girmis engelden kacis: bant noktasina yaklasan komut durdurulur; yaklastirmayan
+    # komut (yerinde donus, uzaklasma) gercek govde + escape_margin ile denetlenir. Bu olmadan donuste
+    # on paya giren bir masa kosesi robotu tamamen kilitler (saha, 2026-11-18).
+    escape_margin: 0.03           # [m] TAHMIN
+    escape_approach_tolerance: 0.01   # [m/s] lidar gurultusu kacis hareketini durdurmasin
     range_min: 0.05               # [m]
     range_max: 10.0               # [m]
     k_stop: 0.05

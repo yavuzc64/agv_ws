@@ -44,6 +44,8 @@ MonitorParams makeParams()
   params.governor = {0.05, 0.25, 0.0, 100.0};
   params.nav = {false, 0.0, 0.10};
   params.recovery = {true, 0.2, 0.10};
+  params.escape_margin_m = 0.03;
+  params.escape_approach_tolerance_mps = 0.01;
   return params;
 }
 
@@ -193,4 +195,38 @@ TEST(MonitorLogic, MeasuredTwistAlsoLimits)
   input.points = makeObstacle(0.60);
   input.dt_s = 0.05;
   EXPECT_LT(runSteps(logic, input, 3).scale, 1.0);
+}
+
+/** Pay bandina girmis kose (on sol): ileri ve noktaya donus durur, noktadan uzaklasan donus gecer. */
+TEST(MonitorLogic, BandPointAllowsEscapingPivotOnly)
+{
+  const std::vector<Point2D> corner{{0.37, 0.20}, {0.38, 0.21}, {0.37, 0.22}};
+  MonitorInput input;
+  input.points = corner;
+  input.dt_s = 0.05;
+
+  input.command = {0.3, 0.0};
+  MonitorLogic forward(makeParams());
+  EXPECT_EQ(runSteps(forward, input, 5).status, MonitorStatus::STOPPED);
+
+  input.command = {0.0, -0.5};
+  MonitorLogic toward(makeParams());
+  EXPECT_EQ(runSteps(toward, input, 5).status, MonitorStatus::STOPPED);
+
+  input.command = {0.0, 0.5};
+  MonitorLogic away(makeParams());
+  const MonitorOutput escape = runSteps(away, input, 40);
+  EXPECT_NE(escape.status, MonitorStatus::STOPPED);
+  EXPECT_GT(escape.command.angular_rad_s, 0.0);
+}
+
+/** Bantta olsa bile sert paya carpacak donus (kose supurme yaricapinin icinde) durdurulur. */
+TEST(MonitorLogic, EscapePivotStillChecksRealBody)
+{
+  MonitorLogic logic(makeParams());
+  MonitorInput input;
+  input.points = {{0.31, 0.33}, {0.315, 0.335}, {0.32, 0.33}};
+  input.command = {0.0, 0.5};
+  input.dt_s = 0.05;
+  EXPECT_EQ(runSteps(logic, input, 40).status, MonitorStatus::STOPPED);
 }

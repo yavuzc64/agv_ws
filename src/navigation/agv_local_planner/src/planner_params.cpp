@@ -163,6 +163,8 @@ PlannerParams loadPlannerParams(
     reader.readDouble("blocked_timeout", 2.0, "Yol bu kadar tikali kalirsa hata [s]", 0.1, 60.0);
   params.transform_tolerance_s =
     reader.readDouble("transform_tolerance", 0.2, "TF bekleme suresi [s]", 0.01, 2.0);
+  params.pivot_stall_time_s = reader.readDouble(
+    "pivot_stall_time", 2.0, "Pivot donmezse diger yonden donmeden once bekleme [s]", 0.2, 30.0);
   return params;
 }
 
