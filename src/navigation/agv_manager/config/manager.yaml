@@ -12,9 +12,11 @@ agv_manager:
     # MOTOR: surucu, kol, twist_mux ve PLC. Hiz tavani normal_speed 0.40 m/s (kullanici, 2026-11-18; guvenli
     # alanda ilk deneme). Surucu teker basina bu hizi asmaz; local_planner.yaml v_max ayni tutulur.
     drive:
+      # gamepad:=true: robot PC'ye bagli PS4 kolu (gamepad_udp_sender) okunur; udp_teleop yalniz
+      # 127.0.0.1'den paket kabul eder, laptop gondericisi bu modda calismaz.
       command: ["ros2", "launch", "bringup", "manual_drive.launch.py", "mux:=true", "odom_tf:=false",
-                "normal_speed:=0.40", "boost_factor:=1.0"]
-      required_nodes: ["roboteq_driver", "udp_teleop", "twist_mux", "plc_driver"]
+                "normal_speed:=0.40", "boost_factor:=1.0", "gamepad:=true"]
+      required_nodes: ["roboteq_driver", "udp_teleop", "twist_mux", "plc_driver", "gamepad_udp_sender"]
       health_topics: ["/wheel_odom"]
       health_timeout_s: 1.0         # [s] /wheel_odom 50 Hz
       lifecycle_managers: [""]
