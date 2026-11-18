@@ -1,5 +1,7 @@
 # Plan: CustomNav v2 (güncel)
 
+> **Durum (2026-11-18):** Faz 8 dışında plan tamamlandı. Faz 8 (engelden dolaşma) kullanıcı kararıyla sonraki oturuma kaldı; öneriler aşağıda. Saha testleri: `SAHA_TESTLERI.md`. Eski devir belgeleri: `archive/customnav_handover/`.
+>
 > Onaylı plan (2026-11-16), saha bulgularıyla güncellendi (2026-11-18). Kaynak tasarım: `local_planner_design.md` (v0.3). Önceki plan sürümü (kullanıcının C++ yazdığı, `agv_mission`'lı) geçersizdir.
 
 ## Bağlam
@@ -25,6 +27,7 @@ gamepad_udp_sender → udp_teleop → /cmd_vel_teleop ────────�
 - **Fiziksel çarpışma:** kararı yalnız monitör verir (canlı lidar).
 - **Monitör, yerinde dönüş:** her profilde sekizgen gövde + PLC seviyesindeki paylarla denetlenir.
 - **Monitör, pay bandındaki engel:** ileri ve geri hareket durdurulur; dönüş gerçek süpürmeyle denetlenir.
+- **Açılış:** navigasyon lifecycle yöneticisi autostart'sız açılır; manager AMCL pozunu görünce STARTUP/RESUME gönderir. Kat başına son poz kaydedilir; 10 günden yeni ve tarama haritaya oturuyorsa geri yüklenir (K22).
 - **Köşe kilidi:** pivot iki yönde de engellenirse planlayıcı `ControllerTimedOut` (107) ile bildirir. Manager monitörü kurtarma profiline alır, `agv_recovery` yerinde döner (engelden sonra 100°, en fazla 180°) ve ardından yeniden plan istenir.
 
 ## Fazlar
@@ -41,7 +44,7 @@ gamepad_udp_sender → udp_teleop → /cmd_vel_teleop ────────�
 | 6b | `agv_recovery`: takılma merdiveni R0–R4, R6 (R5 kapalı) | bitti (2026-11-18); manager'da `stuck_action_enabled: false` |
 | 7 | Lifecycle açılışı: navigasyon başlangıç pozunu bekler; manager pozu görünce başlatır, poz yeniden başlatmada korunur | bitti (2026-11-18), sahada denenecek |
 | 8 | **Engelden dolaşma** (aşağıda) | yapılmadı |
-| 9 | Kapanış: README'ler, `ARAYUZ.md`, DECISION_LOG (K22), CLAUDE.md, lint, saha test listesi | yapılmadı |
+| 9 | Kapanış: README'ler, `ARAYUZ.md`, DECISION_LOG (K22), CLAUDE.md, lint, saha test listesi | bitti (2026-11-18) |
 
 ### Faz 8: engelden dolaşma
 
@@ -60,6 +63,18 @@ Bugünkü politika "dur ve bekle" (K21). İnsan ya da yeni bir eşya yolu kalıc
   - CPU yükü artar; Cincoze üzerinde ölçülür.
   - Lokalizasyon kayması engeli haritada yanlış yere işaretleyebilir. Engel taramayla birlikte işaretlendiği için etkisi sınırlı, ama sahada izlenir.
 - **Test:** birim testleri (manager durum makinesi: dolaşma geçişi), ayar tutarlılık testi. Saha: koridorda duran insan ve kalıcı kutu.
+
+**Ajanın önerileri (2026-11-18, uygulanmadı):**
+
+1. **Kısa menzilli engel katmanı.** `obstacle_max_range` yaklaşık 3 m olsun. Uzak işaretler lokalizasyon kaymasıyla yanlış hücreye düşer. `raytrace_max_range` ise daha uzun olsun (5 m), böylece engel kalkınca geniş alan temizlenir.
+2. **Arka taraf temizlenemez.** Lidar arkayı görmez; geride kalan işaret haritada asılı kalır. Manager her yeni hedefte ve görev bitince `/global_costmap/clear_entirely_global_costmap` çağırsın.
+3. **Dolaşma yalnız duran engele.** BLOCKED `dodge_after_s` (5–10 s) sürdüyse yeniden plan istenir. Yeni plan eskisinden çok uzunsa beklemeye devam edilir, örneğin 3 katı ya da +15 m üstü (`dodge_max_detour_ratio`). Geçen bir insan için koridorun öbür ucundan dolaşılmaz.
+4. **Plan bulunamazsa görev düşmesin.** Engel koridoru tamamen kapatınca planlayıcı yol bulamaz. Bu, `blocked_timeout_s` dolana kadar "bekle" sayılsın; deneme sayacını tüketmesin.
+5. **Şişirme monitör payıyla uyumlu olsun.** Dolaşma yolu engele monitörün yan payından (0.05 m) yakın geçerse robot sürekli yavaşlar. Global şişirme yarıçapı en az yarım köşegen (0.44 m) + yan pay + lokalizasyon hatası olsun. Bir ayar testi bunu denetlesin.
+6. **Asansörde dolaşma kapalı.** `ElevatorApproach` profilinde ve ileride maskeyle işaretlenecek "dolaşma yok" bölgelerinde (kapı önü, rampa) yalnız beklenir.
+7. **Maliyete duyarlı hız (tasarım v2 cost limit).** Planlayıcı engel kenarındaki yüksek maliyetli hücrelerde hızı kendisi düşürsün. Böylece monitörün ani STOPPED'ı yerine yumuşak geçiş olur.
+8. **Planlayıcı seçimi.** NavFn maliyeti zayıf tartar. Dolaşma yolları duvara yapışıyorsa `SmacPlanner2D` (`cost_travel_multiplier`) denensin; kurulum kullanıcıda.
+9. **Ölçüm.** Cincoze'de global costmap güncellemesi (1 Hz yeterli) ve engel katmanı açıkken CPU `resource_monitor` ile önce ve sonra ölçülsün.
 
 ## Açık sorular
 

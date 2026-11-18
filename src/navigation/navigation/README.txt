@@ -1,60 +1,46 @@
 navigation
 
-BLUF: Tek kat Nav2 yığını (map_server, AMCL, planner, controller, geri gitmeyen davranış ağacı),
-rota kaydı ve CPU/bellek izleyici. Sürücü, sensörler ve EKF bu pakette yok. Durum: lifecycle
-grupları sahte TF ile açıldı (domain 94); robotla sürüş ve hedefe ulaşma henüz denenmedi.
+BLUF: Nav2 ayarları ve navigasyon launch'ı. map_server, AMCL, NavFn planlayıcı, controller_server
+(agv_local_planner) ve özel düğümleri (monitör, recovery, motion_health) açar. Sürücü, sensörler ve
+EKF bu pakette yok; hepsini agv_manager gruplar halinde açar. Durum: sahada otonom sürüş yapıldı.
 
 HIZLI BAŞLANGIÇ
-  ros2 launch navigation navigation.launch.py map:=/home/agv/agv_ws/maps/deneme_4.yaml
-  ros2 launch navigation navigation.launch.py use_sim_time:=true      (bag oynatırken)
-  ros2 launch navigation navigation.launch.py overhang:=true          (D455 yükseklik bandı katmanı)
-  ros2 run navigation resource_monitor --interval 2 --csv ~/agv_ws/test_logs/cpu_taban.csv   (CPU/RSS, ROS gerekmez)
-  ros2 launch navigation record_route.launch.py route_name:=koridor_a   (yalnız kayıt; tümü: bringup rota_kaydi.launch.py)
+  ros2 launch bringup autonomy.launch.py                       (sahada: manager bu launch'ı açar)
+  ros2 launch navigation navigation.launch.py map:=~/agv_ws/maps/deneme_4_temiz.yaml
+  ros2 run navigation make_blank_mask ~/agv_ws/maps/<harita>.yaml   (boş keepout ve hız maskesi)
+  ros2 run navigation resource_monitor --interval 2 --csv ~/agv_ws/test_logs/cpu.csv
 
 EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
-  Derleme: cd ~/agv_ws && source /opt/ros/jazzy/setup.bash && colcon build --symlink-install \
-    --packages-select navigation
-  Gerçek robot. HER SÜRÜŞ AYRI ONAYLA: hız tavanı 0.30 m/s (nav2_params.yaml desired_linear_vel),
-  süre hedefe varana dek, e-stop elde. Her terminalde:
-    export ROS_DOMAIN_ID=42; cd ~/agv_ws; source /opt/ros/jazzy/setup.bash; source install/setup.bash
-  A: ros2 launch bringup manual_drive.launch.py odom_tf:=false normal_speed:=0.30 boost_factor:=1.0 mux:=true
-     (twist_mux: kol /cmd_vel_teleop, Nav2 /cmd_vel_nav, çıkış /cmd_vel; kol silahlıyken kol, değilken Nav2 sürer)
-  B: ros2 launch hokuyo_bringup hokuyo.launch.py
-  C: ros2 launch realsense_bringup realsense.launch.py \
-       config_file:=$HOME/agv_ws/src/hardware/realsense_bringup/config/realsense_nav.yaml   (düşük CPU profili)
-  D: ros2 launch description description.launch.py rviz:=false
-  E: ros2 launch localization localization.launch.py slam:=false
-  F: ros2 launch navigation navigation.launch.py map:=~/agv_ws/maps/<harita>.yaml cmd_vel_topic:=/cmd_vel_nav
-  Başlangıç pozu RViz "2D Pose Estimate" ile (/initialpose); hedef "2D Goal Pose" ile.
+  Derleme: cd ~/agv_ws && source /opt/ros/jazzy/setup.bash && colcon build --symlink-install
+  Robot PC: export ROS_DOMAIN_ID=42; source install/setup.bash; ros2 launch bringup autonomy.launch.py
+  Laptop:   ros2 launch bringup remote_viewer.launch.py view:=customnav
+  MOTOR SÜRER: hız tavanı 0.40 m/s (local_planner.yaml v_max), rota boş, e-stop elde.
+  Manager bu launch'ı map, keepout_mask, speed_mask ve navigation_autostart:=false ile açar;
+  AMCL pozu gelince lifecycle_manager_navigation'ı kendisi başlatır.
+  Elle açarken (manager'sız) navigation_autostart varsayılanı true: poz gecikirse costmap'ler
+  map -> base_link beklerken açılış yarıda kalır; çare 2D Pose Estimate sonrası
+  ros2 service call /lifecycle_manager_navigation/manage_nodes nav2_msgs/srv/ManageLifecycleNodes "{command: 2}"
 
 ARAYÜZ
-  /scan                  sensor_msgs/LaserScan   girdi, AMCL ve lidar_layer
-  /scan_overhang         sensor_msgs/LaserScan   girdi, overhang_layer (pointcloud_to_laserscan, overhang:=true)
-  /odometry/filtered     nav_msgs/Odometry       girdi, EKF (localization)
-  odom -> base_link      TF                      girdi, EKF yayınlar; map -> odom'u AMCL yayınlar
-  /initialpose           PoseWithCovarianceStamped  girdi, AMCL başlangıç pozu
-  navigate_to_pose       nav2_msgs/NavigateToPose   action, hedef verme
-  /map_server/load_map   nav2_msgs/LoadMap       servis, kat değişiminde harita yükleme
-  cmd_vel_topic (/cmd_vel)  geometry_msgs/Twist  çıktı, controller_server ve behavior_server
+  Tüm konu, action, servis ve parametre dosyası adları: docs/ARAYUZ.md
+  Launch argümanları: map, keepout_mask, speed_mask, params_file, use_sim_time, autostart,
+    navigation_autostart, <bileşen>:=false ve <bileşen>_params (local_planner, collision_monitor,
+    recovery, motion_health); kurulu olmayan özel paket uyarıyla atlanır.
+  Global costmap: statik harita + şişirme + keepout ve hız filtresi.
+  Local costmap: yalnız keepout. Statik harita yok: duvar yanında lokalizasyon kayması planlayıcıyı
+    boş alanda durduruyordu (2026-11-18). Canlı engel yalnız monitörün işi (K21).
 
 TESTLER
-  colcon test --packages-select navigation   (ayar tutarlılığı + lint; ROS ve donanım gerekmez)
-  Kayıt: test_logs/route_<ad>_<tarih>/ altına 60 sn'lik zstd parçalar; konular: /scan /scan_overhang
-  /odometry/filtered /wheel_odom /tf /tf_static /cmd_vel /diagnostics (topics:= ile değişir).
-  Duman testi: domain 94 + localhost, iki static TF (map->odom, odom->base_link) ile launch; her iki
-  grup "Managed nodes are active" demeli. Motor ve sensör gerekmez.
+  colcon test --packages-select navigation   (ayar tutarlılığı, düzen seçimi, araçlar ve lint)
 
 KISITLAR
-  Kontrolcü eklentisi (RotationShim + RPP) demodan geldi, kesin değil (DWB aday). Footprint 0.70 x 0.70 m,
-  base_link tam merkezli (kullanıcı teyit etti). Geri gitme kapalı (G9): BT'de BackUp yok.
-  D455 düşük CPU profili (realsense_nav.yaml) yazıldı, gerçek kamerada denenmedi; CPU tabanı henüz
-  ölçülmedi (S1). AMCL haritası yalnız lidardan; D455 yalnız costmap'e işlenir.
-  twist_mux (bringup, mux:=true) yalnız sahte yayıncılarla denendi, robotla değil; cmd_vel_topic:=/cmd_vel_nav
-  vermezsen Nav2 mux'u atlayıp /cmd_vel'e yazar. respawn ve
-  attempt_respawn_reconnection denenmedi. Keepout filtresi TODO. Kat yöneticisi, tarama kapısı ve engel
-  hafızası iskeletleri archive/nav2_archive/navigation_iskelet/ altında (K20).
+  Maskeler boş (dummy); editör başka dalda. Tek kat; kat değişimi /map_server/load_map ile yapılır,
+    manager'da kat parametresi var ama asansör görevi yazılmadı.
+  AMCL ayarı (update_min_d/a 0.1) TAHMİN; duvar yanında kayma görüldü, kökü belirlenmedi.
+  Engelden dolaşma yok: engel yolu kapatırsa robot bekler, sonra yeniden plan aynı yolu çizer (Faz 8).
 
 AYRINTI
-  docs/ROTA_KAYDI.md   rota kaydı: ssh + laptop RViz komutları, sürüş sırası (motorlu adım)
-  ../../../docs/NAVIGASYON_TEMEL_VERILER.md   sürüş ve navigasyon temel verileri (tek dosya)
-  ../../../archive/nav2_archive/docs/   eski analiz ve yol haritası (arşiv)
+  docs/ARAYUZ.md                                    adlar, hata kodları, lifecycle grupları
+  docs/ROTA_KAYDI.md                                rota kaydı (bag) akışı
+  ../../../docs/CustomNav/PLAN.md                   fazlar, açık sorular
+  ../../../docs/CustomNav/SAHA_TESTLERI.md          saha test listesi

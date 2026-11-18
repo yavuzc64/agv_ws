@@ -41,7 +41,8 @@ if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
   foreach(module
-      arc_collision geometry path_handler pivot_controller pure_pursuit slew_limiter
+      arc_collision breadcrumb cusum geometry path_handler pivot_controller pure_pursuit
+      recovery_primitives slew_limiter
       speed_envelope tracking_fsm velocity_scaler)
     ament_add_gtest(test_${module} test/unit/test_${module}.cpp)
     target_link_libraries(test_${module} ${PROJECT_NAME})

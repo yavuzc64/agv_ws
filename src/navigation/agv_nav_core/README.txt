@@ -1,8 +1,8 @@
 agv_nav_core
 
-BLUF: Navigasyon düğümlerinin ortak matematiği; ROS'tan bağımsız C++ kütüphanesi. Yerel planlayıcı
-(agv_local_planner) ve çarpışma monitörü (agv_collision_monitor) buna bağlanır; düğüm içermez.
-Tasarım: docs/CustomNav/local_planner_design.md. Durum: yazıldı, sahada denenmedi.
+BLUF: Navigasyon düğümlerinin ortak matematiği; ROS'tan bağımsız C++ kütüphanesi. Planlayıcı,
+monitör, motion_health ve recovery buna bağlanır; düğüm içermez.
+Tasarım: docs/CustomNav/local_planner_design.md. Durum: planlayıcı ve monitör üzerinden sahada.
 
 HIZLI BAŞLANGIÇ
   colcon build --symlink-install --packages-select agv_nav_core
@@ -19,6 +19,10 @@ ARAYÜZ (include/agv_nav_core/)
   tracking_fsm.hpp      yola dön, otur, izle, fren, hedefe dön durum makinesi (4.9)
   arc_collision.hpp     kapalı form çarpışma süresi, k. en küçük değer (5.3)
   velocity_scaler.hpp   azami ölçek kanunu ve histerezisli ölçek yöneticisi (5.4, 5.7)
+  scan_conversion.hpp   tarama -> base_link noktaları (ters monte lidar dahil)
+  cusum.hpp             tek yönlü CUSUM dedektörü (6.3)
+  breadcrumb.hpp        iz tamponu ve ters iz (6.4, R2)
+  recovery_primitives.hpp   kurtarma merdiveni, açık çevrim manevralar, darbe sınırı (6.4)
 
 TESTLER
   test/unit altında modül başına bir gtest dosyası; ROS ve donanım gerekmez.
@@ -26,6 +30,6 @@ TESTLER
 
 KISITLAR
   Uzunluklar metre, açılar radyan, hızlar m/s ve rad/s; birim alan adında yazılıdır.
-  Gövde çokgeni dışbükey varsayılır. Fonksiyonlar durum tutmaz; durum tutan üç sınıf
-  PathHandler, TrackingFsm ve ScaleGovernor'dır.
+  Gövde çokgeni dışbükey varsayılır. Fonksiyonlar durum tutmaz; durum tutan sınıflar
+  PathHandler, TrackingFsm, ScaleGovernor, Cusum ve Breadcrumb'dır.
   agv_ öneki CONVENTIONS §1.1'e bilinçli istisnadır (DECISION_LOG K21).

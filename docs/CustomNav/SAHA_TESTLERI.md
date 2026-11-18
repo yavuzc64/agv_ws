@@ -1,0 +1,81 @@
+# CustomNav saha test listesi
+
+**BLUF:** Navigasyonun sahada sırayla denenecek testleri. Her motorlu test ayrı onayla, e-stop elde ve önce düşük hızla yapılır. Sıra güvenlikten işleve gider: önce açılış ve monitör, sonra sürüş, en son kurtarma. Her testte kayıt alınır; ✔ sütunu sahada doldurulur.
+
+## Hazırlık
+
+```bash
+# Robot PC
+export ROS_DOMAIN_ID=42; cd ~/agv_ws; source /opt/ros/jazzy/setup.bash; source install/setup.bash
+ros2 launch bringup autonomy.launch.py
+# Laptop
+ros2 launch bringup remote_viewer.launch.py view:=customnav
+# Kayıt (ayrı terminal)
+ros2 bag record /cmd_vel_nav /cmd_vel_recovery /cmd_vel_auto /cmd_vel /wheel_odom /odometry/filtered \
+  /imu/yaw_rate /scan /tf /tf_static /amcl_pose /agv_collision_monitor/state /agv_local_planner/debug \
+  /motion_health /agv_manager/state
+```
+
+Durum izleme: `ros2 topic echo /agv_manager/state --field message`.
+
+## 1. Açılış ve süreç denetimi (motor sürülmez)
+
+| # | Adım | Beklenen | ✔ |
+|---|---|---|---|
+| 1.1 | İlk açılış, kayıt dosyası yok | message "baslangic pozu bekleniyor"; 2D Pose Estimate sonrası navigasyon kendiliğinden açılır, elle `manage_nodes` gerekmez | |
+| 1.2 | Robot yerinde, autonomy'yi kapatıp yeniden aç | kayıtlı poz kendiliğinden yüklenir; RViz'de tarama duvarlara oturur | |
+| 1.3 | Robotu kapalıyken 1–2 m it, yeniden aç | "tarama kayitli poza uymuyor" ve RViz'den poz beklenir. Uyum oranı günlükte; eşik (%50) gerekirse ayarlanır | |
+| 1.4 | `~/.ros/agv_manager/last_pose.json` | tek kayıt (kat "0"), sürüş boyunca boyutu büyümez | |
+| 1.5 | Lidar kablosunu çek (ya da `urg_node`'u öldür) | lidar grubu UNHEALTHY → yeniden açılır; mod FAULT, görev iptal | |
+| 1.6 | Kol R1 ile silahla | mod MANUAL, kolla sürülür; R1 bırakınca 2 s sonra IDLE | |
+
+## 2. Monitör (kolla değil, otonom hedefle; düşük hız)
+
+| # | Adım | Beklenen | ✔ |
+|---|---|---|---|
+| 2.1 | Yolun üstüne kutu koy, 0.2 m/s | state LIMITING → STOPPED; kutudan ön pay (0.35 m) civarında durur, **PLC devreye girmez** | |
+| 2.2 | Aynısını 0.3 ve 0.4 m/s ile | durma mesafesi pay civarında sabit; değilse `decel` ya da `actuation_delay` yanlış | |
+| 2.3 | Kutuya teğet geçen yol | gövde değmiyorsa yavaşlama yok | |
+| 2.4 | Kutu kalksın | `clear_time` (1 s) sonra yumuşak kalkış | |
+| 2.5 | Masa köşesine yakın pivot | sekizgen + PLC payıyla dönebiliyorsa döner, kilitlenmez | |
+| 2.6 | `/scan`'i kes | FAULT ve sıfır komut | |
+
+## 3. Yerel planlayıcı
+
+| # | Adım | Beklenen | ✔ |
+|---|---|---|---|
+| 3.1 | Düz koridor, 5 m | yanal hata ve hedefte durma hassasiyeti ölçülür | |
+| 3.2 | 90° dönüşlü yol | salınımsız; köşede gerekirse pivot | |
+| 3.3 | Hedefe ters dönük başlangıç | ROTATE_TO_PATH → izleme | |
+| 3.4 | Kapı geçişi | pervaza sürtmeden, salınımsız | |
+| 3.5 | İki duvarın oluşturduğu köşe (köşe kilidi) | planlayıcı 107 bildirir, robot engelden sonra 100° döner (en fazla 180°), yeniden plan; en fazla 2 kez | |
+| 3.6 | Duvar dibinde sürüş | lokalizasyon kayması robotu boş alanda durdurmaz | |
+| 3.7 | Hız maskesine yavaş bölge çiz (editör dalı gelince) | hız bölgeden **önce** düşer | |
+| 3.8 | Keepout'u yolun üstüne koy | robot keepout'tan önce durur (105), manager yeniden planlar | |
+| 3.9 | ElevatorApproach: `/agv_manager/elevator_goal` | pivotsuz, 0.15 m/s, 5 cm hassas duruş | |
+
+## 4. Takılma tespiti (motion_health; kurtarma kapalı)
+
+| # | Adım | Beklenen | ✔ |
+|---|---|---|---|
+| 4.1 | Normal sürüş, kapı geçişi, titreşimli şerit | hiçbir sınıf yok (yanlış alarm 0); `g_*` kaydından `nu` ve `h` seçilir | |
+| 4.2 | Sabit engele dayayıp düşük hızla komut | STALL; alarm süresi ölçülür | |
+| 4.3 | Bir tekeri kaygan yüzeye al | SLIP_ONE | |
+| 4.4 | Gövdeyi takozla kaldır | SLIP_BOTH (önde 4 m'den yakın yüzey varken) | |
+
+## 5. Kurtarma merdiveni (`stuck_action_enabled: true`, açık alanda, PLC açık)
+
+| # | Adım | Beklenen | ✔ |
+|---|---|---|---|
+| 5.1 | Ön caster'ı oluğa oturt | STALL; R0, R2, R3, R4 sırası; hangi basamakta kurtulduğu günlükte | |
+| 5.2 | R2 | geri gelme `backup_distance` (0.5 m) ve izi aşmaz, izden sapmaz | |
+| 5.3 | R6 (tek teker kaygan) | çekişli tekerle yay çizerek çıkar | |
+| 5.4 | Kurtulduktan sonra | manager SETTLE'da lokalizasyon oturmadan plan istemez | |
+| 5.5 | R5 (yalnız fren ölçüldükten sonra, `burst_enabled: true`) | kurtulma anından durana kadar alınan yol `d_taşma` formülüyle karşılaştırılır | |
+
+## Ölçülecek değerler (testlerden çıkacak)
+
+- Fren mesafesi ve gecikme (2.2) → `collision_monitor.yaml` `decel`, `actuation_delay`; `local_planner.yaml` ivmeler.
+- Sekizgen ön ve yan düz kenar (şerit metre) → `robot.yaml` `front_edge_length`, `side_edge_length`.
+- CUSUM eşikleri (4.1–4.4) → `motion_health.yaml`.
+- Kayıtlı poz uyum eşiği (1.2, 1.3) → `manager.yaml` `pose_restore_min_match`.

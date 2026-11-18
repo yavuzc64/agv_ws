@@ -1,0 +1,83 @@
+# Navigasyon arayüz sözleşmesi
+
+**BLUF:** Navigasyon düğümlerinin konu, servis, action ve parametre dosyası adları burada tek yerde durur. Bir ad değişirse önce bu dosya, sonra kod ve yaml güncellenir. Komut zinciri baştan sona `geometry_msgs/Twist`'tir (K21). Sistem modlarını, görevi ve çevre birimlerini yalnız `agv_manager` yönetir (K22).
+
+## Komut zinciri
+
+```
+controller_server (agv_local_planner) ─ /cmd_vel_nav ──────┐
+agv_recovery ────────────────────────── /cmd_vel_recovery ─┴→ agv_collision_monitor ─ /cmd_vel_auto ─┐
+gamepad_udp_sender → udp_teleop ─────── /cmd_vel_teleop ──────────────────────────────────────────────┴→ twist_mux ─ /cmd_vel → roboteq_driver
+```
+
+| Konu | Tip | Yayınlayan → okuyan | Not |
+|---|---|---|---|
+| `/cmd_vel_nav` | Twist | controller_server → monitör | monitör nav profilinde geri komutu sıfırlar |
+| `/cmd_vel_recovery` | Twist | agv_recovery → monitör | kurtarma profili: sekizgen gövde, PLC'ye yakın paylar, geri açık |
+| `/cmd_vel_auto` | Twist | monitör → twist_mux | öncelik 10, zaman aşımı 0.3 s |
+| `/cmd_vel_teleop` | Twist | udp_teleop → twist_mux, agv_manager | öncelik 100, zaman aşımı 0.2 s; tazeyse mod MANUAL |
+| `/cmd_vel` | Twist | twist_mux → roboteq_driver, agv_motion_health | |
+
+Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
+
+## Durum ve izleme
+
+| Konu | Tip | Yayınlayan | QoS / not |
+|---|---|---|---|
+| `/agv_manager/state` | agv_nav_msgs/ManagerState | agv_manager | transient_local; mod, görev, gruplar, `message` (neyin beklendiği) |
+| `/agv_collision_monitor/state` | agv_nav_msgs/MonitorState | monitör | her döngüde |
+| `/agv_collision_monitor/debug_polygon` | PolygonStamped | monitör | paylı gövde |
+| `/agv_local_planner/debug` | agv_nav_msgs/PlannerDebug | planlayıcı | durum, hızı belirleyen sınır |
+| `/motion_health` | agv_nav_msgs/MotionHealth | agv_motion_health | sınıf bit maskesi, artıklar, CUSUM |
+| `/plc/light`, `/plc/buzzer` | String, Bool | **yalnız** agv_manager | plc_driver okur |
+
+## Girdiler
+
+| Konu / TF | Tip | Kaynak | Kullanan |
+|---|---|---|---|
+| `/scan` | LaserScan | urg_node | AMCL, monitör, recovery, motion_health, manager (poz denetimi) |
+| `/odometry/filtered`, `odom → base_link` | Odometry, TF | EKF (`localization`) | monitör, recovery, controller_server |
+| `/wheel_odom` | Odometry | roboteq_driver | motion_health (ham teker; EKF değil) |
+| `/imu/yaw_rate`, `/camera/camera/imu` | | odom_fusion, RealSense | motion_health |
+| `map → odom` | TF | AMCL | costmap'ler |
+| `/map` | OccupancyGrid | map_server | AMCL, global costmap, manager (kayıtlı poz denetimi) |
+| `/amcl_pose` | PoseWithCovarianceStamped | AMCL | manager (poz kaydı, SETTLE) |
+| `/initialpose` | PoseWithCovarianceStamped | RViz ya da manager (kayıtlı poz) | AMCL |
+| `/goal_pose` | PoseStamped | RViz 2D Goal Pose | manager, FollowPath profili |
+| `/agv_manager/elevator_goal` | PoseStamped | asansör görevi (ileride) | manager, ElevatorApproach profili |
+
+## Action ve servisler
+
+| Ad | Tip | Sunucu | İstemci |
+|---|---|---|---|
+| `navigate_to_pose` | nav2_msgs/NavigateToPose | agv_manager | dış sistemler |
+| `compute_path_to_pose` | nav2_msgs/ComputePathToPose | planner_server | agv_manager |
+| `follow_path` | nav2_msgs/FollowPath | controller_server | agv_manager (`controller_id`: FollowPath / ElevatorApproach) |
+| `/agv_recovery/recover` | agv_nav_msgs/Recover | agv_recovery | agv_manager |
+| `/agv_collision_monitor/set_profile` | agv_nav_msgs/SetMonitorProfile | monitör | agv_manager |
+| `/agv_manager/acknowledge` | std_srvs/Trigger | agv_manager | operatör: yardım çağrısını kapatır, FAILED grupları yeniden dener |
+| `/lifecycle_manager_navigation/manage_nodes` | nav2_msgs/ManageLifecycleNodes | lifecycle_manager | agv_manager (AMCL pozu gelince STARTUP, sonra RESUME) |
+| `/lifecycle_manager_*/is_active` | std_srvs/Trigger | lifecycle_manager | agv_manager (grup sağlığı) |
+
+## Planlayıcı hata kodları (FollowPath sonucu)
+
+Jazzy `controller_server` hata metnini (`error_msg`) doldurmaz ve `NoValidControl`'ü `failure_tolerance` içinde yutar. Bu yüzden anlam sonuç kodunda taşınır:
+
+| Kod | İstisna | Anlamı | Manager tepkisi |
+|---|---|---|---|
+| 107 CONTROLLER_TIMED_OUT | `ControllerTimedOut` | köşe kilidi: pivot iki yönde de engelli | monitör kurtarma profiline, `agv_recovery` yerinde döner, yeniden plan |
+| 105 FAILED_TO_MAKE_PROGRESS | `FailedToMakeProgress` | yol keepout'a giriyor ya da pivot hizalanamadı | yeniden plan (deneme sınırıyla) |
+
+## Parametre dosyaları
+
+| Dosya | Düğüm |
+|---|---|
+| `navigation/config/nav2_params.yaml` | map_server, AMCL, planner, controller_server, costmap'ler, filtreler, lifecycle yöneticileri |
+| `navigation/config/local_planner.yaml` | controller_server.FollowPath, controller_server.ElevatorApproach |
+| `navigation/config/collision_monitor.yaml` | agv_collision_monitor |
+| `navigation/config/recovery.yaml` | agv_recovery |
+| `navigation/config/motion_health.yaml` | agv_motion_health |
+| `agv_manager/config/manager.yaml` | agv_manager: süreç grupları, görev, poz kaydı, ışık ve siren |
+| `description/config/robot.yaml` | gövde ölçüleri ve iz genişliği launch ile monitöre ve recovery'ye verilir |
+
+Lifecycle grupları (`navigation.launch.py`): `lifecycle_manager_localization` (map_server, amcl), `lifecycle_manager_filters` (maske sunucuları), `lifecycle_manager_navigation` (planner, controller, monitör, recovery). Navigasyon yöneticisi manager altında `navigation_autostart:=false` ile açılır.

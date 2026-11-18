@@ -2,7 +2,7 @@ agv_collision_monitor
 
 BLUF: Otonom hız komutunu lidar noktalarına göre ölçekleyen lifecycle düğüm (C++): kapalı form
 çarpışma süresi + fren tabanlı ölçek kanunu. Komutun eğriliğini değiştirmez, yalnız küçültür.
-GÜVENLİK FONKSİYONU DEĞİLDİR; PLC koruma alanı ayrıca çalışır. Durum: yazıldı, robotla denenmedi.
+GÜVENLİK FONKSİYONU DEĞİLDİR; PLC koruma alanı ayrıca çalışır. Durum: sahada otonom sürüşte denendi.
 
 HIZLI BAŞLANGIÇ
   colcon build --symlink-install --packages-select agv_nav_core agv_nav_msgs agv_collision_monitor
@@ -34,7 +34,9 @@ TESTLER
 KISITLAR
   decel, alpha_decel ve actuation_delay TAHMİN; gerçek frenden büyük verilirse formül iyimser olur.
   Lidar önde: arka taraf kör, pivotta arka köşelerin süpürdüğü yay görülmez (tasarım 5.8).
-  Pay bandının içindeki engelde bekler; uzaklaşan komuta izin veren kaçış mantığı yok (v2).
+  Pay bandındaki engel: noktaya yaklaştıran öteleme durur; uzaklaşan ya da dönen komut gerçek gövde
+  + escape_margin ile denetlenir. Yerinde dönüş her profilde sekizgen + recovery paylarıyla denetlenir.
+  Sekizgen kenar ölçüleri (robot.yaml front_edge_length, side_edge_length) TAHMİN, ölçülecek.
   Açılışta ve arızadan sonra clear_time kadar durur, sonra ölçek k_rise_rate ile yükselir.
   Komut cmd_timeout'tan eskiyse sıfır sayılır (FAULT değil); tarama ya da TF yoksa FAULT.
   Taramanın zaman damgası PC saatiyle basılmıyorsa tarama yaşı yanlış çıkar (doğrulanacak).
