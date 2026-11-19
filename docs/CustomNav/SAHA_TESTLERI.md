@@ -85,6 +85,8 @@ ros2 bag record -o donus_$(date +%m%d_%H%M) /scan /tf /tf_static /amcl_pose /odo
 | 3C.4 | Dolaşma sırasında `ros2 topic info /scan` ve `top` | dolaşma dışında `/detour/...` abone değil; CPU artışı yalnız istek anında | |
 | 3C.5 | `/agv_manager/elevator_goal` ile hedef, önüne kutu | dolaşma yapılmaz, beklenir | |
 
+Saha 2026-11-19 (ilk deneme): dolaşma yolu bulundu ama kutu ile duvar arası dar kaldı, monitör ileri hareketi durdurdu, robot bekledi. Düzeltme: dolaşma costmap'ine `footprint_padding: 0.10`; dolaşmadan sonra 0.3 m ilerlenemezse dönüş kurtarması (R8). RViz: `/detour/plan` (Path) ve `/detour/global_costmap/costmap` (Map) ekle; ana `/plan` dolaşmada değişmez. Duvarlar dolaşma costmap'inde kalın/çift görünürse `detour.yaml` `obstacle_max_range` kısaltılır.
+
 ## 4. Takılma tespiti (motion_health; kurtarma kapalı)
 
 | # | Adım | Beklenen | ✔ |
