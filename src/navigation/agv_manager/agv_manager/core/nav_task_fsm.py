@@ -241,6 +241,15 @@ class NavTaskFsm:
         self._enter(TaskState.SUSPENDED, now_s, 'gorev askiya alindi')
         return actions
 
+    def hold_suspension(self, now_s: float) -> None:
+        """Askidaki gorevin bekleme sayacini sifirlar; motor gucu kesikken zaman asimi islemez.
+
+        Args:
+            now_s: Tekduze saat [s].
+        """
+        if self.state is TaskState.SUSPENDED:
+            self._entered_s = now_s
+
     def _in_suspended(self, event: Event, now_s: float) -> List[Action]:
         """SUSPENDED durumu: devam olayinda mevcut pozdan yeniden plan, sure dolarsa iptal.
 

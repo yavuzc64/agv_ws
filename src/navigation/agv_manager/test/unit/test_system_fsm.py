@@ -17,7 +17,7 @@
 from agv_manager.core.nav_task_fsm import TaskState
 from agv_manager.core.peripherals import PeripheralTable
 from agv_manager.core.system_fsm import (
-    BLOCKING_MODES, Mode, SUSPENDING_MODES, SystemFsm, SystemInputs)
+    BLOCKING_MODES, Mode, SUSPENDING_MODES, SystemFsm, SystemInputs, TaskPolicy)
 import pytest
 
 
@@ -85,10 +85,33 @@ def test_peripheral_table_needs_every_mode() -> None:
         PeripheralTable(lights, {})
 
 
-def test_manual_and_fault_suspend_help_and_boot_cancel() -> None:
-    """Kol ve grup arizasi gorevi askiya alir; yardim ve acilis iptal eder."""
-    assert set(SUSPENDING_MODES) == {Mode.MANUAL, Mode.FAULT}
+def test_manual_fault_boot_suspend_latched_help_cancels() -> None:
+    """Kol, ariza ve acilis gorevi askiya alir; kilitli yardim cagrisi iptal eder."""
+    assert set(SUSPENDING_MODES) == {Mode.BOOT, Mode.MANUAL, Mode.FAULT}
     assert set(SUSPENDING_MODES) <= set(BLOCKING_MODES)
+    fsm = SystemFsm()
+    fsm.update(_inputs())
+    fsm.update(_inputs(teleop=True))
+    assert fsm.task_policy() is TaskPolicy.SUSPEND
+    fsm.request_help('kurtarma basarisiz')
+    fsm.update(_inputs())
+    assert fsm.task_policy() is TaskPolicy.CANCEL
+    fsm.acknowledge()
+    fsm.update(_inputs())
+    assert fsm.task_policy() is TaskPolicy.RUN
+
+
+def test_motor_power_loss_is_unlatched_help_that_suspends() -> None:
+    """Motor gucu kesikken HELP (kirmizi), uyuyan gruplar FAULT gostermez, gorev askiya alinir."""
+    fsm = SystemFsm()
+    fsm.update(_inputs())
+    lost = SystemInputs(False, False, False, TaskState.SUSPENDED, motor_power_lost=True)
+    assert fsm.update(lost) is Mode.HELP
+    assert fsm.task_policy() is TaskPolicy.SUSPEND and fsm.help_reason == ''
+    waking = SystemInputs(False, False, False, TaskState.SUSPENDED, waking_up=True)
+    assert fsm.update(waking) is Mode.BOOT
+    assert fsm.task_policy() is TaskPolicy.SUSPEND
+    assert fsm.update(_inputs(task=TaskState.SUSPENDED)) is Mode.NAVIGATING
 
 
 def test_suspended_task_shows_navigating_after_manual() -> None:

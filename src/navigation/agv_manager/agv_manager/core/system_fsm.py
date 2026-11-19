@@ -15,7 +15,7 @@
 """Sistem modunu secen mantik (ROS'suz): robotu kimin surdugu ve sistemin sagligi."""
 
 from dataclasses import dataclass
-from enum import IntEnum
+from enum import Enum, IntEnum
 
 from agv_manager.core.nav_task_fsm import ACTIVE_STATES, TaskState
 
@@ -35,9 +35,18 @@ class Mode(IntEnum):
 BLOCKING_MODES = (Mode.BOOT, Mode.MANUAL, Mode.HELP, Mode.FAULT)
 """Otonom gorevin yurutulemedigi modlar: yeni hedef reddedilir."""
 
-SUSPENDING_MODES = (Mode.MANUAL, Mode.FAULT)
-"""Suren gorevin iptal edilmeyip askiya alindigi modlar; mod kalkinca gorev surer.
-Diger engelleyici modlarda (BOOT, HELP) gorev iptal edilir."""
+SUSPENDING_MODES = (Mode.BOOT, Mode.MANUAL, Mode.FAULT)
+"""Suren gorevin iptal edilmeyip askiya alindigi modlar; mod kalkinca gorev surer. BOOT gorevle
+yalniz motor gucu geri gelip uyuyan gruplar acilirken gorulur. Kilitli yardim cagrisi (HELP)
+gorevi iptal eder; motor gucu kesilmesinin HELP'i ise askiya alir (task_policy)."""
+
+
+class TaskPolicy(Enum):
+    """Modun suren goreve etkisi."""
+
+    RUN = 'run'
+    SUSPEND = 'suspend'
+    CANCEL = 'cancel'
 
 
 @dataclass
@@ -49,12 +58,16 @@ class SystemInputs:
         any_group_failed: Deneme siniri asilmis (FAILED) grup var mi.
         teleop_active: Kol komutu taze mi.
         task_state: Navigasyon gorevinin durumu.
+        motor_power_lost: E-stop motoru ve surucuyu kesti (teker verisi yok, surucu dugumu canli).
+        waking_up: Motor gucu geldi, uyutulan gruplar aciliyor.
     """
 
     all_groups_running: bool
     any_group_failed: bool
     teleop_active: bool
     task_state: TaskState
+    motor_power_lost: bool = False
+    waking_up: bool = False
 
 
 class SystemFsm:
@@ -93,8 +106,10 @@ class SystemFsm:
     def update(self, inputs: SystemInputs) -> Mode:
         """Girdilerden modu secer.
 
-        Oncelik: yardim (kilitli) > acilis > ariza > kol > kurtarma > navigasyon > bos.
-        Kol arizadan sonra gelir: surucu grubu yokken kol da robotu suremez.
+        Oncelik: yardim (kilitli) > motor gucu kesik (HELP, kilitsiz) > acilis > ariza > kol >
+        kurtarma > navigasyon > bos. Kol arizadan sonra gelir: surucu grubu yokken kol da robotu
+        suremez. Motor gucu kesikken uyutulan gruplar FAULT gostermez; guc gelip gruplar
+        acilirken mod BOOT olur.
 
         Args:
             inputs: Anlik bilgiler.
@@ -106,10 +121,11 @@ class SystemFsm:
             self.request_help('surec grubu yeniden baslatilamadi')
         if inputs.all_groups_running:
             self._has_booted = True
-        if self.help_reason:
+        if self.help_reason or inputs.motor_power_lost:
             self.mode = Mode.HELP
         elif not inputs.all_groups_running:
-            self.mode = Mode.FAULT if self._has_booted else Mode.BOOT
+            is_booting = not self._has_booted or inputs.waking_up
+            self.mode = Mode.BOOT if is_booting else Mode.FAULT
         elif inputs.teleop_active:
             self.mode = Mode.MANUAL
         elif inputs.task_state in (TaskState.RECOVER, TaskState.SETTLE):
@@ -119,3 +135,16 @@ class SystemFsm:
         else:
             self.mode = Mode.IDLE
         return self.mode
+
+    def task_policy(self) -> TaskPolicy:
+        """Son secilen modun suren goreve etkisini dondurur.
+
+        Returns:
+            RUN, SUSPEND ya da CANCEL.
+        """
+        is_motor_help = self.mode is Mode.HELP and not self.help_reason
+        if self.mode in SUSPENDING_MODES or is_motor_help:
+            return TaskPolicy.SUSPEND
+        if self.mode in BLOCKING_MODES:
+            return TaskPolicy.CANCEL
+        return TaskPolicy.RUN

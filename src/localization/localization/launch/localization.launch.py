@@ -14,7 +14,8 @@
 
 """Konum kestirimi: EKF ile odom -> base_link, slam_toolbox ile map -> odom.
 
-EKF girisleri: tekerlek odometrisi ve D455 jiroskobu (odom_fusion/imu_preprocess ile duzeltilmis).
+EKF girisleri: tekerlek odometrisi (odom_fusion/standstill_guard uzerinden; veri kesilince sifir
+hiz) ve D455 jiroskobu (odom_fusion/imu_preprocess ile duzeltilmis).
 Lidar yalnizca slam_toolbox'a girer.
 
 Kullanim:
@@ -40,7 +41,7 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description() -> LaunchDescription:
-    """imu_preprocess, EKF ve slam_toolbox dugumlerini kurar.
+    """standstill_guard, imu_preprocess, EKF ve slam_toolbox dugumlerini kurar.
 
     slam_toolbox bir lifecycle dugumudur; duz Node ile acilirsa unconfigured kalir ve harita
     uretmez. Bu yuzden configure ve activate gecislerini yapan upstream launch dahil edilir.
@@ -56,7 +57,7 @@ def generate_launch_description() -> LaunchDescription:
     ekf = LaunchConfiguration('ekf')
     adaptive = LaunchConfiguration('adaptive')
     wheel_topic = {'odom0': PythonExpression(
-        ["'/wheel_odom/adaptive' if '", adaptive, "' == 'true' else '/wheel_odom'"])}
+        ["'/wheel_odom/adaptive' if '", adaptive, "' == 'true' else '/wheel_odom/guarded'"])}
     return LaunchDescription([
         DeclareLaunchArgument(
             'slam', default_value='true', description='slam_toolbox map -> odom yayinlasin mi'),
@@ -74,6 +75,13 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             'ekf_params_file', default_value=os.path.join(config, 'ekf.yaml'),
             description='EKF parametre dosyasi'),
+        Node(
+            package='odom_fusion',
+            executable='standstill_guard',
+            name='standstill_guard',
+            output='screen',
+            parameters=[os.path.join(config, 'standstill_guard.yaml'), sim_time],
+        ),
         Node(
             package='odom_fusion',
             executable='slip_gate',

@@ -1,12 +1,12 @@
 # Plan: CustomNav v3
 
-> **Durum (2026-11-19):** Onaylandı. Faz 10 ve 11 bitti. Önceki plan (v2, Faz 0–9): `archive/customnav_v2/PLAN.md`. Saha testleri: `SAHA_TESTLERI.md`.
+> **Durum (2026-11-19):** Onaylandı. Faz 10–12 bitti. Önceki plan (v2, Faz 0–9): `archive/customnav_v2/PLAN.md`. Saha testleri: `SAHA_TESTLERI.md`.
 
 | Faz | İş | Durum |
 |---|---|---|
 | 10 | Kayıtlı poz eşiği %20 (K23) | bitti |
 | 11 | Görev askıya alma ve sürdürme (gamepad) | bitti, sahada denenecek (SAHA 1.7) |
-| 12 | Motor gücü kesilmesi: kırmızı ışık, EKF duruş kilidi, uyutma, devam | yapılmadı |
+| 12 | Motor gücü kesilmesi: kırmızı ışık, EKF duruş kilidi, uyutma, devam | bitti, sahada denenecek (SAHA 1.8, 1.9) |
 | 13 | Lokalizasyon sağlığı, yerel arama, yerinde dönüşle yeniden konumlanma | yapılmadı |
 | 14 | Engelden dolaşma (eski Faz 8) | yapılmadı |
 | 15 | Dar geçit: ön oda kapısı | yapılmadı |
@@ -70,9 +70,9 @@ Bu plan altı maddeyi fazlara bölüyor. Her faz bitince özet ve commit yapıl�
 3. 3 denemeden sonra HELP'e düşülür.
 4. EKF son vx tahminiyle ilerlemeye devam eder ve poz kayar.
 
-**Tespit:**
-- Manager `/diagnostics` içindeki `roboteq_driver` durumunu dinler: `link` Disconnected ise ya da `fault_flags` EStop veya UnderVoltage ise.
-- Bu sırada `roboteq_driver` düğümü hâlâ canlıysa olay **MOTOR_POWER_LOST** sayılır. Düğüm çökmesi ayrı bir durumdur ve mevcut yeniden başlatma yolu onu kapsar.
+**Tespit (kullanıcı 2026-11-19: e-stop motoru ve sürücüyü birlikte keser):**
+- `roboteq_driver` düğümü canlı ama `/wheel_odom` `motor_loss_detect_s` (1 s) boyunca susarsa motor gücü kesik sayılır (`core/motor_power.py`). `/diagnostics` gerekmedi.
+- Düğüm hiç yoksa bu çökmedir; mevcut yeniden başlatma yolu onu kapsar.
 - Bu durumda drive grubu yeniden başlatılmaz. Sağlık denetimi askıya alınır; sürücü zaten 1 s'de bir yeniden bağlanmayı deniyor ("aralıklı dinleme").
 
 **Mod ve ışık:**
@@ -100,7 +100,9 @@ Bu plan altı maddeyi fazlara bölüyor. Her faz bitince özet ve commit yapıl�
 4. STARTUP / RESUME gönderilir.
 5. Görev RESUME edilir ve hedefe devam edilir.
 
-**Açık nokta:** E-stop sonrası sürücüde fault mandallı kalırsa `clear_faults` gerekiyor. Manager bunu otomatik çağırmaz; HELP'te kalınır ve README'de yazılır. Sahada doğrulanacak.
+**Açık nokta:** Sürücü gücü de kesildiği için Roboteq açılışta temiz başlamalı; fault mandallı kalırsa `clear_faults` gerekir. Manager bunu otomatik çağırmaz; SAHA 1.9'da doğrulanacak.
+
+**Doğrulama (2026-11-19, donanımsız):** EKF'ye 3 s 0.3 m/s verip kesince kilitsiz konum 6 s'de 1.76 m kaydı, kilitliyle 0.06 m içinde durdu. Sahte sürücüyle manager: kesintide HELP + kırmızı, 3 s uyutma ayarıyla navigation/localization SLEEPING, veri gelince STARTING → RUNNING, IDLE; drive yeniden başlamadı.
 
 **Testler:**
 - Supervisor: suspend / resume.

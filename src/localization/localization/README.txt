@@ -25,7 +25,8 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
   Motor sürüşü ayrıca onaylanır (hız, süre, e-stop). Bag denemesi: domain 92, yalnız localhost.
 
 ARAYÜZ
-  /wheel_odom           EKF girdisi (vx, yaw hızı); adaptive:=true ise EKF /wheel_odom/adaptive okur
+  /wheel_odom           standstill_guard girdisi; EKF /wheel_odom/guarded okur (adaptive:=true ise
+                        slip_gate üzerinden /wheel_odom/adaptive). Veri kesilince guard sıfır hız verir
   /imu/yaw_rate         EKF girdisi, odom_fusion/imu_preprocess çıktısı (D455 yaw hızı, düzeltilmiş)
   /scan                 slam_toolbox girdisi (EKF'ye girmez)
   /odometry/filtered    çıktı, nav_msgs/Odometry (EKF, 50 Hz)

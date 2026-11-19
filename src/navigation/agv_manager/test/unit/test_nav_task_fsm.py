@@ -213,3 +213,14 @@ def test_suspend_ignored_without_task() -> None:
     fsm = NavTaskFsm(TaskConfig())
     assert fsm.handle(Event.SUSPEND, 0.0) == []
     assert fsm.state is TaskState.NONE
+
+
+def test_hold_suspension_prevents_timeout() -> None:
+    """Motor gucu kesikken sayac sifirlanir; askidaki gorev zaman asimina dusmez."""
+    fsm = _following(TaskConfig(suspend_max_s=60.0))
+    fsm.handle(Event.SUSPEND, 0.0)
+    fsm.hold_suspension(50.0)
+    fsm.handle(Event.TICK, 100.0)
+    assert fsm.state is TaskState.SUSPENDED
+    fsm.handle(Event.TICK, 111.0)
+    assert fsm.state is TaskState.NONE

@@ -48,7 +48,7 @@ agv_manager:
       max_restarts: 3
     localization:
       command: ["ros2", "launch", "localization", "localization.launch.py", "slam:=false"]
-      required_nodes: ["ekf_filter_node", "imu_preprocess"]
+      required_nodes: ["ekf_filter_node", "imu_preprocess", "standstill_guard"]
       health_topics: ["/odometry/filtered"]
       health_timeout_s: 1.0
       lifecycle_managers: [""]
@@ -125,12 +125,29 @@ agv_manager:
     # (SUSPENDED): hedef ve navigate_to_pose istemcisi korunur. Kol silahliyken udp_teleop sifir
     # yayinladigi icin MANUAL kol birakilana (Options ile disarm ya da baglanti kaybi) kadar surer.
     # Konu manual_resume_delay_s boyunca susunca mevcut pozdan yeniden planlanip hedefe devam edilir.
-    # Surec grubu arizasi (FAULT) da gorevi askiya alir; HELP ve BOOT iptal eder.
+    # Surec grubu arizasi (FAULT) ve motor gucu kesilmesi de gorevi askiya alir; kilitli HELP iptal eder.
     # Askidaki gorevi birakmak: ros2 service call /agv_manager/cancel std_srvs/srv/Trigger
     teleop_hold_s: 2.0                         # [s]
     manual_resume_delay_s: 3.0                 # [s] teleop_hold_s'den uzun olmali
     suspend_max_s: 600.0                       # [s] dolarsa askidaki gorev iptal edilir
     lifecycle_poll_s: 2.0                      # [s]
+
+    # Motor gucu kesilmesi: e-stop motoru ve Roboteq surucusunu birlikte keser (kullanici, 2026-11-19).
+    # roboteq_driver dugumu canli ama /wheel_odom motor_loss_detect_s boyunca susarsa guc kesik sayilir:
+    # mod HELP (light_help, kilitsiz; operator onayi gerekmez), gorev askiya alinir, son oturmus AMCL
+    # pozu kaydedilir, drive grubu yeniden baslatilmaz (surucu 1 s'de bir kendisi yeniden baglanir).
+    # EKF'yi localization/standstill_guard sabit tutar. Kesinti motor_loss_sleep_after_s surerse
+    # motor_loss_sleep_groups kapatilir (lokalizasyon teker verisine dayanir). Veri motor_restore_s boyunca
+    # taze gelince gruplar acilir (mod BOOT), navigasyon kayitli pozla acilir ve gorev surer.
+    # Askidaki gorev bu surede suspend_max_s'e takilmaz.
+    drive_group: "drive"
+    motor_driver_node: "roboteq_driver"
+    motor_odom_topic: "/wheel_odom"
+    motor_loss_detect_s: 1.0                   # [s] /wheel_odom 50 Hz; drive health_timeout_s ile ayni
+    motor_restore_s: 1.0                       # [s]
+    motor_loss_sleep_after_s: 60.0             # [s] TAHMIN; 0 = uyutma yok
+    motor_startup_grace_s: 20.0                # [s] drive startup_grace_s ile ayni
+    motor_loss_sleep_groups: ["navigation", "localization"]   # kapatma sirasi; acilis tersi
 
     # Cevre birimleri: komutlar yalniz manager'dan gider. Isik adlari plc_driver'inkilerdir
     # (red, green, blue, white, off, '+' ile birlesir). Renk secimleri TAHMIN: "far" ve "siren"in
@@ -141,7 +158,7 @@ agv_manager:
     light_manual: "white"
     light_navigating: "green+blue"
     light_recovering: "red+green"
-    light_help: "red"
+    light_help: "red"                          # motor gucu kesikken de yalniz kirmizi (kullanici)
     light_fault: "red+blue"
     buzzer_boot: false
     buzzer_idle: false

@@ -24,6 +24,8 @@ import time
 from typing import Dict, List, Optional
 
 from action_msgs.msg import GoalStatus
+from agv_manager.core.motor_power import (
+    MotorEvent, MotorInputs, MotorPowerConfig, MotorPowerMonitor)
 from agv_manager.core.nav_startup import NavStartup, StartupAction, StartupConfig, StartupInputs
 from agv_manager.core.nav_task_fsm import Action, Event, NavTaskFsm, TaskConfig, TaskState
 from agv_manager.core.peripherals import PeripheralTable
@@ -31,7 +33,7 @@ from agv_manager.core.pose_store import is_restorable, load_pose, save_pose, Sav
 from agv_manager.core.scan_match import LidarMount, OccupancyMatcher, scan_points_in_base
 from agv_manager.core.supervisor import GroupConfig, GroupHealth, GroupState, Supervisor
 from agv_manager.core.system_fsm import (
-    BLOCKING_MODES, Mode, SUSPENDING_MODES, SystemFsm, SystemInputs)
+    BLOCKING_MODES, Mode, SystemFsm, SystemInputs, TaskPolicy)
 from agv_manager.nodes.process_runner import SubprocessRunner
 from agv_nav_msgs.action import Recover
 from agv_nav_msgs.msg import ManagerState, MonitorState, MotionHealth
@@ -129,6 +131,12 @@ class ManagerNode(Node):
             max_turnarounds=self._value('max_turnarounds'),
             suspend_max_s=self._value('suspend_max_s')))
         self.system = SystemFsm()
+        self.motor = MotorPowerMonitor(MotorPowerConfig(
+            detect_s=self._value('motor_loss_detect_s'),
+            restore_s=self._value('motor_restore_s'),
+            sleep_after_s=self._value('motor_loss_sleep_after_s'),
+            startup_grace_s=self._value('motor_startup_grace_s')), time.monotonic())
+        self.last_amcl_message: Optional[PoseWithCovarianceStamped] = None
         self.peripherals = PeripheralTable(
             {mode.name.lower(): self._value(f'light_{mode.name.lower()}') for mode in Mode},
             {mode.name.lower(): self._value(f'buzzer_{mode.name.lower()}') for mode in Mode})
@@ -218,6 +226,17 @@ class ManagerNode(Node):
         self._declare('manual_resume_delay_s', 3.0,
                       'Kol susunca askidaki gorevin surmesi icin bekleme [s]')
         self._declare('suspend_max_s', 600.0, 'Askidaki gorevin en uzun bekleme suresi [s]')
+        self._declare('drive_group', 'drive',
+                      'Surucu grubu; motor gucu kesikken teker verisi aranmaz')
+        self._declare('motor_driver_node', 'roboteq_driver', 'Guc kesikken de canli kalan surucu')
+        self._declare('motor_odom_topic', '/wheel_odom', 'Teker verisi; susarsa motor gucu kesik')
+        self._declare('motor_loss_detect_s', 1.0, 'Teker verisi bu kadar bayatsa guc kesik [s]')
+        self._declare('motor_restore_s', 1.0, 'Guc geldi sayilmasi icin tazelik suresi [s]')
+        self._declare('motor_loss_sleep_after_s', 60.0,
+                      'Guc bu kadar kesik kalirsa gruplar uyutulur [s]; 0 kapali')
+        self._declare('motor_startup_grace_s', 20.0, 'Acilista teker verisi icin bekleme [s]')
+        self._declare('motor_loss_sleep_groups', ['navigation', 'localization'],
+                      'Motor gucu uzun sure kesikken kapatilan gruplar, kapatma sirasiyla')
         self._declare('lifecycle_poll_s', 2.0, 'Lifecycle yoneticisi sorgu araligi [s]')
         self._declare('navigation_group', 'navigation', 'Navigasyon surec grubu')
         self._declare('localization_group', 'localization', 'EKF surec grubu')
@@ -361,15 +380,25 @@ class ManagerNode(Node):
             message: AMCL pozu.
         """
         self.amcl_pose_seen = True
+        self.last_amcl_message = message
         covariance = message.pose.covariance
         xy_limit = self._value('settle_max_xy_variance')
         self.is_localized = (
             covariance[COVARIANCE_X] < xy_limit and covariance[COVARIANCE_Y] < xy_limit
             and covariance[COVARIANCE_YAW] < self._value('settle_max_yaw_variance'))
         now_s = time.monotonic()
-        if not self.is_localized or not self.map_file:
-            return
         if now_s - self.last_pose_save_s < self._value('pose_save_period_s'):
+            return
+        self._save_pose(message, now_s)
+
+    def _save_pose(self, message: PoseWithCovarianceStamped, now_s: float) -> None:
+        """Oturmus AMCL pozunu katin kaydina yazar; oturmamissa yazmaz.
+
+        Args:
+            message: AMCL pozu.
+            now_s: Tekduze saat [s].
+        """
+        if not self.is_localized or not self.map_file:
             return
         self.last_pose_save_s = now_s
         pose = message.pose.pose
@@ -892,8 +921,13 @@ class ManagerNode(Node):
         """
         rules = self.group_rules[name]
         problems = [f'dugum yok: {node}' for node in rules['required_nodes'] if node not in nodes]
+        # Motor gucu kesikken teker verisinin susmasi beklenen durumdur; surucu grubu yeniden
+        # baslatilmaz, roboteq_driver kendi baglantisini saniyede bir yeniden dener.
+        is_motor_silent = self.motor.is_lost and name == self._value('drive_group')
         for topic in rules['health_topics']:
             self._watch_topic(topic)
+            if is_motor_silent and topic == self._value('motor_odom_topic'):
+                continue
             if now_s - self.topic_seen_s.get(topic, float('-inf')) > rules['timeout_s']:
                 problems.append(f'konu bayat: {topic}')
         for manager in rules['lifecycle_managers']:
@@ -908,6 +942,7 @@ class ManagerNode(Node):
         now_s = time.monotonic()
         self._poll_lifecycle_managers(now_s)
         nodes = set(self.get_node_names())
+        self._step_motor_power(now_s, nodes)
         health = {name: self._group_health(name, now_s, nodes) for name in self.supervisor.names}
         for message in self.supervisor.tick(now_s, health):
             self.get_logger().warning(message)
@@ -917,11 +952,40 @@ class ManagerNode(Node):
             all_groups_running=self.supervisor.all_running,
             any_group_failed=self.supervisor.any_failed,
             teleop_active=now_s - self.last_teleop_s < self._value('teleop_hold_s'),
-            task_state=self.task.state))
+            task_state=self.task.state,
+            motor_power_lost=self.motor.is_lost,
+            waking_up=self.motor.is_waking))
         self._apply_mode_to_task(mode, now_s)
         self._finish_navigate_goal()
         self._publish_peripherals(mode, now_s)
         self._publish_state(mode)
+
+    def _step_motor_power(self, now_s: float, nodes: set) -> None:
+        """Motor gucunun kesilip geldigini izler; pozu kaydeder, gruplari uyutur ve uyandirir.
+
+        Args:
+            now_s: Tekduze saat [s].
+            nodes: ROS grafindaki dugum adlari.
+        """
+        topic = self._value('motor_odom_topic')
+        self._watch_topic(topic)
+        event = self.motor.step(now_s, MotorInputs(
+            driver_alive=self._value('motor_driver_node') in nodes,
+            last_odom_s=self.topic_seen_s.get(topic, float('-inf')),
+            groups_running=self.supervisor.all_running))
+        if event is MotorEvent.NONE:
+            return
+        self.get_logger().warning(f'motor gucu: {event.value} ({self.motor.message})')
+        sleep_groups = [name for name in self._value('motor_loss_sleep_groups')
+                        if name in self.group_rules]
+        if event is MotorEvent.LOST and self.last_amcl_message is not None:
+            self._save_pose(self.last_amcl_message, now_s)
+        elif event is MotorEvent.SLEEP:
+            for name in sleep_groups:
+                self.supervisor.sleep(name)
+        elif event is MotorEvent.WAKE:
+            for name in reversed(sleep_groups):
+                self.supervisor.wake(name)
 
     def _apply_mode_to_task(self, mode: Mode, now_s: float) -> None:
         """Modu goreve yansitir: askiya al, iptal et ya da askidaki gorevi surdur.
@@ -932,12 +996,16 @@ class ManagerNode(Node):
         """
         if not self.task.is_active:
             return
-        if mode in SUSPENDING_MODES:
+        policy = self.system.task_policy()
+        if policy is TaskPolicy.SUSPEND:
             if self.task.state is not TaskState.SUSPENDED:
                 self.get_logger().warning(f'gorev askiya alindi: mod {mode.name}')
                 self.dispatch(Event.SUSPEND)
+            # suspend_max_s yalniz kol icindir; e-stop ne kadar surerse sursun hedef korunur.
+            if self.motor.is_lost or self.motor.is_waking:
+                self.task.hold_suspension(now_s)
             return
-        if mode in BLOCKING_MODES:
+        if policy is TaskPolicy.CANCEL:
             self.get_logger().warning(f'gorev iptal: mod {mode.name}')
             self.dispatch(Event.CANCEL)
             return
@@ -1024,7 +1092,8 @@ class ManagerNode(Node):
         state.group_names = self.supervisor.names
         state.group_states = [int(self.supervisor.state(name)) for name in self.supervisor.names]
         state.group_restarts = [self.supervisor.restarts(name) for name in self.supervisor.names]
-        state.message = self.system.help_reason or self.startup.message or self.task.message
+        state.message = (self.system.help_reason or self.motor.message or self.startup.message
+                         or self.task.message)
         if self.was_stuck:
             state.message += f' [motion_health sinifi {self.stuck_class}]'
         self.state_pub.publish(state)

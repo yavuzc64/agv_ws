@@ -37,6 +37,7 @@ setup(
         'console_scripts': [
             'imu_preprocess = odom_fusion.imu_preprocess:main',
             'slip_gate = odom_fusion.slip_gate:main',
+            'standstill_guard = odom_fusion.standstill_guard:main',
         ],
     },
 )

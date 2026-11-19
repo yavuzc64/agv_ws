@@ -1,0 +1,16 @@
+# odom_fusion/standstill_guard: /wheel_odom'u aynen /wheel_odom/guarded'a gecirir; veri kesilince
+# (e-stop motoru ve Roboteq surucusunu birlikte keser, kullanici 2026-11-19) EKF'ye sifir hiz verir ki
+# konum son hiz tahminiyle ya da jiroskop bias'iyla kaymasin. EKF ve slip_gate guarded konuyu okur.
+standstill_guard:
+  ros__parameters:
+    input_topic: /wheel_odom
+    output_topic: /wheel_odom/guarded
+    odom_frame: odom
+    base_frame: base_link
+    stale_timeout_s: 0.3         # [s] /wheel_odom 50 Hz; EKF sensor_timeout 0.2 s'den biraz uzun
+    hold_rate_hz: 20.0           # [Hz]
+    forward_variance: 1.0e-6     # [m^2/s^2] dar: EKF ileri hizi sifira ceker
+    # Jiroskop 200 Hz, 1.5e-5 (imu_preprocess.yaml); 20 Hz'de 1e-7 bilgi olarak ~10 kat baskin:
+    # kalan bias yaw'i dondurmez.
+    yaw_rate_variance: 1.0e-7    # [rad^2/s^2]
+    other_variance: 1.0e-3       # EKF kullanmaz

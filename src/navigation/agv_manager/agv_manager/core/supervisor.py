@@ -32,6 +32,7 @@ class GroupState(IntEnum):
     UNHEALTHY = 3
     RESTARTING = 4
     FAILED = 5
+    SLEEPING = 6
 
 
 @dataclass
@@ -99,6 +100,7 @@ class _GroupRuntime:
     consecutive_restarts: int = 0
     total_restarts: int = 0
     reason: str = ''
+    wake_requested: bool = False
 
 
 class Supervisor:
@@ -184,6 +186,28 @@ class Supervisor:
                 group.consecutive_restarts = 0
                 self._start(group, now_s)
 
+    def sleep(self, name: str) -> None:
+        """Grubu bilerek kapatir; uyuyan grup saglik denetimine girmez, yeniden baslatilmaz.
+
+        Args:
+            name: Grup adi.
+        """
+        group = self._groups[name]
+        group.state = GroupState.SLEEPING
+        group.reason = 'uyutuldu'
+        group.wake_requested = False
+        self._runner.request_stop(name)
+
+    def wake(self, name: str) -> None:
+        """Uyuyan grubu acar; sureci hala kapaniyorsa kapanmasi beklenir.
+
+        Args:
+            name: Grup adi.
+        """
+        group = self._groups[name]
+        if group.state is GroupState.SLEEPING:
+            group.wake_requested = True
+
     def tick(self, now_s: float, health: Dict[str, GroupHealth]) -> List[str]:
         """Tum gruplari bir adim ilerletir.
 
@@ -243,6 +267,8 @@ class Supervisor:
             self._step_running(group, now_s, health, alive)
         elif group.state is GroupState.UNHEALTHY:
             self._step_unhealthy(group, now_s, alive)
+        elif group.state is GroupState.SLEEPING:
+            self._step_sleeping(group, now_s, alive)
         elif group.state is GroupState.RESTARTING and now_s >= group.since_s:
             group.consecutive_restarts += 1
             group.total_restarts += 1
@@ -290,6 +316,23 @@ class Supervisor:
             group.unhealthy_since_s = now_s
         if now_s - group.unhealthy_since_s > group.config.unhealthy_grace_s:
             self._mark_unhealthy(group, now_s, ', '.join(health.problems))
+
+    def _step_sleeping(self, group: _GroupRuntime, now_s: float, alive: bool) -> None:
+        """SLEEPING: sureci kapatmayi surdurur; uyandirma istendiyse kapaninca yeniden acar.
+
+        Args:
+            group: Grup.
+            now_s: Tekduze saat [s].
+            alive: Surec calisiyor mu.
+        """
+        if alive:
+            self._runner.request_stop(group.config.name)
+            return
+        if group.wake_requested:
+            group.wake_requested = False
+            group.consecutive_restarts = 0
+            group.reason = ''
+            self._start(group, now_s)
 
     def _step_unhealthy(self, group: _GroupRuntime, now_s: float, alive: bool) -> None:
         """UNHEALTHY: surec kapaninca yeniden baslatmayi planlar ya da FAILED yapar.

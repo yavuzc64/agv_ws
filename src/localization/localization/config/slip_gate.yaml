@@ -2,7 +2,7 @@
 # Yalniz localization.launch.py adaptive:=true ile calisir; EKF o zaman /wheel_odom/adaptive'i okur.
 slip_gate:
   ros__parameters:
-    input_topic: /wheel_odom
+    input_topic: /wheel_odom/guarded   # standstill_guard ciktisi (e-stop'ta sifir hiz)
     output_topic: /wheel_odom/adaptive
     imu_topic: /imu/yaw_rate
     gyro_window_s: 0.05          # surucunun twist penceresi (roboteq.yaml twist_window 50 ms)

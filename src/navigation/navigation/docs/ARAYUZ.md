@@ -37,7 +37,8 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 |---|---|---|---|
 | `/scan` | LaserScan | urg_node | AMCL, monitör, recovery, motion_health, manager (poz denetimi) |
 | `/odometry/filtered`, `odom → base_link` | Odometry, TF | EKF (`localization`) | monitör, recovery, controller_server |
-| `/wheel_odom` | Odometry | roboteq_driver | motion_health (ham teker; EKF değil) |
+| `/wheel_odom` | Odometry | roboteq_driver | motion_health (ham teker; EKF değil), standstill_guard; agv_manager: sürücü düğümü canlıyken susarsa motor gücü kesik (HELP, kırmızı, görev askıda) |
+| `/wheel_odom/guarded` | Odometry | odom_fusion/standstill_guard | EKF; veri kesilince sıfır hız |
 | `/imu/yaw_rate`, `/camera/camera/imu` | | odom_fusion, RealSense | motion_health |
 | `map → odom` | TF | AMCL | costmap'ler |
 | `/map` | OccupancyGrid | map_server | AMCL, global costmap, manager (kayıtlı poz denetimi) |

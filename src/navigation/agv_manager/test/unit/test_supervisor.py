@@ -167,3 +167,31 @@ def test_stable_run_clears_the_consecutive_counter() -> None:
         supervisor.tick(now_s + 80.0, {'lidar': HEALTHY})
         now_s += 80.0
     assert not supervisor.any_failed and supervisor.restarts('lidar') == 5
+
+
+def test_sleeping_group_is_not_restarted_and_wakes_after_stop() -> None:
+    """Uyutulan grup saglik denetlenmeden kapali kalir; uyandirilinca surec kapaninca acilir."""
+    supervisor, runner = _supervisor()
+    runner.stop_is_instant = False
+    supervisor.tick(1.0, {'lidar': HEALTHY})
+    supervisor.sleep('lidar')
+    assert supervisor.state('lidar') is GroupState.SLEEPING and not supervisor.all_running
+    supervisor.tick(2.0, {'lidar': SICK})
+    assert supervisor.state('lidar') is GroupState.SLEEPING
+    supervisor.wake('lidar')
+    supervisor.tick(3.0, {'lidar': SICK})
+    assert runner.starts == ['lidar']
+    runner.alive['lidar'] = False
+    supervisor.tick(4.0, {'lidar': SICK})
+    assert supervisor.state('lidar') is GroupState.STARTING
+    assert runner.starts == ['lidar', 'lidar'] and supervisor.restarts('lidar') == 0
+    supervisor.tick(5.0, {'lidar': HEALTHY})
+    assert supervisor.all_running
+
+
+def test_wake_ignored_unless_sleeping() -> None:
+    """Uyumayan gruba uyandirma bir sey yapmaz."""
+    supervisor, runner = _supervisor()
+    supervisor.wake('lidar')
+    supervisor.tick(1.0, {'lidar': HEALTHY})
+    assert supervisor.state('lidar') is GroupState.RUNNING and runner.starts == ['lidar']

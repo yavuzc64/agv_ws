@@ -29,6 +29,8 @@ Durum izleme: `ros2 topic echo /agv_manager/state --field message`.
 | 1.5 | Lidar kablosunu çek (ya da `urg_node`'u öldür) | lidar grubu UNHEALTHY → yeniden açılır; mod FAULT, görev iptal | |
 | 1.6 | Kol R1 ile silahla | mod MANUAL, kolla sürülür; Options ile bırakınca 2 s sonra IDLE | |
 | 1.7 | Hedefe giderken kolu R1 ile silahla, biraz sür, Options ile bırak | görev `SUSPENDED`, mod MANUAL; bırakınca 3 s sonra yeniden plan ve hedefe devam. `/agv_manager/cancel` askıdaki hedefi bırakır | |
+| 1.8 | Hedefe giderken e-stop'a bas, 10 s sonra bırak | ~1 s içinde mod HELP, yalnız kırmızı; görev `SUSPENDED`; `/standstill_guard/holding` true, RViz'de robot pozu kaymaz; drive grubu yeniden başlamaz. Bırakınca ~2 s sonra yeniden plan ve devam | |
+| 1.9 | Hedefe giderken e-stop'a bas, 2 dakika bekle, bırak | 60 s sonra navigation ve localization `GROUP_SLEEPING`, message "uyutuldu". Bırakınca gruplar açılır (mod BOOT, mavi), kayıtlı poz %20 eşikle yüklenir, hedefe devam. Roboteq açılışta fault verirse `clear_faults` gerekir: not et | |
 
 ## 2. Monitör (kolla değil, otonom hedefle; düşük hız)
 

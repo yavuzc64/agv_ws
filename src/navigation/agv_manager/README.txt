@@ -22,6 +22,7 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
     verir; yoksa /agv_manager/state message "baslangic pozu bekleniyor" der: RViz 2D Pose Estimate.
     Navigasyon AMCL pozu gelince kendiliğinden açılır. Hedef: RViz 2D Goal Pose.
   Yardım çağrısını kapatma: ros2 service call /agv_manager/acknowledge std_srvs/srv/Trigger
+  E-stop: kırmızı yanar, onay gerekmez; bırakınca kendiliğinden toparlanır ve hedefe devam eder.
 
 ARAYÜZ
   /agv_manager/state         ManagerState (transient_local): mod, görev, gruplar, message
@@ -34,7 +35,8 @@ YAPI
   core/supervisor.py      grup durumları, sağlık kuralları, geri çekilme, deneme sınırı
   core/nav_task_fsm.py    PLAN -> FOLLOW <-> BLOCKED -> RETRY; STUCK/BOXED_IN -> RECOVER -> SETTLE;
                           MANUAL/FAULT -> SUSPENDED -> PLAN
-  core/system_fsm.py      BOOT, IDLE, MANUAL, NAVIGATING, RECOVERING, HELP, FAULT
+  core/system_fsm.py      BOOT, IDLE, MANUAL, NAVIGATING, RECOVERING, HELP, FAULT; görev politikası
+  core/motor_power.py     e-stop: sürücü canlı, teker verisi yok -> HELP, uyut (60 s), güç gelince uyandır
   core/nav_startup.py     navigasyon lifecycle açılış sırası (önce poz, sonra STARTUP/RESUME)
   core/pose_store.py      kat başına son poz (~/.ros/agv_manager/last_pose.json, üstüne yazılır)
   core/scan_match.py      kayıtlı pozda taramanın haritaya uyumu

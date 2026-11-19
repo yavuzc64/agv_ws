@@ -7,7 +7,7 @@ uint8 MODE_IDLE = 1         # hazir, hedef bekliyor
 uint8 MODE_MANUAL = 2       # kol komutu taze: otonom gorev askiya alindi
 uint8 MODE_NAVIGATING = 3   # navigasyon gorevi yurutuluyor
 uint8 MODE_RECOVERING = 4   # agv_recovery manevrasi suruyor
-uint8 MODE_HELP = 5         # isik + siren, operator onayi bekleniyor
+uint8 MODE_HELP = 5         # isik + siren, operator onayi bekleniyor; motor gucu kesikken onaysiz kalkar
 uint8 MODE_FAULT = 6        # bir surec grubu sagliksiz ya da yeniden baslatiliyor
 
 # Navigasyon gorevinin durumu (tasarim 3.5).
@@ -30,6 +30,7 @@ uint8 GROUP_RUNNING = 2
 uint8 GROUP_UNHEALTHY = 3   # saglik kurali bozuldu, kapatilacak
 uint8 GROUP_RESTARTING = 4  # kapatildi, geri cekilme suresi bekleniyor
 uint8 GROUP_FAILED = 5      # deneme siniri asildi, yeniden baslatilmiyor
+uint8 GROUP_SLEEPING = 6    # bilerek kapatildi (motor gucu uzun sure kesik), guc gelince acilir
 
 std_msgs/Header header
 uint8 mode
