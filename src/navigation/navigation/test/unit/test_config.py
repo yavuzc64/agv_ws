@@ -186,6 +186,7 @@ def test_detour_planner_mirrors_the_main_stack() -> None:
             == main_costmap['keepout_filter']['filter_info_topic'])
     assert detour_costmap['static_layer']['map_topic'] == '/map'
     assert 'ObstacleLayer' in detour_costmap['obstacle_layer']['plugin']
+    assert detour_costmap['footprint_padding'] > 0.0   # monitorun yan payina yer birakir
     main_planner = _parameters(main, 'planner_server')
     detour_planner = detour['detour_planner']['ros__parameters']
     assert detour_planner['planner_plugins'] == main_planner['planner_plugins']

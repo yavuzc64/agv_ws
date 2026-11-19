@@ -193,6 +193,8 @@ class ManagerNode(Node):
         self._create_interfaces()
         self.detour: Optional[DetourClient] = None
         self.detour_sequence = -1
+        # Son kabul edilen dolasmanin baslangic noktasi (map); ilerleme olcumu icin.
+        self.detour_start_xy: Optional[tuple] = None
         if self._value('dodge_after_s') > 0.0:
             self.detour = DetourClient(
                 self, self._value('detour_planner_node'), self._value('detour_clear_service'),
@@ -289,6 +291,8 @@ class ManagerNode(Node):
         self._declare('detour_action', '/detour/compute_path_to_pose', 'Dolasma yol istegi')
         self._declare('detour_settle_s', 1.0, 'Etkinlesince tarama isleme beklemesi [s]')
         self._declare('detour_timeout_s', 15.0, 'Bir dolasma isteginin en uzun suresi [s]')
+        self._declare('detour_min_progress_m', 0.3,
+                      'Dolasmadan sonra bu kadar ilerlenmediyse donus kurtarmasi yapilir [m]')
         self._declare('nomotion_update_service', '/request_nomotion_update',
                       'AMCL hareketsiz guncelleme servisi')
         self._declare('lifecycle_poll_s', 2.0, 'Lifecycle yoneticisi sorgu araligi [s]')
@@ -567,6 +571,7 @@ class ManagerNode(Node):
         if event in (Event.GOAL, Event.CANCEL, Event.SUSPEND):
             self.sequence += 1
             self.loc_check = None
+            self.detour_start_xy = None
         appliers = {
             Action.REQUEST_PLAN: self.request_plan,
             Action.START_FOLLOW: self.start_follow,
@@ -962,6 +967,11 @@ class ManagerNode(Node):
 
         Planlayici yoksa ya da mesgulse DETOUR_FAILED verilir; gorev beklemeye devam eder.
         """
+        if self._is_detour_stuck() and self._value('boxed_in_recovery_enabled'):
+            self.get_logger().warning('dolasma yolunda ilerlenemedi: donus kurtarmasi')
+            self.detour_start_xy = None
+            self.dispatch(Event.BOXED_IN)
+            return
         is_elevator = self.controller_id == self._value('elevator_controller_id')
         if (self.detour is None or is_elevator
                 or not self.detour.request(self.goal, time.monotonic())):
@@ -999,7 +1009,30 @@ class ManagerNode(Node):
             return
         self.get_logger().warning(f'dolasma yolu: {detour_m:.1f} m (kalan {remaining_m:.1f} m)')
         self.path = result
+        self.detour_start_xy = self._robot_xy()
         self.dispatch(Event.DETOUR_OK)
+
+    def _robot_xy(self) -> Optional[tuple]:
+        """Son AMCL pozunun (x, y)'sini dondurur; yoksa None.
+
+        Returns:
+            (x [m], y [m]) ya da None.
+        """
+        if self.last_amcl_message is None:
+            return None
+        position = self.last_amcl_message.pose.pose.position
+        return position.x, position.y
+
+    def _is_detour_stuck(self) -> bool:
+        """Onceki dolasma kabul edildikten sonra robot detour_min_progress_m ilerlemedi mi.
+
+        Returns:
+            Ilerlemediyse True; bu hedefte dolasma yoksa False.
+        """
+        here = self._robot_xy()
+        if self.detour_start_xy is None or here is None:
+            return False
+        return math.dist(here, self.detour_start_xy) < self._value('detour_min_progress_m')
 
     def _remaining_path_m(self) -> float:
         """Izlenen yolda robottan hedefe kalan uzunlugu dondurur (son AMCL pozuna gore).

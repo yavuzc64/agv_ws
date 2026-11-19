@@ -181,6 +181,10 @@ agv_manager:
     detour_action: "/detour/compute_path_to_pose"
     detour_settle_s: 1.0                       # [s] costmap 2 Hz guncellenir
     detour_timeout_s: 15.0                     # [s] ilk istekte yapilandirma ve harita yukleme dahil
+    # Dolasma yolu verildikten sonra robot yine durdu ve detour_min_progress_m ilerlemediyse (saha
+    # 2026-11-19: monitor dar bosluktan gecirmedi) ayni yolu tekrar istemek yerine donus kurtarmasi (R8,
+    # boxed_in_recovery_enabled, max_turnarounds) yapilir, sonra yeniden plan.
+    detour_min_progress_m: 0.3                 # [m]
     nomotion_update_service: "/request_nomotion_update"   # AMCL
 
     # Motor gucu kesilmesi: e-stop motoru ve Roboteq surucusunu birlikte keser (kullanici, 2026-11-19).
