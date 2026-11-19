@@ -28,7 +28,7 @@ ARAYÜZ
 
 YAPI (agv_manager/)
   core/  supervisor (gruplar), nav_task_fsm (görev), system_fsm (mod), motor_power (e-stop),
-         loc_health (sürüşte tarama uyumu), scan_match (uyum ve yerel arama), nav_startup,
+         scan_match (tarama uyumu ve yerel arama), nav_startup,
          pose_store (kat başına son poz). Hepsi ROS'suz ve birim testli.
   nodes/ manager_node (ROS arayüzleri), process_runner (SIGINT, SIGTERM, SIGKILL)
 

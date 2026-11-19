@@ -25,7 +25,6 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | Konu | Tip | Yayınlayan | QoS / not |
 |---|---|---|---|
 | `/agv_manager/state` | agv_nav_msgs/ManagerState | agv_manager | transient_local; mod, görev, gruplar, `message` (neyin beklendiği) |
-| `/agv_manager/scan_match` | std_msgs/Float32 | agv_manager | 2 Hz; son taramanın map → base_link pozunda haritaya uyumu (0..1), lokalizasyon sağlığı ve saha ayarı |
 | `/agv_collision_monitor/state` | agv_nav_msgs/MonitorState | monitör | her döngüde |
 | `/agv_collision_monitor/debug_polygon` | PolygonStamped | monitör | paylı gövde |
 | `/agv_local_planner/debug` | agv_nav_msgs/PlannerDebug | planlayıcı | durum, hızı belirleyen sınır |
@@ -38,8 +37,8 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 |---|---|---|---|
 | `/scan` | LaserScan | urg_node | AMCL, monitör, recovery, motion_health, manager (poz denetimi) |
 | `/odometry/filtered`, `odom → base_link` | Odometry, TF | EKF (`localization`) | monitör, recovery, controller_server |
-| `/wheel_odom` | Odometry | roboteq_driver | motion_health (ham teker; EKF değil), standstill_guard; agv_manager: sürücü düğümü canlıyken susarsa motor gücü kesik (HELP, kırmızı, görev askıda) |
-| `/wheel_odom/guarded` | Odometry | odom_fusion/standstill_guard | EKF; veri kesilince sıfır hız |
+| `/wheel_odom` | Odometry | roboteq_driver | motion_health (ham teker; EKF değil); agv_manager: sürücü düğümü canlıyken susarsa motor gücü kesik (HELP, kırmızı, görev askıda) |
+| `/odom_offline` | Odometry | odom_fusion/imu_preprocess | EKF odom1; yalnız teker verisi 0.3 s kesikken sıfır hız, normalde yayın yok |
 | `/imu/yaw_rate`, `/camera/camera/imu` | | odom_fusion, RealSense | motion_health |
 | `map → odom` | TF | AMCL | costmap'ler |
 | `/map` | OccupancyGrid | map_server | AMCL, global costmap, manager (kayıtlı poz denetimi) |
@@ -55,7 +54,7 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | `navigate_to_pose` | nav2_msgs/NavigateToPose | agv_manager | dış sistemler |
 | `compute_path_to_pose` | nav2_msgs/ComputePathToPose | planner_server | agv_manager |
 | `follow_path` | nav2_msgs/FollowPath | controller_server | agv_manager (`controller_id`: FollowPath / ElevatorApproach) |
-| `/agv_recovery/recover` | agv_nav_msgs/Recover | agv_recovery | agv_manager; nedenler STUCK, BOXED_IN, RELOCALIZE (yavaş 360° dönüş, manager konum düzelince iptal eder) |
+| `/agv_recovery/recover` | agv_nav_msgs/Recover | agv_recovery | agv_manager; nedenler STUCK, BOXED_IN, RELOCALIZE (yavaş 90° dönüş adımı; manager durunca konumu yeniden ölçer) |
 | `/request_nomotion_update` | std_srvs/Empty | AMCL | agv_manager: yeniden konumlanma başında |
 | `/agv_collision_monitor/set_profile` | agv_nav_msgs/SetMonitorProfile | monitör | agv_manager |
 | `/agv_manager/acknowledge` | std_srvs/Trigger | agv_manager | operatör: yardım çağrısını kapatır, FAILED grupları yeniden dener |

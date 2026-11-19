@@ -58,8 +58,8 @@ constexpr double kDegreesToRad = M_PI / 180.0;
  * /cmd_vel_recovery'ye gider; agv_manager manevradan once agv_collision_monitor'u kurtarma
  * profiline (sekizgen govde, PLC seviyesine yakin paylar) alir. Iki manevra vardir:
  * - REASON_BOXED_IN: iki engel arasinda yerinde donus (TurnAround).
- * - REASON_RELOCALIZE: lokalizasyon kayboldu; sabit aciyla yavas yerinde donus, manager konum
- *   duzelince iptal eder.
+ * - REASON_RELOCALIZE: lokalizasyon kayboldu; sabit aciyla (bir adim) yavas yerinde donus,
+ *   manager durunca konumu yeniden olcer.
  * - REASON_STUCK: takilma sinifina gore merdiven (StuckLadder, tasarim 6.4). R2 icin son
  *   gecilen yol (odom) iz tamponunda tutulur; manevra yokken surekli kaydedilir.
  */
@@ -219,10 +219,10 @@ private:
     declareDouble("stopped_rate", 0.03, "Durmus sayilan donme hizi [rad/s]", 0.001, 0.5);
     declareDouble("timeout", 40.0, "Manevranin en uzun suresi [s]", 5.0, 300.0);
     declareDouble(
-      "relocalize_turn_deg", 360.0, "Yeniden konumlanma donusu [derece]", 10.0, 720.0);
+      "relocalize_turn_deg", 90.0, "Yeniden konumlanma donus adimi [derece]", 10.0, 360.0);
     declareDouble("relocalize_rate_max", 0.3, "Yeniden konumlanma donus hizi [rad/s]", 0.05, 2.0);
-    declareDouble("relocalize_timeout", 90.0, "Yeniden konumlanma donusu en uzun sure [s]", 5.0,
-      600.0);
+    declareDouble("relocalize_timeout", 30.0, "Bir yeniden konumlanma adimi en uzun sure [s]",
+      5.0, 600.0);
     declare_parameter("max_direction_changes", 1);
     declare_parameter("min_points", 3);
     declareText("motion_health_topic", "/motion_health", "MotionHealth konusu");

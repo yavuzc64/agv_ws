@@ -22,7 +22,7 @@ uint8 TASK_SETTLE = 7       # kurtarmadan sonra lokalizasyonun oturmasi bekleniy
 uint8 TASK_DONE = 8
 uint8 TASK_FAILED = 9
 uint8 TASK_SUSPENDED = 10  # kol devraldi ya da grup arizasi: hedef korunur, mod kalkinca surer
-uint8 TASK_RELOCALIZE = 11  # lokalizasyon kayboldu: yerel arama, gerekirse yerinde donus
+uint8 TASK_RELOCALIZE = 11  # robot dururken konum kontrolu basarisiz: yerel arama, gerekirse donus adimlari
 
 # Surec grubunun durumu (group_states elemanlari).
 uint8 GROUP_STOPPED = 0

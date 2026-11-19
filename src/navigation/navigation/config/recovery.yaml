@@ -34,12 +34,12 @@ agv_recovery:
     stopped_rate: 0.03            # [rad/s]
     max_direction_changes: 1      # donus kesilirse bir kez ters yone denenir
     timeout: 40.0                 # [s]
-    # Yeniden konumlanma (REASON_RELOCALIZE): lokalizasyon kaybolunca manager yerel aramada poz
-    # bulamazsa robot yavasca yerinde doner ki lidar yeni duvarlar gorsun; konum duzelince manager
-    # iptal eder. Engel donus acisini uzatmaz; carpismayi monitor (sekizgen) denetler.
-    relocalize_turn_deg: 360.0
+    # Yeniden konumlanma (REASON_RELOCALIZE): manager yerel aramada poz bulamazsa robot bir adim
+    # doner ki lidar yeni duvarlar gorsun; manager durunca yeniden olcer, gerekirse yeni adim ister.
+    # Engel donus acisini uzatmaz; carpismayi monitor (sekizgen) denetler.
+    relocalize_turn_deg: 90.0
     relocalize_rate_max: 0.3      # [rad/s] TAHMIN; hizli donus taramayi bozar, AMCL yetisemez
-    relocalize_timeout: 90.0      # [s]
+    relocalize_timeout: 30.0      # [s] bir adim
 
     # Takilma merdiveni (REASON_STUCK)
     motion_health_timeout: 0.5    # [s]

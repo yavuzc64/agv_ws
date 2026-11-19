@@ -48,7 +48,7 @@ agv_manager:
       max_restarts: 3
     localization:
       command: ["ros2", "launch", "localization", "localization.launch.py", "slam:=false"]
-      required_nodes: ["ekf_filter_node", "imu_preprocess", "standstill_guard"]
+      required_nodes: ["ekf_filter_node", "imu_preprocess"]
       health_topics: ["/odometry/filtered"]
       health_timeout_s: 1.0
       lifecycle_managers: [""]
@@ -132,40 +132,35 @@ agv_manager:
     suspend_max_s: 600.0                       # [s] dolarsa askidaki gorev iptal edilir
     lifecycle_poll_s: 2.0                      # [s]
 
-    # Lokalizasyon sagligi (surus sirasinda): son tarama map -> base_link pozunda haritaya oturtulur
-    # (kayitli poz kontroluyle ayni olcu, pose_match_tolerance_m). Uyum loc_lost_after_s boyunca
-    # loc_lost_ratio altinda kalirsa izleme kesilir (RELOCALIZE, mod RECOVERING): AMCL'den hareketsiz
-    # guncelleme istenir ve tahmin cevresinde izgara aramasi yapilir (relocalize_xy_range_m,
-    # relocalize_yaw_range_deg). Bulunan poz uyumu relocalize_min_gain kadar artirip loc_ok_ratio'yu
-    # geciyorsa /initialpose'a verilir. relocalize_search_wait_s icinde duzelmezse agv_recovery
-    # yavasca yerinde doner (recovery.yaml relocalize_*), donerken relocalize_search_period_s'de bir
-    # yeniden aranir. Uyum loc_ok_after_s boyunca loc_ok_ratio ustunde kalinca yeniden planlanir;
-    # donus de yetmezse yardim cagrilir. Esikler TAHMIN: sahada /agv_manager/scan_match izlenip ayarlanir.
+    # Konum kontrolu (yalniz robot dururken, surus sirasinda olcum yok): gorev takilip RETRY'ye
+    # dusunce (controller hatasi, engel suresi doldu ya da yol bulunamadi) AMCL'den hareketsiz
+    # guncelleme istenir; teker hizi sifir, AMCL yeni poz yayinladi ve yeni tarama geldi ise tarama
+    # o pozda haritaya oturtulur. Uyum loc_min_match altindaysa RELOCALIZE (mod RECOVERING): tahmin
+    # cevresinde izgara aramasi (relocalize_xy_range_m, relocalize_yaw_range_deg, ~0.1 s CPU), bulunan
+    # poz /initialpose'a verilip yeniden olculur. Olmazsa agv_recovery 90 derecelik adimlarla doner;
+    # her adimdan sonra durup yeniden aranir (en fazla max_relocalize_turns). Duzelince yeniden plan,
+    # duzelmezse yardim. /scan'e yalniz bu kontrol ve acilistaki poz kontrolu sirasinda abone olunur.
     relocalize_enabled: true
-    loc_check_period_s: 0.5                    # [s]
-    loc_lost_ratio: 0.25                       # TAHMIN; kalabalikta oran duser, sure filtresi korur
-    loc_ok_ratio: 0.45                         # TAHMIN
-    loc_lost_after_s: 3.0                      # [s] gecen insan kayip sayilmasin
-    loc_ok_after_s: 1.0                        # [s]
+    loc_min_match: 0.4                         # TAHMIN; sahada dogru pozdaki tipik uyum gunlukten okunur
+    loc_check_timeout_s: 3.0                   # [s] robot durmaz ya da AMCL yanit vermezse kontrol atlanir
+    loc_stationary_linear: 0.01                # [m/s]
+    loc_stationary_angular: 0.01               # [rad/s]
     max_relocalizations: 3                     # bir hedefte; asilirsa yardim
-    relocalize_search_wait_s: 3.0              # [s]
+    max_relocalize_turns: 4                    # 4 x 90 derece = tam tur
     relocalize_timeout_s: 120.0                # [s]
-    relocalize_search_period_s: 2.0            # [s] arama ~0.1 s CPU
     relocalize_xy_range_m: 0.5                 # [m]
     relocalize_yaw_range_deg: 20.0
     relocalize_min_gain: 0.1
     relocalize_xy_std: 0.1                     # [m]
     relocalize_yaw_std: 0.05                   # [rad]
     map_frame: "map"
-    base_frame: "base_link"
     nomotion_update_service: "/request_nomotion_update"   # AMCL
-    scan_match_topic: "/agv_manager/scan_match"           # std_msgs/Float32, 2 Hz
 
     # Motor gucu kesilmesi: e-stop motoru ve Roboteq surucusunu birlikte keser (kullanici, 2026-11-19).
     # roboteq_driver dugumu canli ama /wheel_odom motor_loss_detect_s boyunca susarsa guc kesik sayilir:
     # mod HELP (light_help, kilitsiz; operator onayi gerekmez), gorev askiya alinir, son oturmus AMCL
     # pozu kaydedilir, drive grubu yeniden baslatilmaz (surucu 1 s'de bir kendisi yeniden baglanir).
-    # EKF'yi localization/standstill_guard sabit tutar. Kesinti motor_loss_sleep_after_s surerse
+    # EKF'ye odom_fusion/imu_preprocess /odom_offline ile sifir hiz verir. Kesinti motor_loss_sleep_after_s surerse
     # motor_loss_sleep_groups kapatilir (lokalizasyon teker verisine dayanir). Veri motor_restore_s boyunca
     # taze gelince gruplar acilir (mod BOOT), navigasyon kayitli pozla acilir ve gorev surer.
     # Askidaki gorev bu surede suspend_max_s'e takilmaz.

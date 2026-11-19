@@ -7,7 +7,7 @@
 | 10 | Kayıtlı poz eşiği %20 (K23) | bitti |
 | 11 | Görev askıya alma ve sürdürme (gamepad) | bitti, sahada denenecek (SAHA 1.7) |
 | 12 | Motor gücü kesilmesi: kırmızı ışık, EKF duruş kilidi, uyutma, devam | bitti, sahada denenecek (SAHA 1.8, 1.9) |
-| 13 | Lokalizasyon sağlığı, yerel arama, yerinde dönüşle yeniden konumlanma | kod bitti; 13a bag kaydı ve eşik ayarı sahada (SAHA 3B) |
+| 13 | Durgun konum kontrolü, yerel arama, adım adım dönüşle yeniden konumlanma | kod bitti; 13a bag kaydı ve eşik ayarı sahada (SAHA 3B) |
 | 14 | Engelden dolaşma (eski Faz 8) | yapılmadı |
 | 15 | Dar geçit: ön oda kapısı | yapılmadı |
 | 16 | Kapanış | yapılmadı |
@@ -111,43 +111,19 @@ Bu plan altı maddeyi fazlara bölüyor. Her faz bitince özet ve commit yapıl�
 
 ## Faz 13: Lokalizasyon sağlığı ve yeniden konumlanma (madde 2)
 
-**13a. Teşhis.** Önce robotu durduranın hangi bileşen olduğu bulunur:
-- global planlayıcı: robotun başlangıç hücresi şişirilmiş duvarın içinde kalıyor,
-- yerel planlayıcı: `isArcBlocked` / keepout,
-- monitör,
-- ya da BOXED_IN.
+**Kullanıcı kararı (2026-11-19):** sürüş sırasında sürekli konum ölçümü yok, performans kaybı yok. Konum yalnız robot dururken, kurtarma için birkaç kez kontrol edilir; sistem normalde düzgün konumluyor.
 
-Bunun için bag kayıt listesi hazırlanır: `/amcl_pose`, `/scan`, `/odometry/filtered`, `/imu/yaw_rate`, `/wheel_odom`, planner ve controller logları, monitör durumu. Sahada dönüşlerde kayıt alınır. Ayrıca EKF yaw ile gyro karşılaştırılır; bu, PLAN'daki açık "AMCL mi EKF mi" sorusuna da cevap verir.
+**13a. Teşhis:** sahada bag kaydı (SAHA 3B.1); robotu durduran bileşen ve kaymanın kaynağı (AMCL mi EKF mi).
 
-**13b. Sağlık izleyicisi** (`agv_manager/core/loc_health.py`):
-- Var olan `OccupancyMatcher.match_ratio` (`core/scan_match.py`) sürüş sırasında 2 Hz'de AMCL pozunda çalıştırılır.
-- AMCL kovaryansıyla birlikte değerlendirilir.
-- Durumlar histerezisli: OK / DEGRADED / LOST.
+**13b. Durgun konum kontrolü** (`agv_manager`): görev RETRY'ye düşünce (controller hatası, engel süresi doldu, yol bulunamadı; yol bulunamaması artık doğrudan FAILED değil RETRY) AMCL'den hareketsiz güncelleme istenir. Teker hızı sıfır, AMCL yeni poz yayınladı ve yeni tarama geldiyse tarama o pozda haritaya oturtulur (`core/scan_match.py`). Uyum `loc_min_match` (%40, TAHMİN) altındaysa RELOCALIZE. `/scan`'e yalnız kontrol ve açılıştaki poz kontrolü sırasında abone olunur (önceden sürekli abonelikti).
 
-**13c. Yeniden konumlanma** (görev FSM'de RELOCALIZING):
-1. LOST olunca takip durdurulur (SUSPEND benzeri).
-2. AMCL'den `request_nomotion_update` istenir.
-3. **Yerel tarama eşleştirmesi:** manager mevcut tahmin çevresinde ızgara araması yapar (±0.5 m, ±20°, eşleştirici yeniden kullanılır). En iyi eşleşme eşiği geçerse `/initialpose` yayınlanır.
-4. Hâlâ LOST ise `agv_recovery`'ye yeni `REASON_RELOCALIZE` gönderilir. Robot kurtarma profilinde yavaşça yerinde döner, en fazla 360°. Dönüş adımlarında 3. adım tekrarlanır.
-5. OK olunca yeniden plan yapılır ve devam edilir. Başarısızsa HELP.
+**13c. Yeniden konumlanma:** tahmin çevresinde ızgara araması (±0.5 m, ±20°, ~0.1 s; koridorda tahmine en yakın aday). Bulunan poz `/initialpose`'a verilip yeniden ölçülür. Olmazsa `agv_recovery` `REASON_RELOCALIZE` ile 90° döner, robot durunca yeniden aranır; en fazla 4 adım. Düzelince yeniden plan, düzelmezse HELP.
 
-**13d. Kendi hücresinde engel varken kilitlenmeme:** `agv_controller.cpp` `isArcBlocked` / `guardAgainstCostmap` değişir. Mevcut poz zaten ölümcül hücredeyse yalnız maliyeti artıran hareketler engellenir. Çıkış hareketlerine izin verilir. Fiziksel güvenlik yine monitördedir.
+**13d. Kendi hücresinde engel varken kilitlenmeme:** `agv_local_planner` `costmap_guard`: yay tıkalıysa ve başlangıç pozu zaten ölümcülse (poz kayması) komut engellenmez. Başlangıç yalnız yay tıkalıyken sorgulanır; normal sürüşte ek maliyet yok. `escape_from_lethal` ile kapatılır.
 
-**13e. AMCL ayarı (TAHMİN, sahada):**
-- `alpha1` (dönüşten dönüş gürültüsü) artırılır.
-- `max_beams` 60 → 120.
-- `update_min_a` 0.05.
-- `recovery_alpha_*` kapalı kalır: simetrik koridorlarda haritanın her yerine rastgele parçacık atmak riskli. Bunun yerine 13c'deki yerel arama kullanılır.
+**13e. AMCL ayarı:** değiştirilmedi (önce denenen `max_beams` 120, `update_min_a` 0.05, `alpha1` 0.4 geri alındı: ek CPU, gereksiz).
 
-**Testler:** loc_health histerezisi, ızgara aramasının sentetik haritada doğru pozu bulması, FSM'de RELOCALIZING geçişleri, `isArcBlocked` için kendi hücresinde engel varken çıkış testi.
-
-**Uygulama notları (2026-11-19):**
-- Uyum AMCL mesajında değil TF `map → base_link`'te ölçülür: AMCL 0.1 m'de bir yayınlar, arada eski pozla ölçmek yanlış kayıp verir.
-- Koridorda eşit uyumlu adaylardan tahmine en yakını seçilir.
-- Arama bu PC'de 0.12 s, sağlık ölçümü 0.07 ms.
-- Donanımsız denemede doğru pozda uyum %100, 0.4 m kaymış pozda %64 çıktı (basit oda). Eşikler (%25 kayıp, %45 sağlıklı) sahada 3B.1'de ölçülen tipik uyuma göre ayarlanmalı.
-- `recovery_alpha_*` kapalı kaldı; `alpha1` 0.4, `update_min_a` 0.05, `max_beams` 120.
-- Ayrıntılı davranış: `src/navigation/agv_manager/docs/DAVRANIS.md`.
+**Faz 12 düzeltmesi:** `standstill_guard` düğümü kaldırıldı (her teker mesajını yeniden yayınlıyordu). EKF yine doğrudan `/wheel_odom` okur; teker verisi 0.3 s kesikken `odom_fusion/imu_preprocess` (zaten `/wheel_odom` dinliyor) `/odom_offline`'a sıfır hız yazar, EKF bunu `odom1` olarak okur. Normal sürüşte bu konuya yayın yok.
 
 ## Faz 14: Engelden dolaşma (madde 3, eski Faz 8)
 

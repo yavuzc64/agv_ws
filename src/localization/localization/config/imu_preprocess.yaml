@@ -19,3 +19,7 @@ imu_preprocess:
     bias_time_constant_s: 60.0   # bias sicaklikla dakikalar-saatler olceginde kayar
     bias_hold_s: 1.5             # duruslarda sarsinti ve dingillik bitsin diye bekleme
     bias_max_deviation: 0.02     # [rad/s] bundan buyuk sapma = arac itildi, guncelleme atlanir
+    # Tekerlek verisi kesilince (e-stop motoru ve surucuyu keser) /odom_offline'a sifir hiz (EKF odom1).
+    offline_after_s: 0.3         # [s] /wheel_odom 50 Hz
+    # Jiroskop 200 Hz, 1.5e-5; 10 Hz'de 1e-7 bilgi olarak ~10 kat baskin: bias yaw'i dondurmez.
+    offline_variance: 1.0e-7

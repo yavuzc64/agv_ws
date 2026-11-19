@@ -16,7 +16,9 @@
 
 D455 jiroskobunu base_link eksenine cevirir (imu_source.ImuSource), arac tekerlek
 odometrisine gore duruyorken bias'i izler, duzeltilmis yaw hizini kovaryansiyla birlikte
-`imu/yaw_rate` konusuna yazar. EKF yalnizca bu konuyu okur:
+`imu/yaw_rate` konusuna yazar. Tekerlek odometrisi kesilirse (e-stop motoru ve surucuyu keser)
+`odom_offline` konusuna sifir hiz yazar ki EKF son hiz tahminiyle kaymasin; veri akarken bu konuya
+yayin yoktur. EKF imu/yaw_rate'i imu0, odom_offline'i odom1 olarak okur:
 
     ros2 run odom_fusion imu_preprocess --ros-args --params-file imu_preprocess.yaml
 """
@@ -78,6 +80,12 @@ class ImuPreprocessNode(ImuSource):
         self.imu_pub = self.create_publisher(Imu, 'imu/yaw_rate', 50)
         self.bias_pub = self.create_publisher(Float64, 'imu/gyro_bias', 10)
         self.create_timer(0.5, self._publish_bias)
+        self.offline_after_s = float(declare(
+            'offline_after_s', 0.3, 'Tekerlek verisi bu kadar gelmezse sifir hiz yayinlanir [s]'))
+        self.offline_variance = float(declare(
+            'offline_variance', 1.0e-7, 'Sifir hiz mesajinin vx ve wz varyansi'))
+        self.offline_pub = self.create_publisher(Odometry, 'odom_offline', 2)
+        self.create_timer(0.1, self._publish_offline)
         self.get_logger().info(
             f'baslangic bias={initial_bias:+.6f} rad/s, olcek={self.scale:.5f}, '
             f'varyans={self.variance:.2e}, bias izleme={"acik" if self.track_bias else "kapali"}')
@@ -96,6 +104,22 @@ class ImuPreprocessNode(ImuSource):
             return False
         age_s = (self.get_clock().now() - self._odom_time).nanoseconds * 1e-9
         return self._still and age_s < ODOM_STALE_S
+
+    def _publish_offline(self) -> None:
+        """Tekerlek verisi kesikse EKF'ye dar kovaryansli sifir hiz verir; akarken yayin yok."""
+        if self._odom_time is None:
+            return
+        age_s = (self.get_clock().now() - self._odom_time).nanoseconds * 1e-9
+        if age_s < self.offline_after_s:
+            return
+        msg = Odometry()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'odom'
+        msg.child_frame_id = 'base_link'
+        covariance = [0.0] * 36
+        covariance[0] = covariance[7] = covariance[35] = self.offline_variance
+        msg.twist.covariance = covariance
+        self.offline_pub.publish(msg)
 
     def _publish_bias(self) -> None:
         """Guncel bias'i hata ayiklama icin yayinlar."""

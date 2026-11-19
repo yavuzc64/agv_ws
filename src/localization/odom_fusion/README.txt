@@ -28,9 +28,6 @@ ARAYÜZ
   /imu/yaw_rate        sensor_msgs/Imu    çıktı, base_link, bias ve ölçek düzeltilmiş z hızı, kovaryanslı
   /imu/gyro_bias       std_msgs/Float64   çıktı, güncel bias [rad/s], 2 Hz (hata ayıklama)
   /wheel_odom/adaptive nav_msgs/Odometry  slip_gate çıktısı: kovaryansı uyarlanmış odometri (adaptive:=true)
-  /wheel_odom/guarded  nav_msgs/Odometry  standstill_guard çıktısı: /wheel_odom aynen; 0.3 s gelmezse
-                       (e-stop motoru ve sürücüyü keser) 20 Hz dar kovaryanslı sıfır hız, konum sabit kalır
-  /standstill_guard/holding  std_msgs/Bool (transient_local)  sıfır hız veriliyor mu
   /slip_gate/slipping, /slip_gate/nis   Bool, Float64   patinaj durumu ve NIS
 
 TESTLER

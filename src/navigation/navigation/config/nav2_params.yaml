@@ -49,16 +49,12 @@ amcl:
     laser_model_type: "likelihood_field"
     laser_max_range: -1.0             # -1: taramanin kendi range_max'i kullanilir (Hokuyo menzili tahmin edilmez)
     laser_min_range: -1.0
-    max_beams: 120                    # TAHMIN (2026-11-19, 60'tan): donuslerde daha cok duvar isini
+    max_beams: 60
     min_particles: 500
     max_particles: 2000
     update_min_d: 0.1                 # [m] TAHMIN; yavas robotta Nav2 varsayilanindan (0.25) kucuk
-    update_min_a: 0.05                # [rad] TAHMIN (2026-11-19, 0.1'den): donuste poz kaybi, daha sik guncelle
-    # Hareket modeli gurultuleri. alpha1 (donusten donus gurultusu) 2026-11-19'da 0.2'den 0.4'e: sahada
-    # poz ozellikle donuslerde kayboluyor, parcaciklar donuste daha genis yayilsin (TAHMIN). Digerleri Nav2
-    # varsayilani. recovery_alpha_* kapali (0): simetrik koridorda haritaya rastgele parcacik atmak yerine
-    # agv_manager yerel arama yapar (Faz 13).
-    alpha1: 0.4
+    update_min_a: 0.1                 # [rad] TAHMIN
+    alpha1: 0.2                       # hareket modeli gurultuleri: Nav2 varsayilani
     alpha2: 0.2
     alpha3: 0.2
     alpha4: 0.2

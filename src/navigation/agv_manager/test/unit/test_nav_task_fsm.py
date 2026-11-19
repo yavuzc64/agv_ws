@@ -36,11 +36,14 @@ def test_goal_plans_then_follows_then_done() -> None:
     assert fsm.state is TaskState.DONE and not fsm.is_active
 
 
-def test_plan_failure_fails_the_task() -> None:
-    """Yol bulunamazsa gorev basarisiz biter, yardim cagrilmaz."""
-    fsm = NavTaskFsm(TaskConfig())
+def test_plan_failure_retries_then_fails() -> None:
+    """Yol bulunamazsa yeniden denenir; sinir asilinca gorev basarisiz biter, yardim cagrilmaz."""
+    fsm = NavTaskFsm(TaskConfig(max_retries=1, retry_delay_s=1.0))
     fsm.handle(Event.GOAL, 0.0)
     assert fsm.handle(Event.PLAN_FAILED, 1.0) == []
+    assert fsm.state is TaskState.RETRY
+    fsm.handle(Event.TICK, 2.5)
+    assert fsm.handle(Event.PLAN_FAILED, 3.0) == []
     assert fsm.state is TaskState.FAILED
 
 
@@ -226,43 +229,56 @@ def test_hold_suspension_prevents_timeout() -> None:
     assert fsm.state is TaskState.NONE
 
 
-def test_loc_lost_searches_then_turns_then_replans() -> None:
-    """Kayip: izleme kesilir, arama; bulunamazsa donus; duzelince donus kesilir ve plan."""
-    fsm = _following(TaskConfig(recovery_available=True))
-    assert fsm.handle(Event.LOC_LOST, 1.0) == [Action.CANCEL_FOLLOW, Action.RELOCALIZE_SEARCH]
-    assert fsm.state is TaskState.RELOCALIZE and fsm.relocalize_count == 1
-    assert fsm.handle(Event.RELOC_NOT_FOUND, 1.1) == [
-        Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
-    assert fsm.recover_reason is RecoverReason.RELOCALIZE and fsm.is_relocalize_turning
-    assert fsm.handle(Event.LOC_OK, 10.0) == [
-        Action.CANCEL_RECOVERY, Action.SET_PROFILE_NAV, Action.REQUEST_PLAN]
+def _retrying_with_check() -> NavTaskFsm:
+    """Konum kontrolu acik, controller hatasiyla RETRY'ye dusmus bir makine dondurur."""
+    fsm = _following(TaskConfig(recovery_available=True, check_localization=True))
+    assert fsm.handle(Event.FOLLOW_FAILED, 1.0) == [Action.CHECK_LOCALIZATION]
+    return fsm
+
+
+def test_retry_waits_for_localization_check() -> None:
+    """RETRY konum kontrolu sonuclanmadan plan istemez; dogruysa bekleme sonrasi planlar."""
+    fsm = _retrying_with_check()
+    assert fsm.handle(Event.TICK, 5.0) == []
+    fsm.handle(Event.LOC_OK, 5.5)
+    assert fsm.handle(Event.TICK, 5.6) == [Action.REQUEST_PLAN]
+
+
+def test_lost_searches_then_turns_in_steps_then_replans() -> None:
+    """Kayip: arama; olmazsa donus adimi, adimdan sonra yeniden arama; duzelince plan."""
+    fsm = _retrying_with_check()
+    assert fsm.handle(Event.LOC_LOST, 2.0) == [Action.RELOCALIZE_SEARCH]
+    assert fsm.state is TaskState.RELOCALIZE
+    assert fsm.handle(Event.LOC_LOST, 3.0) == [Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
+    assert fsm.recover_reason is RecoverReason.RELOCALIZE and fsm.relocalize_turns == 1
+    assert fsm.handle(Event.RECOVER_OK, 10.0) == [Action.SET_PROFILE_NAV, Action.RELOCALIZE_SEARCH]
+    assert fsm.handle(Event.LOC_OK, 12.0) == [Action.REQUEST_PLAN]
     assert fsm.state is TaskState.PLAN
 
 
-def test_loc_found_by_search_replans_without_turning() -> None:
-    """Arama pozu bulup saglik duzelirse donulmeden yeniden planlanir."""
-    fsm = _following(TaskConfig(recovery_available=True))
-    fsm.handle(Event.MONITOR_STOPPED, 0.5)
+def test_turn_steps_limit_calls_help() -> None:
+    """Donus adimlari bitip konum duzelmezse yardim cagrilir."""
+    fsm = NavTaskFsm(TaskConfig(recovery_available=True, check_localization=True,
+                                max_relocalize_turns=1))
+    fsm.handle(Event.GOAL, 0.0)
+    fsm.handle(Event.PLAN_FAILED, 0.5)
     fsm.handle(Event.LOC_LOST, 1.0)
-    assert fsm.handle(Event.TICK, 2.0) == []
-    assert fsm.handle(Event.LOC_OK, 2.5) == [Action.REQUEST_PLAN]
-
-
-def test_search_wait_starts_turn_and_finished_turn_calls_help() -> None:
-    """Saglik bekleme suresinde duzelmezse donulur; donus bitip duzelmezse yardim."""
-    fsm = _following(TaskConfig(recovery_available=True, relocalize_search_wait_s=3.0))
-    fsm.handle(Event.LOC_LOST, 0.0)
-    assert fsm.handle(Event.TICK, 3.0) == [Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
-    assert fsm.handle(Event.RECOVER_OK, 30.0) == [Action.SET_PROFILE_NAV, Action.CALL_HELP]
+    fsm.handle(Event.LOC_LOST, 2.0)
+    fsm.handle(Event.RECOVER_OK, 9.0)
+    assert fsm.handle(Event.LOC_LOST, 10.0) == [Action.CALL_HELP]
     assert fsm.state is TaskState.FAILED
 
 
-def test_relocalize_limit_and_suspend() -> None:
-    """Sinir asilinca yardim; donerken askiya alma donusu keser."""
-    fsm = _following(TaskConfig(recovery_available=True, max_relocalizations=1))
-    fsm.handle(Event.LOC_LOST, 0.0)
-    fsm.handle(Event.RELOC_NOT_FOUND, 0.1)
-    assert fsm.handle(Event.SUSPEND, 1.0) == [Action.CANCEL_RECOVERY, Action.SET_PROFILE_NAV]
-    fsm.handle(Event.RESUME, 2.0)
-    fsm.handle(Event.PLAN_OK, 2.5)
-    assert fsm.handle(Event.LOC_LOST, 3.0) == [Action.CANCEL_FOLLOW, Action.CALL_HELP]
+def test_check_disabled_keeps_old_retry() -> None:
+    """Kontrol kapaliyken RETRY eski gibi yalniz bekler."""
+    fsm = _following()
+    assert fsm.handle(Event.FOLLOW_FAILED, 1.0) == []
+    assert fsm.handle(Event.TICK, 3.5) == [Action.REQUEST_PLAN]
+
+
+def test_suspend_during_relocalize_turn() -> None:
+    """Donus adimi sirasinda askiya alma donusu keser."""
+    fsm = _retrying_with_check()
+    fsm.handle(Event.LOC_LOST, 2.0)
+    fsm.handle(Event.LOC_LOST, 3.0)
+    assert fsm.handle(Event.SUSPEND, 4.0) == [Action.CANCEL_RECOVERY, Action.SET_PROFILE_NAV]

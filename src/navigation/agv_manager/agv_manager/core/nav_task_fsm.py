@@ -59,9 +59,8 @@ class Event(Enum):
     CANCEL = 'cancel'
     SUSPEND = 'suspend'
     RESUME = 'resume'
-    LOC_LOST = 'loc_lost'
-    LOC_OK = 'loc_ok'
-    RELOC_NOT_FOUND = 'reloc_not_found'
+    LOC_LOST = 'loc_lost'      # durgun konum kontrolu: tarama haritaya oturmuyor
+    LOC_OK = 'loc_ok'          # durgun konum kontrolu: oturuyor (ya da olculemedi)
 
 
 class Action(Enum):
@@ -75,7 +74,8 @@ class Action(Enum):
     SET_PROFILE_NAV = 'set_profile_nav'
     SET_PROFILE_RECOVERY = 'set_profile_recovery'
     CALL_HELP = 'call_help'
-    RELOCALIZE_SEARCH = 'relocalize_search'
+    CHECK_LOCALIZATION = 'check_localization'   # robot durunca bir kez olc
+    RELOCALIZE_SEARCH = 'relocalize_search'     # olc; oturmuyorsa yerel ara, bulunursa yeniden olc
 
 
 class RecoverReason(IntEnum):
@@ -108,9 +108,9 @@ class TaskConfig:
         recovery_available: agv_recovery sunucusu var mi; yoksa takilmada dogrudan yardim cagrilir.
         max_turnarounds: Bir hedef icin en fazla donus kurtarmasi; asilirsa yardim cagrilir.
         suspend_max_s: Askidaki gorevin en uzun bekleme suresi [s]; dolunca gorev iptal edilir.
+        check_localization: Yeniden plandan once robot dururken konum kontrol edilsin mi.
         max_relocalizations: Bir hedef icin en fazla yeniden konumlanma; asilirsa yardim cagrilir.
-        relocalize_search_wait_s: Aramadan sonra lokalizasyonun duzelmesi icin bekleme [s];
-            dolunca yerinde donus baslar.
+        max_relocalize_turns: Bir yeniden konumlanmada en fazla donus adimi (agv_recovery).
         relocalize_timeout_s: Yeniden konumlanmanin en uzun suresi [s]; dolunca yardim cagrilir.
     """
 
@@ -121,8 +121,9 @@ class TaskConfig:
     recovery_available: bool = False
     max_turnarounds: int = 2
     suspend_max_s: float = 600.0
+    check_localization: bool = False
     max_relocalizations: int = 3
-    relocalize_search_wait_s: float = 3.0
+    max_relocalize_turns: int = 4
     relocalize_timeout_s: float = 120.0
 
 
@@ -150,7 +151,9 @@ class NavTaskFsm:
         self.turnaround_count = 0
         self.recover_reason = RecoverReason.STUCK
         self.relocalize_count = 0
+        self.relocalize_turns = 0
         self.is_relocalize_turning = False
+        self.is_localization_checked = False
         self.message = ''
         self._entered_s = 0.0
 
@@ -308,13 +311,15 @@ class NavTaskFsm:
             message: Yeniden planin nedeni.
 
         Returns:
-            Eylemler (burada her zaman bos; plan istegi bekleme dolunca verilir).
+            Eylemler: konum kontrolu acik ise CHECK_LOCALIZATION; plan istegi bekleme dolunca
+            verilir.
         """
         self.retry_count += 1
         if self.retry_count > self.config.max_retries:
             return self._fail(now_s, f'{message}; yeniden plan siniri asildi', needs_help=False)
         self._enter(TaskState.RETRY, now_s, message)
-        return []
+        self.is_localization_checked = not self.config.check_localization
+        return [] if self.is_localization_checked else [Action.CHECK_LOCALIZATION]
 
     def _in_plan(self, event: Event, now_s: float) -> List[Action]:
         """PLAN durumu: yol geldiyse izlemeye gecer.
@@ -330,7 +335,8 @@ class NavTaskFsm:
             self._enter(TaskState.FOLLOW, now_s, 'yol izleniyor')
             return [Action.START_FOLLOW]
         if event is Event.PLAN_FAILED:
-            return self._fail(now_s, 'yol planlanamadi', needs_help=False)
+            # Konum duvara kaymissa planlayici yol bulamaz; RETRY konumu kontrol eder.
+            return self._retry(now_s, 'yol planlanamadi')
         return []
 
     def _in_follow(self, event: Event, now_s: float) -> List[Action]:
@@ -355,12 +361,10 @@ class NavTaskFsm:
             return self._on_stuck(now_s)
         if event is Event.BOXED_IN:
             return self._on_boxed_in(now_s)
-        if event is Event.LOC_LOST:
-            return self._on_loc_lost(now_s)
         return []
 
     def _on_loc_lost(self, now_s: float) -> List[Action]:
-        """Lokalizasyon kayboldu: izlemeyi keser ve yerel poz aramasi ister.
+        """Durgun kontrolde tarama haritaya oturmadi: yerel arama ister.
 
         Args:
             now_s: Tekduze saat [s].
@@ -369,16 +373,17 @@ class NavTaskFsm:
             Eylemler.
         """
         if self.relocalize_count >= self.config.max_relocalizations:
-            return [Action.CANCEL_FOLLOW] + self._fail(
+            return self._fail(
                 now_s, 'lokalizasyon kayboldu: yeniden konumlanma siniri asildi', needs_help=True)
         self.relocalize_count += 1
+        self.relocalize_turns = 0
         self.is_relocalize_turning = False
         self._enter(TaskState.RELOCALIZE, now_s,
                     f'lokalizasyon kayboldu: yerel arama {self.relocalize_count}')
-        return [Action.CANCEL_FOLLOW, Action.RELOCALIZE_SEARCH]
+        return [Action.RELOCALIZE_SEARCH]
 
     def _in_relocalize(self, event: Event, now_s: float) -> List[Action]:
-        """RELOCALIZE durumu: arama, gerekirse yerinde donus; konum duzelince yeniden plan.
+        """RELOCALIZE: ara; olmazsa adim adim don, her adimdan sonra dururken yeniden ara.
 
         Args:
             event: Gelen olay.
@@ -391,33 +396,37 @@ class NavTaskFsm:
             actions = self._stop_actions()
             self._enter(TaskState.PLAN, now_s, 'lokalizasyon duzeldi, yeniden plan')
             return actions + [Action.REQUEST_PLAN]
-        if self.is_relocalize_turning:
-            if event in (Event.RECOVER_OK, Event.RECOVER_FAILED):
-                return [Action.SET_PROFILE_NAV] + self._fail(
-                    now_s, 'lokalizasyon donusle de duzelmedi', needs_help=True)
-        elif event is Event.RELOC_NOT_FOUND or (
-                event is Event.TICK
-                and now_s - self._entered_s >= self.config.relocalize_search_wait_s):
+        if event is Event.LOC_LOST and not self.is_relocalize_turning:
             return self._start_relocalize_turn(now_s)
+        if event is Event.RECOVER_OK and self.is_relocalize_turning:
+            self.is_relocalize_turning = False
+            return [Action.SET_PROFILE_NAV, Action.RELOCALIZE_SEARCH]
+        if event is Event.RECOVER_FAILED and self.is_relocalize_turning:
+            self.is_relocalize_turning = False
+            return [Action.SET_PROFILE_NAV] + self._fail(
+                now_s, 'yeniden konumlanma donusu basarisiz', needs_help=True)
         if event is Event.TICK and now_s - self._entered_s > self.config.relocalize_timeout_s:
             return self._stop_actions() + self._fail(
                 now_s, 'yeniden konumlanma sure asimi', needs_help=True)
         return []
 
     def _start_relocalize_turn(self, now_s: float) -> List[Action]:
-        """Yerel arama yetmedi: lidar yeni duvarlar gorsun diye yerinde donus baslatir.
+        """Arama yetmedi: lidar yeni duvarlar gorsun diye bir donus adimi baslatir.
 
         Args:
             now_s: Tekduze saat [s].
 
         Returns:
-            Eylemler; kurtarma dugumu yoksa yardim.
+            Eylemler; adim siniri asildiysa ya da kurtarma dugumu yoksa yardim.
         """
         if not self.config.recovery_available:
             return self._fail(now_s, 'lokalizasyon kayboldu: kurtarma dugumu yok', needs_help=True)
+        if self.relocalize_turns >= self.config.max_relocalize_turns:
+            return self._fail(now_s, 'lokalizasyon donuslerle de duzelmedi', needs_help=True)
+        self.relocalize_turns += 1
         self.is_relocalize_turning = True
         self.recover_reason = RecoverReason.RELOCALIZE
-        self.message = 'lokalizasyon kayboldu: yerinde donuluyor'
+        self.message = f'lokalizasyon kayboldu: donus adimi {self.relocalize_turns}'
         return [Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
 
     def _on_stuck(self, now_s: float) -> List[Action]:
@@ -480,14 +489,12 @@ class NavTaskFsm:
             return self._retry(now_s, 'controller hata verdi')
         if event is Event.BOXED_IN:
             return self._on_boxed_in(now_s)
-        if event is Event.LOC_LOST:
-            return self._on_loc_lost(now_s)
         if event is Event.TICK and now_s - self._entered_s > self.config.blocked_timeout_s:
             return [Action.CANCEL_FOLLOW] + self._retry(now_s, 'engel kalkmadi')
         return []
 
     def _in_retry(self, event: Event, now_s: float) -> List[Action]:
-        """RETRY durumu: bekleme dolunca yeniden plan ister.
+        """RETRY durumu: robot durur; konum kontrolu ve bekleme bitince yeniden plan.
 
         Args:
             event: Gelen olay.
@@ -496,7 +503,12 @@ class NavTaskFsm:
         Returns:
             Eylemler.
         """
-        if event is Event.TICK and now_s - self._entered_s >= self.config.retry_delay_s:
+        if event is Event.LOC_OK:
+            self.is_localization_checked = True
+        if event is Event.LOC_LOST:
+            return self._on_loc_lost(now_s)
+        is_delay_over = now_s - self._entered_s >= self.config.retry_delay_s
+        if event is Event.TICK and is_delay_over and self.is_localization_checked:
             self._enter(TaskState.PLAN, now_s, f'yeniden plan {self.retry_count}')
             return [Action.REQUEST_PLAN]
         return []

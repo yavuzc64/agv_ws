@@ -24,12 +24,10 @@ import time
 from typing import Dict, List, Optional
 
 from action_msgs.msg import GoalStatus
-from agv_manager.core.loc_health import LocHealth, LocHealthConfig, LocState
 from agv_manager.core.motor_power import (
     MotorEvent, MotorInputs, MotorPowerConfig, MotorPowerMonitor)
 from agv_manager.core.nav_startup import NavStartup, StartupAction, StartupConfig, StartupInputs
-from agv_manager.core.nav_task_fsm import (
-    Action, Event, FOLLOWING_STATES, NavTaskFsm, TaskConfig, TaskState)
+from agv_manager.core.nav_task_fsm import Action, Event, NavTaskFsm, TaskConfig, TaskState
 from agv_manager.core.peripherals import PeripheralTable
 from agv_manager.core.pose_store import is_restorable, load_pose, save_pose, SavedPose
 from agv_manager.core.scan_match import (
@@ -45,7 +43,7 @@ from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav2_msgs.action import ComputePathToPose, FollowPath, NavigateToPose
 from nav2_msgs.srv import ManageLifecycleNodes
-from nav_msgs.msg import OccupancyGrid
+from nav_msgs.msg import OccupancyGrid, Odometry
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
@@ -53,12 +51,10 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
 from rclpy.task import Future
-from rclpy.time import Time
 from rosidl_runtime_py.utilities import get_message
 from sensor_msgs.msg import LaserScan
-from std_msgs.msg import Bool, Float32, String
+from std_msgs.msg import Bool, String
 from std_srvs.srv import Empty, Trigger
-from tf2_ros import Buffer, TransformException, TransformListener
 import yaml
 
 SHARE_TOKEN = re.compile(r'\$\(share ([A-Za-z0-9_]+)\)')
@@ -135,20 +131,18 @@ class ManagerNode(Node):
             settle_timeout_s=self._value('settle_timeout_s'),
             max_turnarounds=self._value('max_turnarounds'),
             suspend_max_s=self._value('suspend_max_s'),
+            check_localization=self._value('relocalize_enabled'),
             max_relocalizations=self._value('max_relocalizations'),
-            relocalize_search_wait_s=self._value('relocalize_search_wait_s'),
+            max_relocalize_turns=self._value('max_relocalize_turns'),
             relocalize_timeout_s=self._value('relocalize_timeout_s')))
-        self.loc_health = LocHealth(LocHealthConfig(
-            lost_ratio=self._value('loc_lost_ratio'), ok_ratio=self._value('loc_ok_ratio'),
-            lost_after_s=self._value('loc_lost_after_s'),
-            ok_after_s=self._value('loc_ok_after_s')))
         self.search_window = SearchWindow(
             xy_range_m=self._value('relocalize_xy_range_m'),
             yaw_range_rad=math.radians(self._value('relocalize_yaw_range_deg')))
-        self.last_loc_check_s = float('-inf')
-        self.last_search_s = float('-inf')
-        self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
+        # Bekleyen durgun konum kontrolu: (baslangic [s], arama yapilsin mi, AMCL guncellendi mi).
+        self.loc_check: Optional[list] = None
+        self.wheel_twist = (0.0, 0.0)
+        self.last_scan_s = float('-inf')
+        self.scan_subscription = None
         self.system = SystemFsm()
         self.motor = MotorPowerMonitor(MotorPowerConfig(
             detect_s=self._value('motor_loss_detect_s'),
@@ -257,28 +251,23 @@ class ManagerNode(Node):
         self._declare('motor_loss_sleep_groups', ['navigation', 'localization'],
                       'Motor gucu uzun sure kesikken kapatilan gruplar, kapatma sirasiyla')
         self._declare('relocalize_enabled', True,
-                      'Lokalizasyon kaybolunca izlemeyi kesip yeniden konumlan')
-        self._declare('loc_check_period_s', 0.5, 'Lokalizasyon sagligi olcum araligi [s]')
-        self._declare('loc_lost_ratio', 0.25, 'Bunun altindaki tarama uyumu kayip belirtisi')
-        self._declare('loc_ok_ratio', 0.45, 'Bunun ustundeki tarama uyumu saglikli')
-        self._declare('loc_lost_after_s', 3.0, 'Uyum bu kadar dusuk kalirsa kayip [s]')
-        self._declare('loc_ok_after_s', 1.0, 'Uyum bu kadar yuksek kalirsa saglikli [s]')
+                      'Yeniden plandan once robot dururken konumu kontrol et ve duzelt')
+        self._declare('loc_min_match', 0.4, 'Durgun kontrolde konum dogru sayilan tarama uyumu')
+        self._declare('loc_check_timeout_s', 3.0,
+                      'Robotun durmasi ve AMCL guncellemesi icin en uzun bekleme [s]')
+        self._declare('loc_stationary_linear', 0.01, 'Durmus sayilan teker ileri hizi [m/s]')
+        self._declare('loc_stationary_angular', 0.01, 'Durmus sayilan teker donme hizi [rad/s]')
         self._declare('max_relocalizations', 3, 'Bir hedef icin en fazla yeniden konumlanma')
-        self._declare('relocalize_search_wait_s', 3.0,
-                      'Aramadan sonra yerinde donmeden once bekleme [s]')
+        self._declare('max_relocalize_turns', 4, 'Bir yeniden konumlanmada en fazla donus adimi')
         self._declare('relocalize_timeout_s', 120.0, 'Yeniden konumlanma en uzun sure [s]')
-        self._declare('relocalize_search_period_s', 2.0, 'Donerken arama araligi [s]')
         self._declare('relocalize_xy_range_m', 0.5, 'Yerel arama konum penceresi, her yana [m]')
         self._declare('relocalize_yaw_range_deg', 20.0, 'Yerel arama aci penceresi, her yana')
         self._declare('relocalize_min_gain', 0.1, 'Bulunan poz uyumu bu kadar artirmali')
         self._declare('relocalize_xy_std', 0.1, 'Bulunan pozun xy belirsizligi [m]')
         self._declare('relocalize_yaw_std', 0.05, 'Bulunan pozun yaw belirsizligi [rad]')
         self._declare('map_frame', 'map', 'Harita cercevesi')
-        self._declare('base_frame', 'base_link', 'Govde cercevesi')
         self._declare('nomotion_update_service', '/request_nomotion_update',
                       'AMCL hareketsiz guncelleme servisi')
-        self._declare('scan_match_topic', '/agv_manager/scan_match',
-                      'Surus sirasinda tarama uyumu (saha ayari icin)')
         self._declare('lifecycle_poll_s', 2.0, 'Lifecycle yoneticisi sorgu araligi [s]')
         self._declare('navigation_group', 'navigation', 'Navigasyon surec grubu')
         self._declare('localization_group', 'localization', 'EKF surec grubu')
@@ -375,12 +364,11 @@ class ManagerNode(Node):
         map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(OccupancyGrid, self._value('map_topic'), self.on_map, map_qos)
-        self.create_subscription(LaserScan, self._value('scan_topic'),
-                                 lambda message: setattr(self, 'last_scan', message),
-                                 qos_profile_sensor_data)
         self.initial_pose_pub = self.create_publisher(
             PoseWithCovarianceStamped, self._value('initial_pose_topic'), 10)
-        self.scan_match_pub = self.create_publisher(Float32, self._value('scan_match_topic'), 10)
+        self.wheel_odom_topic = self._value('motor_odom_topic')
+        self.topic_subscriptions[self.wheel_odom_topic] = self.create_subscription(
+            Odometry, self.wheel_odom_topic, self.on_wheel_odom, qos_profile_sensor_data)
         self.nomotion_client = self.create_client(Empty, self._value('nomotion_update_service'))
         watched = {manager for rules in self.group_rules.values()
                    for manager in rules['lifecycle_managers']}
@@ -425,6 +413,8 @@ class ManagerNode(Node):
         """
         self.amcl_pose_seen = True
         self.last_amcl_message = message
+        if self.loc_check is not None:
+            self.loc_check[2] = True
         covariance = message.pose.covariance
         xy_limit = self._value('settle_max_xy_variance')
         self.is_localized = (
@@ -452,6 +442,25 @@ class ManagerNode(Node):
                 time.time()), self._value('pose_restore_max_age_s'))
         except OSError as error:
             self.get_logger().warning(f'poz kaydedilemedi: {error}', throttle_duration_sec=60.0)
+
+    def on_wheel_odom(self, message: Odometry) -> None:
+        """Teker hizini saklar (durgunluk kontrolu) ve konunun tazeligini isaretler.
+
+        Args:
+            message: Surucunun odometrisi.
+        """
+        self.topic_seen_s[self.wheel_odom_topic] = time.monotonic()
+        twist = message.twist.twist
+        self.wheel_twist = (twist.linear.x, twist.angular.z)
+
+    def on_scan(self, message: LaserScan) -> None:
+        """Son taramayi saklar (yalniz gerektiginde abone olunur).
+
+        Args:
+            message: Lidar taramasi.
+        """
+        self.last_scan = message
+        self.last_scan_s = time.monotonic()
 
     def on_goal_pose(self, message: PoseStamped) -> None:
         """Hedefi normal surus profiliyle baslatir.
@@ -534,6 +543,7 @@ class ManagerNode(Node):
                 f'gorev: {before.name} -> {self.task.state.name} ({self.task.message})')
         if event in (Event.GOAL, Event.CANCEL, Event.SUSPEND):
             self.sequence += 1
+            self.loc_check = None
         appliers = {
             Action.REQUEST_PLAN: self.request_plan,
             Action.START_FOLLOW: self.start_follow,
@@ -545,7 +555,8 @@ class ManagerNode(Node):
             Action.SET_PROFILE_RECOVERY:
                 lambda: self.set_profile(SetMonitorProfile.Request.PROFILE_RECOVERY),
             Action.CALL_HELP: lambda: self.system.request_help(self.task.message),
-            Action.RELOCALIZE_SEARCH: self.relocalize_search,
+            Action.CHECK_LOCALIZATION: lambda: self.start_localization_check(search=False),
+            Action.RELOCALIZE_SEARCH: lambda: self.start_localization_check(search=True),
         }
         for action in actions:
             appliers[action]()
@@ -922,75 +933,68 @@ class ManagerNode(Node):
 
     # ---------------------------------------------------------------- lokalizasyon sagligi
 
-    def _current_map_pose(self) -> Optional[tuple]:
-        """Gecerli map -> base_link donusumunu (x, y, yaw) olarak dondurur; yoksa None.
+    def start_localization_check(self, search: bool) -> None:
+        """Durgun konum kontrolunu baslatir: AMCL'den hareketsiz guncelleme istenir.
 
-        AMCL yalniz hareketle (update_min_d) yayin yaptigi icin pozu TF'ten okunur; arada odometri
-        ilerletir.
+        Olcum robot durunca, AMCL yeni poz yayinlayinca ve yeni tarama gelince on_tick'te yapilir.
 
-        Returns:
-            (x [m], y [m], yaw [rad]) ya da None.
+        Args:
+            search: Tarama oturmuyorsa yerel izgara aramasi yapilsin mi.
         """
-        try:
-            transform = self.tf_buffer.lookup_transform(
-                self._value('map_frame'), self._value('base_frame'), Time())
-        except TransformException:
-            return None
-        translation = transform.transform.translation
-        return translation.x, translation.y, yaw_of(transform.transform.rotation)
+        self.loc_check = [time.monotonic(), search, False]
+        if self.nomotion_client.service_is_ready():
+            self.nomotion_client.call_async(Empty.Request())
 
-    def _measure_match(self) -> Optional[tuple]:
-        """Son taramanin gecerli pozda haritaya uyumunu olcer.
-
-        Returns:
-            (oran, base_link noktalari, (x, y, yaw)); harita, tarama ya da TF yoksa None.
-        """
-        pose = self._current_map_pose()
-        if self.matcher is None or self.last_scan is None or pose is None:
-            return None
-        scan = self.last_scan
-        points = scan_points_in_base(scan.ranges, scan.angle_min, scan.angle_increment,
-                                     scan.range_min, scan.range_max, self.lidar_mount)
-        return self.matcher.match_ratio(points, *pose), points, pose
-
-    def _check_localization(self, now_s: float) -> None:
-        """Tarama uyumunu olcer, sagligi gunceller ve goreve kayip/duzelme olayi verir.
+    def _step_localization_check(self, now_s: float) -> None:
+        """Bekleyen kontrol hazirsa (ya da sure dolduysa) olcer ve sonucu goreve bildirir.
 
         Args:
             now_s: Tekduze saat [s].
         """
-        if now_s - self.last_loc_check_s < self._value('loc_check_period_s'):
+        if self.loc_check is None:
             return
-        self.last_loc_check_s = now_s
-        measurement = self._measure_match()
-        before = self.loc_health.state
-        state = self.loc_health.update(now_s, None if measurement is None else measurement[0])
-        if measurement is not None:
-            self.scan_match_pub.publish(Float32(data=measurement[0]))
-        if state is not before:
-            self.get_logger().warning(
-                f'lokalizasyon: {before.name} -> {state.name} (uyum {self.loc_health.ratio})')
-        if not self._value('relocalize_enabled'):
+        started_s, search, is_amcl_updated = self.loc_check
+        linear, angular = self.wheel_twist
+        is_stationary = (abs(linear) < self._value('loc_stationary_linear')
+                         and abs(angular) < self._value('loc_stationary_angular'))
+        is_ready = is_amcl_updated and is_stationary and self.last_scan_s > started_s
+        if not is_ready and now_s - started_s < self._value('loc_check_timeout_s'):
             return
-        if self.task.state in FOLLOWING_STATES and state is LocState.LOST:
-            self.dispatch(Event.LOC_LOST)
-        elif self.task.state is TaskState.RELOCALIZE and state is LocState.OK:
+        self.loc_check = None
+        measurement = self._measure_match() if is_ready else None
+        if measurement is None:
+            # Olculemedi (harita, tarama, AMCL ya da durgunluk yok): kanit yokken gorev
+            # durdurulmaz.
+            self.get_logger().warning('konum kontrolu yapilamadi; yeniden plana geciliyor')
             self.dispatch(Event.LOC_OK)
-        elif (self.task.state is TaskState.RELOCALIZE and self.task.is_relocalize_turning
-              and measurement is not None
-              and now_s - self.last_search_s >= self._value('relocalize_search_period_s')):
-            self._search_and_publish(measurement)
+            return
+        ratio = measurement[0]
+        if ratio >= self._value('loc_min_match'):
+            self.get_logger().info(f'konum kontrolu: uyum %{ratio * 100:.0f}, dogru')
+            self.dispatch(Event.LOC_OK)
+        elif search and self._search_and_publish(measurement):
+            self.start_localization_check(search=False)
+        else:
+            self.get_logger().warning(f'konum kontrolu: uyum %{ratio * 100:.0f}, kayip')
+            self.dispatch(Event.LOC_LOST)
 
-    def relocalize_search(self) -> None:
-        """Yeniden konumlanmayi baslatir: AMCL hareketsiz guncellemesi ve yerel izgara aramasi."""
-        if self.nomotion_client.service_is_ready():
-            self.nomotion_client.call_async(Empty.Request())
-        measurement = self._measure_match()
-        if measurement is None or not self._search_and_publish(measurement):
-            self.dispatch(Event.RELOC_NOT_FOUND)
+    def _measure_match(self) -> Optional[tuple]:
+        """Son taramanin son AMCL pozunda haritaya uyumunu olcer (robot dururken).
+
+        Returns:
+            (oran, base_link noktalari, (x, y, yaw)); harita, tarama ya da poz yoksa None.
+        """
+        if self.matcher is None or self.last_scan is None or self.last_amcl_message is None:
+            return None
+        pose = self.last_amcl_message.pose.pose
+        estimate = (pose.position.x, pose.position.y, yaw_of(pose.orientation))
+        scan = self.last_scan
+        points = scan_points_in_base(scan.ranges, scan.angle_min, scan.angle_increment,
+                                     scan.range_min, scan.range_max, self.lidar_mount)
+        return self.matcher.match_ratio(points, *estimate), points, estimate
 
     def _search_and_publish(self, measurement: tuple) -> bool:
-        """Gecerli tahmin cevresinde en iyi pozu arar; uyumu yeterince artiriyorsa AMCL'ye verir.
+        """Tahmin cevresinde en iyi pozu arar; uyumu yeterince artiriyorsa AMCL'ye verir.
 
         Args:
             measurement: _measure_match ciktisi.
@@ -999,11 +1003,9 @@ class ManagerNode(Node):
             Poz bulunup yayinlandiysa True.
         """
         ratio, points, (x_m, y_m, yaw_rad) = measurement
-        self.last_search_s = time.monotonic()
         best = search_best_pose(self.matcher, points, x_m, y_m, yaw_rad, self.search_window)
-        # Esik saglikli sayilan orandir; kazanc sarti, tahmin zaten iyiyken gurultuden
-        # kaynaklanan kucuk atlamalari onler.
-        is_better = (best.ratio >= self._value('loc_ok_ratio')
+        # Kazanc sarti, tahmin zaten iyiyken gurultuden kaynaklanan kucuk atlamalari onler.
+        is_better = (best.ratio >= self._value('loc_min_match')
                      and best.ratio >= ratio + self._value('relocalize_min_gain'))
         self.get_logger().warning(
             f'yerel arama: uyum %{ratio * 100:.0f} -> %{best.ratio * 100:.0f} '
@@ -1015,6 +1017,20 @@ class ManagerNode(Node):
                                        self._value('relocalize_xy_std'),
                                        self._value('relocalize_yaw_std'))
         return is_better
+
+    def _update_scan_subscription(self) -> None:
+        """Taramaya yalniz gerektiginde abone olur: acilista poz kontrolu ve durgun kontrol.
+
+        Python'da 40 Hz tarama cozmek surekli CPU harcar; diger zamanlarda abonelik kapalidir.
+        """
+        is_needed = not self.amcl_pose_seen or self.loc_check is not None
+        if is_needed and self.scan_subscription is None:
+            self.scan_subscription = self.create_subscription(
+                LaserScan, self._value('scan_topic'), self.on_scan, qos_profile_sensor_data)
+        elif not is_needed and self.scan_subscription is not None:
+            self.destroy_subscription(self.scan_subscription)
+            self.scan_subscription = None
+            self.last_scan = None
 
     def _is_manager_active(self, manager: str, now_s: float) -> bool:
         """Lifecycle yoneticisinin son sorguda aktif oldugunu dondurur.
@@ -1098,6 +1114,7 @@ class ManagerNode(Node):
         self._poll_lifecycle_managers(now_s)
         nodes = set(self.get_node_names())
         self._step_motor_power(now_s, nodes)
+        self._update_scan_subscription()
         health = {name: self._group_health(name, now_s, nodes) for name in self.supervisor.names}
         for message in self.supervisor.tick(now_s, health):
             self.get_logger().warning(message)
@@ -1193,7 +1210,7 @@ class ManagerNode(Node):
             now_s: Tekduze saat [s].
         """
         self.task.config.recovery_available = self.recover_client.server_is_ready()
-        self._check_localization(now_s)
+        self._step_localization_check(now_s)
         monitor_fresh = now_s - self.monitor_seen_s < self._value('monitor_state_timeout_s')
         is_stopped = monitor_fresh and self.monitor_state == MonitorState.STATE_STOPPED
         if self.task.state is TaskState.FOLLOW and is_stopped:
