@@ -128,7 +128,7 @@ class SystemFsm:
             self.mode = Mode.BOOT if is_booting else Mode.FAULT
         elif inputs.teleop_active:
             self.mode = Mode.MANUAL
-        elif inputs.task_state in (TaskState.RECOVER, TaskState.SETTLE):
+        elif inputs.task_state in (TaskState.RECOVER, TaskState.SETTLE, TaskState.RELOCALIZE):
             self.mode = Mode.RECOVERING
         elif inputs.task_state in ACTIVE_STATES:
             self.mode = Mode.NAVIGATING

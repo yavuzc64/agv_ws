@@ -3,6 +3,7 @@
 # Goal
 uint8 REASON_STUCK = 0      # agv_motion_health takilma bildirdi; manevra merdiveni classification'a gore
 uint8 REASON_BOXED_IN = 1   # yerel planlayici iki engel arasinda pivot salinimi bildirdi (BOXED_IN)
+uint8 REASON_RELOCALIZE = 2 # lokalizasyon kayboldu: lidar yeni duvarlar gorsun diye yavas yerinde donus
 uint8 reason
 uint8 classification        # REASON_STUCK icin MotionHealth.classification
 ---
@@ -17,6 +18,7 @@ uint8 PRIMITIVE_R5_BURST = 5      # yuksek hizli darbe
 uint8 PRIMITIVE_R6_WHEEL_TEST = 6 # tek teker cekis testi
 uint8 PRIMITIVE_R7_HELP = 7       # yardim cagir
 uint8 PRIMITIVE_R8_TURN_AROUND = 8  # sekizgen govdeyle yerinde donus: engelden sonra 100 derece, en fazla 180
+uint8 PRIMITIVE_R9_RELOCALIZE_TURN = 9  # yeniden konumlanma donusu: sabit aci (360 derece), manager iptal eder
 bool freed
 uint8 last_primitive
 string message

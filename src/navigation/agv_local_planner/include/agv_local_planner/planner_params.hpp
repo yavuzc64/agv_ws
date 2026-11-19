@@ -52,6 +52,8 @@ struct PlannerParams
   double collision_sim_time_s{0.0};    /**< Komutun costmap'e karsi denendigi sure [s]. */
   int collision_sim_steps{0};          /**< O suredeki ornek sayisi. */
   double blocked_timeout_s{0.0};       /**< Yol bu kadar tikali kalirsa hata verilir [s]. */
+  /** Robot simdiden olumcul hucredeyse (poz kaymasi) costmap komutu engellemez. */
+  bool escape_from_lethal{true};
   double transform_tolerance_s{0.0};   /**< TF bekleme suresi [s]. */
   double pivot_stall_time_s{0.0};      /**< Pivot bu kadar donmezse diger yonden donulur [s]. */
   int boxed_in_flips{0};               /**< Bu kadar yon degisiminde kose kilidi bildirilir. */

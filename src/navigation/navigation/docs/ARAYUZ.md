@@ -25,6 +25,7 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | Konu | Tip | Yayınlayan | QoS / not |
 |---|---|---|---|
 | `/agv_manager/state` | agv_nav_msgs/ManagerState | agv_manager | transient_local; mod, görev, gruplar, `message` (neyin beklendiği) |
+| `/agv_manager/scan_match` | std_msgs/Float32 | agv_manager | 2 Hz; son taramanın map → base_link pozunda haritaya uyumu (0..1), lokalizasyon sağlığı ve saha ayarı |
 | `/agv_collision_monitor/state` | agv_nav_msgs/MonitorState | monitör | her döngüde |
 | `/agv_collision_monitor/debug_polygon` | PolygonStamped | monitör | paylı gövde |
 | `/agv_local_planner/debug` | agv_nav_msgs/PlannerDebug | planlayıcı | durum, hızı belirleyen sınır |
@@ -54,7 +55,8 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | `navigate_to_pose` | nav2_msgs/NavigateToPose | agv_manager | dış sistemler |
 | `compute_path_to_pose` | nav2_msgs/ComputePathToPose | planner_server | agv_manager |
 | `follow_path` | nav2_msgs/FollowPath | controller_server | agv_manager (`controller_id`: FollowPath / ElevatorApproach) |
-| `/agv_recovery/recover` | agv_nav_msgs/Recover | agv_recovery | agv_manager |
+| `/agv_recovery/recover` | agv_nav_msgs/Recover | agv_recovery | agv_manager; nedenler STUCK, BOXED_IN, RELOCALIZE (yavaş 360° dönüş, manager konum düzelince iptal eder) |
+| `/request_nomotion_update` | std_srvs/Empty | AMCL | agv_manager: yeniden konumlanma başında |
 | `/agv_collision_monitor/set_profile` | agv_nav_msgs/SetMonitorProfile | monitör | agv_manager |
 | `/agv_manager/acknowledge` | std_srvs/Trigger | agv_manager | operatör: yardım çağrısını kapatır, FAILED grupları yeniden dener |
 | `/agv_manager/cancel` | std_srvs/Trigger | agv_manager | operatör: süren ya da askıdaki görevi bırakır (navigate_to_pose istemcisi abort alır) |

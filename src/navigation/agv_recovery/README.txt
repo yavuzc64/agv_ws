@@ -32,10 +32,12 @@ MANEVRALAR
     SLIP_BOTH  R0, R4, R7
   Her basamaktan sonra kurtulma ölçülür: yer değiştirme release_distance'ı aştı ve motion_health
   alarmı gelmedi. R2'nin izi manevra yokken odom'dan kaydedilir (son 3 m).
+  RELOCALIZE (R9): lokalizasyon kaybında yavaş (0.3 rad/s) sabit 360° yerinde dönüş; engel açıyı
+  uzatmaz. Manager konum düzelince iptal eder.
 
 TESTLER
   colcon test --packages-select agv_recovery && colcon test-result --verbose
-  test/unit: dönüş açısı ve yön seçimi; merdiven sırası, R2 izi, alarm, R5 izni, R6 teker seçimi.
+  test/unit: dönüş açısı, yön seçimi ve 360° yeniden konumlanma dönüşü; merdiven sırası, R2 izi, alarm, R5 izni, R6 teker seçimi.
 
 KISITLAR
   Merdivenin hız, süre ve kurtulma eşikleri TAHMİN; tasarım 10.4 sırasıyla sahada ayarlanır.

@@ -17,7 +17,8 @@
 from agv_manager.core.nav_startup import (
     NavStartup, StartupAction, StartupConfig, StartupInputs)
 from agv_manager.core.pose_store import is_restorable, load_pose, save_pose, SavedPose
-from agv_manager.core.scan_match import LidarMount, OccupancyMatcher, scan_points_in_base
+from agv_manager.core.scan_match import (
+    LidarMount, OccupancyMatcher, scan_points_in_base, search_best_pose, SearchWindow)
 import numpy as np
 
 
@@ -175,3 +176,29 @@ def test_upside_down_lidar_mirrors_angles():
     assert np.allclose(flipped[0], [upright[0][0], -upright[0][1]])
     assert len(scan_points_in_base([float('inf'), 0.01], 0.0, 0.1, 0.05, 10.0,
                                    LidarMount(0.0, 0.0, 0.0, False))) == 0
+
+
+def test_search_finds_true_pose_from_offset_guess():
+    """Kaymis tahminden baslayan arama dogru poza doner; tahmin dogruysa yerinde kalir."""
+    matcher = _room_matcher()
+    ranges, angle_min, increment = _room_scan(1.5, 2.0)
+    points = scan_points_in_base(ranges, angle_min, increment, 0.05, 30.0,
+                                 LidarMount(0.0, 0.0, 0.0, False))
+    found = search_best_pose(matcher, points, 1.8, 1.75, 0.15, SearchWindow())
+    assert found.ratio > 0.95
+    assert abs(found.x_m - 1.5) < 0.06 and abs(found.y_m - 2.0) < 0.06
+    assert abs(found.yaw_rad) < 0.04
+    stay = search_best_pose(matcher, points, 1.5, 2.0, 0.0, SearchWindow())
+    assert (stay.x_m, stay.y_m, stay.yaw_rad) == (1.5, 2.0, 0.0)
+
+
+def test_search_prefers_nearest_among_equal_corridor_poses():
+    """Koridor boyunca esit oranli adaylardan tahmine en yakini secilir."""
+    size = 80
+    grid = np.zeros((size, size), dtype=np.int8)
+    grid[20, :] = grid[60, :] = 100
+    matcher = OccupancyMatcher(grid.ravel().tolist(), size, size, 0.05, 0.0, 0.0, 0.1)
+    points = np.column_stack((np.zeros(2), np.array([1.0, -1.0])))
+    found = search_best_pose(matcher, points, 2.0, 2.05, 0.0, SearchWindow())
+    assert found.ratio == 1.0
+    assert found.x_m == 2.0 and abs(found.y_m - 2.05) <= 0.051

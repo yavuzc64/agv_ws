@@ -56,6 +56,26 @@ Durum izleme: `ros2 topic echo /agv_manager/state --field message`.
 | 3.7 | Hız maskesine yavaş bölge çiz (editör dalı gelince) | hız bölgeden **önce** düşer | |
 | 3.8 | Keepout'u yolun üstüne koy | robot keepout'tan önce durur (105), manager yeniden planlar | |
 | 3.9 | ElevatorApproach: `/agv_manager/elevator_goal` | pivotsuz, 0.15 m/s, 5 cm hassas duruş | |
+| 3.10 | Robot keepout'un içinde görünürken (RViz'den kaydırılmış poz) hedef ver | planlayıcı kilitlenmez (`escape_from_lethal`); robot keepout'tan çıkar, monitör fiziksel çarpışmayı denetler | |
+
+## 3B. Dönüşte poz kaybı (Faz 13)
+
+Önce kayıt (13a): robotu poz kaybının görüldüğü dönüşlerde sür, bag'i sakla. Amaç robotu durduran bileşeni ve kaymanın kaynağını (AMCL mi EKF mi) bulmak.
+
+```bash
+mkdir -p ~/agv_ws/test_logs && cd ~/agv_ws/test_logs
+ros2 bag record -o donus_$(date +%m%d_%H%M) /scan /tf /tf_static /amcl_pose /odometry/filtered \
+  /wheel_odom /wheel_odom/guarded /imu/yaw_rate /agv_manager/state /agv_manager/scan_match \
+  /agv_collision_monitor/state /agv_local_planner/debug /plan /cmd_vel /cmd_vel_nav /rosout
+```
+
+| # | Adım | Beklenen | ✔ |
+|---|---|---|---|
+| 3B.1 | Açık alanda düz git, `ros2 topic echo /agv_manager/scan_match` | doğru pozda tipik uyum not edilir (eşik ayarı için); kalabalıkta da not et | |
+| 3B.2 | Poz kaybının görüldüğü dönüşü tekrarla (bag açık) | uyum düşüşü ve AMCL sıçraması bag'de; EKF yaw ile `/imu/yaw_rate` karşılaştırılır | |
+| 3B.3 | RViz 2D Pose Estimate ile pozu 0.3 m / 15° yanlış ver, hedefe gönder | ~3 s sonra RELOCALIZE (mod RECOVERING, kırmızı+yeşil), günlükte "yerel arama"; poz düzelir, yeniden plan | |
+| 3B.4 | Pozu 1.5 m yanlış ver (arama penceresi dışı) | arama yetersiz → robot yavaşça yerinde döner (0.3 rad/s); düzelmezse HELP | |
+| 3B.5 | Kalabalık koridor (insanlar geçerken) | yanlış RELOCALIZE yok; olursa `loc_lost_ratio` / `loc_lost_after_s` ayarlanır | |
 
 ## 4. Takılma tespiti (motion_health; kurtarma kapalı)
 
@@ -82,3 +102,5 @@ Durum izleme: `ros2 topic echo /agv_manager/state --field message`.
 - Sekizgen ön ve yan düz kenar (şerit metre) → `robot.yaml` `front_edge_length`, `side_edge_length`.
 - CUSUM eşikleri (4.1–4.4) → `motion_health.yaml`.
 - Kayıtlı poz uyum eşiği (1.2, 1.3) → `manager.yaml` `pose_restore_min_match`.
+- Sürüşte uyum eşikleri (3B.1, 3B.5) → `manager.yaml` `loc_lost_ratio`, `loc_ok_ratio`, `loc_lost_after_s`.
+- AMCL dönüş ayarı (3B.2) → `nav2_params.yaml` `alpha1`, `update_min_a`, `max_beams`.

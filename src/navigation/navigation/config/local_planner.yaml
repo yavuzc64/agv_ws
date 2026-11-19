@@ -47,6 +47,7 @@ controller_server:
       collision_sim_time: 1.0       # [s]
       collision_sim_steps: 5
       blocked_timeout: 2.0          # [s] yol bu kadar tikali kalirsa action hata verir, agv_manager yeniden planlar
+      escape_from_lethal: true      # robot olumcul hucrede gorunuyorsa (keepout + poz kaymasi) kilitlenme
       transform_tolerance: 0.2      # [s]
     # Asansore giris: esik boslugu dik aciyla, durmadan ve donmeden gecilir (tasarim 6.5); bu yuzden
     # yol uzerinde pivot yok. Yol asansor kapisina dik ve duz verilmelidir. Tum degerler TAHMIN.
@@ -91,4 +92,5 @@ controller_server:
       collision_sim_time: 1.0       # [s]
       collision_sim_steps: 5
       blocked_timeout: 2.0          # [s] yol bu kadar tikali kalirsa action hata verir, agv_manager yeniden planlar
+      escape_from_lethal: true      # robot olumcul hucrede gorunuyorsa (keepout + poz kaymasi) kilitlenme
       transform_tolerance: 0.2      # [s]

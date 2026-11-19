@@ -18,6 +18,9 @@ AMCL robot dururken guncellenmez (update_min_d, update_min_a); geri yuklenen poz
 robot hareket edene kadar verilen degerde kalir ve dogrulugu gostermez. Bu yuzden poz AMCL'ye
 verilmeden once tarama o pozda haritaya yerlestirilir: noktalarin tolerance_m icinde dolu
 hucreye dusen orani olculur. Oran dusukse poz yanlistir (robot itilmis ya da kat farkli).
+
+Ayni oran surus sirasinda lokalizasyon sagligini olcer; poz kaybolunca search_best_pose tahmin
+cevresinde kucuk bir izgara aramasiyla taramayi haritaya en iyi oturtan pozu bulur.
 """
 
 from dataclasses import dataclass
@@ -95,13 +98,109 @@ class OccupancyMatcher:
         c, s = math.cos(yaw_rad), math.sin(yaw_rad)
         world_x = x_m + c * points_base[:, 0] - s * points_base[:, 1]
         world_y = y_m + s * points_base[:, 0] + c * points_base[:, 1]
+        return float(np.count_nonzero(self.hits(world_x, world_y))) / len(points_base)
+
+    def hits(self, world_x: np.ndarray, world_y: np.ndarray) -> np.ndarray:
+        """Harita noktalarinin dolu hucre yakinina dusup dusmedigini dondurur.
+
+        Args:
+            world_x: Noktalarin x'i [m] (map); herhangi bir sekil.
+            world_y: Noktalarin y'si [m] (map); world_x ile ayni sekil.
+
+        Returns:
+            Ayni sekilde bool dizi; harita disi False.
+        """
         col = np.floor((world_x - self.origin[0]) / self.resolution_m).astype(int)
         row = np.floor((world_y - self.origin[1]) / self.resolution_m).astype(int)
         height, width = self.near_occupied.shape
         inside = (col >= 0) & (col < width) & (row >= 0) & (row < height)
-        hits = np.zeros(len(points_base), dtype=bool)
-        hits[inside] = self.near_occupied[row[inside], col[inside]]
-        return float(np.count_nonzero(hits)) / len(points_base)
+        result = np.zeros(np.shape(world_x), dtype=bool)
+        result[inside] = self.near_occupied[row[inside], col[inside]]
+        return result
+
+
+@dataclass
+class SearchWindow:
+    """Yerel poz aramasinin penceresi.
+
+    Attributes:
+        xy_range_m: Tahminin her iki yanina aranan mesafe [m].
+        xy_step_m: Konum adimi [m].
+        yaw_range_rad: Tahminin her iki yanina aranan aci [rad].
+        yaw_step_rad: Aci adimi [rad].
+        max_points: Hiz icin kullanilan en fazla tarama noktasi (esit aralikla seyreltilir).
+        tie_tolerance: Bu kadar yakin oranlar esit sayilir; tahmine en yakin poz secilir.
+    """
+
+    xy_range_m: float = 0.5
+    xy_step_m: float = 0.05
+    yaw_range_rad: float = math.radians(20.0)
+    yaw_step_rad: float = math.radians(2.0)
+    max_points: int = 360
+    tie_tolerance: float = 0.02
+
+
+@dataclass
+class PoseMatch:
+    """Aramanin buldugu poz.
+
+    Attributes:
+        ratio: Uyum orani (0..1).
+        x_m: Poz x [m] (map).
+        y_m: Poz y [m] (map).
+        yaw_rad: Poz yonu [rad] (map).
+    """
+
+    ratio: float
+    x_m: float
+    y_m: float
+    yaw_rad: float
+
+
+def search_best_pose(matcher: OccupancyMatcher, points_base: np.ndarray, x_m: float, y_m: float,
+                     yaw_rad: float, window: SearchWindow) -> PoseMatch:
+    """Tahmin cevresinde taramayi haritaya en iyi oturtan pozu izgara aramasiyla bulur.
+
+    Koridorda bir eksen boyunca bircok poz ayni orani verir; bu durumda tahmine en yakin olan
+    secilir ki robot koridor boyunca rastgele bir yere atlamasin.
+
+    Args:
+        matcher: Harita eslestiricisi.
+        points_base: (N, 2) tarama noktalari base_link cercevesinde [m].
+        x_m: Tahmin x [m] (map).
+        y_m: Tahmin y [m] (map).
+        yaw_rad: Tahmin yonu [rad] (map).
+        window: Arama penceresi.
+
+    Returns:
+        En iyi poz; nokta yoksa tahmin ve oran 0.
+    """
+    if len(points_base) == 0:
+        return PoseMatch(0.0, x_m, y_m, yaw_rad)
+    stride = max(1, int(math.ceil(len(points_base) / window.max_points)))
+    points = points_base[::stride]
+    xy_count = int(round(window.xy_range_m / window.xy_step_m))
+    yaw_count = int(round(window.yaw_range_rad / window.yaw_step_rad))
+    xy_offsets = np.arange(-xy_count, xy_count + 1) * window.xy_step_m
+    offset_x, offset_y = (grid.ravel() for grid in np.meshgrid(xy_offsets, xy_offsets))
+    yaw_offsets = np.arange(-yaw_count, yaw_count + 1) * window.yaw_step_rad
+    ratios = np.empty((len(yaw_offsets), len(offset_x)))
+    for index, yaw_offset in enumerate(yaw_offsets):
+        c, s = math.cos(yaw_rad + yaw_offset), math.sin(yaw_rad + yaw_offset)
+        rotated_x = c * points[:, 0] - s * points[:, 1]
+        rotated_y = s * points[:, 0] + c * points[:, 1]
+        world_x = x_m + offset_x[:, None] + rotated_x[None, :]
+        world_y = y_m + offset_y[:, None] + rotated_y[None, :]
+        ratios[index] = matcher.hits(world_x, world_y).mean(axis=1)
+    # Esit sayilan adaylar arasindan tahmine en yakin olani: aci farki, yaricapi 1 m kabul
+    # edilerek mesafeye cevrilir.
+    displacement = (offset_x[None, :] ** 2 + offset_y[None, :] ** 2
+                    + yaw_offsets[:, None] ** 2)
+    candidates = ratios >= ratios.max() - window.tie_tolerance
+    yaw_index, xy_index = np.unravel_index(
+        np.argmin(np.where(candidates, displacement, np.inf)), ratios.shape)
+    return PoseMatch(float(ratios[yaw_index, xy_index]), x_m + float(offset_x[xy_index]),
+                     y_m + float(offset_y[xy_index]), yaw_rad + float(yaw_offsets[yaw_index]))
 
 
 def scan_points_in_base(ranges, angle_min: float, angle_increment: float, range_min: float,

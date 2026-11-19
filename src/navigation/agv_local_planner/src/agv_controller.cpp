@@ -19,6 +19,7 @@
 #include <limits>
 #include <utility>
 
+#include "agv_local_planner/costmap_guard.hpp"
 #include "agv_nav_core/geometry.hpp"
 #include "agv_nav_core/pivot_controller.hpp"
 #include "agv_nav_core/pure_pursuit.hpp"
@@ -26,7 +27,6 @@
 #include "nav2_core/controller_exceptions.hpp"
 #include "nav2_costmap_2d/cost_values.hpp"
 #include "nav2_costmap_2d/costmap_filters/filter_values.hpp"
-#include "nav2_costmap_2d/footprint_collision_checker.hpp"
 #include "nav2_util/robot_utils.hpp"
 #include "pluginlib/class_list_macros.hpp"
 
@@ -394,21 +394,10 @@ bool AgvController::isArcBlocked(const Twist2D & command, const Pose2D & costmap
 {
   nav2_costmap_2d::Costmap2D * costmap = costmap_ros_->getCostmap();
   std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> costmap_lock(*(costmap->getMutex()));
-  nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D *> checker(costmap);
-  const auto footprint = costmap_ros_->getRobotFootprint();
-  const double step_s = params_.collision_sim_time_s / std::max(params_.collision_sim_steps, 1);
-  Pose2D pose = costmap_pose;
-  for (int step = 0; step < params_.collision_sim_steps; ++step) {
-    // Tek tekerlekli arac modeli (tasarim 4.1) kucuk adimlarla ileri alinir.
-    pose.x_m += command.linear_mps * std::cos(pose.yaw_rad) * step_s;
-    pose.y_m += command.linear_mps * std::sin(pose.yaw_rad) * step_s;
-    pose.yaw_rad += command.angular_rad_s * step_s;
-    const double cost = checker.footprintCostAtPose(pose.x_m, pose.y_m, pose.yaw_rad, footprint);
-    if (cost == static_cast<double>(nav2_costmap_2d::LETHAL_OBSTACLE)) {
-      return true;
-    }
-  }
-  return false;
+  const ArcCheckParams check{
+    params_.collision_sim_time_s, params_.collision_sim_steps, params_.escape_from_lethal};
+  return isArcBlockedOnCostmap(
+    costmap, costmap_ros_->getRobotFootprint(), costmap_pose, command, check);
 }
 
 /**

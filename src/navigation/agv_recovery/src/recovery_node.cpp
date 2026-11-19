@@ -58,6 +58,8 @@ constexpr double kDegreesToRad = M_PI / 180.0;
  * /cmd_vel_recovery'ye gider; agv_manager manevradan once agv_collision_monitor'u kurtarma
  * profiline (sekizgen govde, PLC seviyesine yakin paylar) alir. Iki manevra vardir:
  * - REASON_BOXED_IN: iki engel arasinda yerinde donus (TurnAround).
+ * - REASON_RELOCALIZE: lokalizasyon kayboldu; sabit aciyla yavas yerinde donus, manager konum
+ *   duzelince iptal eder.
  * - REASON_STUCK: takilma sinifina gore merdiven (StuckLadder, tasarim 6.4). R2 icin son
  *   gecilen yol (odom) iz tamponunda tutulur; manevra yokken surekli kaydedilir.
  */
@@ -216,6 +218,11 @@ private:
     declareDouble("stall_time", 3.0, "Komuta ragmen donulmezse yon degisir [s]", 0.5, 30.0);
     declareDouble("stopped_rate", 0.03, "Durmus sayilan donme hizi [rad/s]", 0.001, 0.5);
     declareDouble("timeout", 40.0, "Manevranin en uzun suresi [s]", 5.0, 300.0);
+    declareDouble(
+      "relocalize_turn_deg", 360.0, "Yeniden konumlanma donusu [derece]", 10.0, 720.0);
+    declareDouble("relocalize_rate_max", 0.3, "Yeniden konumlanma donus hizi [rad/s]", 0.05, 2.0);
+    declareDouble("relocalize_timeout", 90.0, "Yeniden konumlanma donusu en uzun sure [s]", 5.0,
+      600.0);
     declare_parameter("max_direction_changes", 1);
     declare_parameter("min_points", 3);
     declareText("motion_health_topic", "/motion_health", "MotionHealth konusu");
@@ -340,6 +347,10 @@ private:
       static_cast<int>(get_parameter("max_direction_changes").as_int());
     params.timeout_s = get_parameter("timeout").as_double();
     turn_params_ = params;
+    relocalize_params_ = makeRelocalizeParams(
+      params, get_parameter("relocalize_turn_deg").as_double() * kDegreesToRad,
+      get_parameter("relocalize_rate_max").as_double(),
+      get_parameter("relocalize_timeout").as_double());
     // Yon seciminde tum donus (max_turn) boyunca carpisma aranir.
     arc_.horizon_s = params.max_turn_rad / params.pivot.max_rate_rad_s + 1.0;
   }
@@ -375,15 +386,18 @@ private:
         goal->classification, ladder_->ladder().size(), breadcrumb_->length());
       return;
     }
-    if (goal->reason != Recover::Goal::REASON_BOXED_IN) {
+    const bool is_relocalize = goal->reason == Recover::Goal::REASON_RELOCALIZE;
+    if (goal->reason != Recover::Goal::REASON_BOXED_IN && !is_relocalize) {
       finishGoal(false, "bilinmeyen kurtarma nedeni", false);
       return;
     }
-    last_primitive_ = Recover::Result::PRIMITIVE_R8_TURN_AROUND;
+    last_primitive_ = is_relocalize ? Recover::Result::PRIMITIVE_R9_RELOCALIZE_TURN :
+      Recover::Result::PRIMITIVE_R8_TURN_AROUND;
     const std::vector<agv_nav_core::Point2D> points = readPoints();
     const double direction = chooseTurnDirection(
       points, turn_footprint_, arc_, min_points_, turn_params_.pivot.max_rate_rad_s);
-    turn_around_ = std::make_unique<TurnAround>(turn_params_);
+    turn_around_ =
+      std::make_unique<TurnAround>(is_relocalize ? relocalize_params_ : turn_params_);
     turn_around_->start(direction, readYaw());
     RCLCPP_INFO(
       get_logger(), "donus kurtarmasi basladi: %s, %zu tarama noktasi",
@@ -407,7 +421,10 @@ private:
       stepLadder();
       return;
     }
-    const bool is_obstacle_seen = countPointsInside(readPoints(), clearance_box_) >= min_points_;
+    // Yeniden konumlanma donusu sabit acidir; engel donus acisini uzatmaz.
+    const bool is_relocalize = last_primitive_ == Recover::Result::PRIMITIVE_R9_RELOCALIZE_TURN;
+    const bool is_obstacle_seen = !is_relocalize &&
+      countPointsInside(readPoints(), clearance_box_) >= min_points_;
     const TurnAroundStep step = turn_around_->update(
       readYaw(), last_odom_->twist.twist.angular.z, is_obstacle_seen, period_s_);
     if (step.changed_direction) {
@@ -415,7 +432,7 @@ private:
     }
     publishCommand(step.command);
     auto feedback = std::make_shared<Recover::Feedback>();
-    feedback->primitive = Recover::Result::PRIMITIVE_R8_TURN_AROUND;
+    feedback->primitive = last_primitive_;
     feedback->turned_rad = static_cast<float>(step.turned_rad);
     active_goal_->publish_feedback(feedback);
     if (step.is_finished) {
@@ -587,6 +604,7 @@ private:
   agv_nav_core::Polygon body_box_;         /**< Kendi parcalarini ayiklamak icin govde. */
   agv_nav_core::ArcParams arc_;            /**< Yon secimi carpisma suresi ayarlari. */
   TurnAroundParams turn_params_;           /**< Donus manevrasi ayarlari. */
+  TurnAroundParams relocalize_params_;     /**< Yeniden konumlanma donusu ayarlari. */
   std::string base_frame_;                 /**< Govde cercevesi. */
   std::size_t min_points_{3};              /**< Engel icin gereken en az nokta. */
   double range_min_m_{0.05};               /**< En kisa menzil [m]. */

@@ -161,6 +161,8 @@ PlannerParams loadPlannerParams(
     reader.readPlain<int64_t>("collision_sim_steps", 5, "Costmap kontrolu ornek sayisi"));
   params.blocked_timeout_s =
     reader.readDouble("blocked_timeout", 2.0, "Yol bu kadar tikali kalirsa hata [s]", 0.1, 60.0);
+  params.escape_from_lethal = reader.readPlain<bool>(
+    "escape_from_lethal", true, "Robot olumcul hucrede gorunuyorsa (poz kaymasi) kilitlenme");
   params.transform_tolerance_s =
     reader.readDouble("transform_tolerance", 0.2, "TF bekleme suresi [s]", 0.01, 2.0);
   params.pivot_stall_time_s = reader.readDouble(

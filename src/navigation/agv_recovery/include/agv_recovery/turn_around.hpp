@@ -83,6 +83,8 @@ double chooseTurnDirection(
   const agv_nav_core::ArcParams & arc, std::size_t min_points, double rate_rad_s);
 std::size_t countPointsInside(
   const std::vector<agv_nav_core::Point2D> & points, const agv_nav_core::Polygon & polygon);
+TurnAroundParams makeRelocalizeParams(
+  const TurnAroundParams & base, double turn_rad, double rate_max_rad_s, double timeout_s);
 
 }  // namespace agv_recovery
 

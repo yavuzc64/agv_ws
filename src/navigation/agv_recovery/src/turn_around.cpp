@@ -144,6 +144,21 @@ double chooseTurnDirection(
   return side;
 }
 
+/**
+ * Yeniden konumlanma donusunun ayarlarini kurar: engelden bagimsiz sabit turn_rad donulur (en
+ * fazla ve temizlik acisi ayni), hiz rate_max ile sinirlanir; diger ayarlar base'den gelir.
+ */
+TurnAroundParams makeRelocalizeParams(
+  const TurnAroundParams & base, double turn_rad, double rate_max_rad_s, double timeout_s)
+{
+  TurnAroundParams params = base;
+  params.max_turn_rad = turn_rad;
+  params.clearance_turn_rad = turn_rad;
+  params.pivot.max_rate_rad_s = std::min(base.pivot.max_rate_rad_s, rate_max_rad_s);
+  params.timeout_s = timeout_s;
+  return params;
+}
+
 /** Cokgenin icine dusen nokta sayisini dondurur. */
 std::size_t countPointsInside(
   const std::vector<Point2D> & points, const agv_nav_core::Polygon & polygon)

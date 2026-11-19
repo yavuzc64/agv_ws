@@ -1,13 +1,13 @@
 # Plan: CustomNav v3
 
-> **Durum (2026-11-19):** Onaylandı. Faz 10–12 bitti. Önceki plan (v2, Faz 0–9): `archive/customnav_v2/PLAN.md`. Saha testleri: `SAHA_TESTLERI.md`.
+> **Durum (2026-11-19):** Onaylandı. Faz 10–13 bitti (13 sahada ayarlanacak). Önceki plan (v2, Faz 0–9): `archive/customnav_v2/PLAN.md`. Saha testleri: `SAHA_TESTLERI.md`.
 
 | Faz | İş | Durum |
 |---|---|---|
 | 10 | Kayıtlı poz eşiği %20 (K23) | bitti |
 | 11 | Görev askıya alma ve sürdürme (gamepad) | bitti, sahada denenecek (SAHA 1.7) |
 | 12 | Motor gücü kesilmesi: kırmızı ışık, EKF duruş kilidi, uyutma, devam | bitti, sahada denenecek (SAHA 1.8, 1.9) |
-| 13 | Lokalizasyon sağlığı, yerel arama, yerinde dönüşle yeniden konumlanma | yapılmadı |
+| 13 | Lokalizasyon sağlığı, yerel arama, yerinde dönüşle yeniden konumlanma | kod bitti; 13a bag kaydı ve eşik ayarı sahada (SAHA 3B) |
 | 14 | Engelden dolaşma (eski Faz 8) | yapılmadı |
 | 15 | Dar geçit: ön oda kapısı | yapılmadı |
 | 16 | Kapanış | yapılmadı |
@@ -140,6 +140,14 @@ Bunun için bag kayıt listesi hazırlanır: `/amcl_pose`, `/scan`, `/odometry/f
 - `recovery_alpha_*` kapalı kalır: simetrik koridorlarda haritanın her yerine rastgele parçacık atmak riskli. Bunun yerine 13c'deki yerel arama kullanılır.
 
 **Testler:** loc_health histerezisi, ızgara aramasının sentetik haritada doğru pozu bulması, FSM'de RELOCALIZING geçişleri, `isArcBlocked` için kendi hücresinde engel varken çıkış testi.
+
+**Uygulama notları (2026-11-19):**
+- Uyum AMCL mesajında değil TF `map → base_link`'te ölçülür: AMCL 0.1 m'de bir yayınlar, arada eski pozla ölçmek yanlış kayıp verir.
+- Koridorda eşit uyumlu adaylardan tahmine en yakını seçilir.
+- Arama bu PC'de 0.12 s, sağlık ölçümü 0.07 ms.
+- Donanımsız denemede doğru pozda uyum %100, 0.4 m kaymış pozda %64 çıktı (basit oda). Eşikler (%25 kayıp, %45 sağlıklı) sahada 3B.1'de ölçülen tipik uyuma göre ayarlanmalı.
+- `recovery_alpha_*` kapalı kaldı; `alpha1` 0.4, `update_min_a` 0.05, `max_beams` 120.
+- Ayrıntılı davranış: `src/navigation/agv_manager/docs/DAVRANIS.md`.
 
 ## Faz 14: Engelden dolaşma (madde 3, eski Faz 8)
 

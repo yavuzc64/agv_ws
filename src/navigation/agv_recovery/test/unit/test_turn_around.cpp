@@ -118,3 +118,17 @@ TEST(TurnAround, ChoosesTheFreeDirection)
   EXPECT_EQ(direction, left_s > right_s ? 1.0 : -1.0);
   EXPECT_NE(left_s, right_s);
 }
+
+/** Yeniden konumlanma ayari engel olmadan tam tur doner ve hizi sinirlar. */
+TEST(TurnAround, RelocalizeTurnsFullCircleWithoutObstacle)
+{
+  const TurnAroundParams params =
+    agv_recovery::makeRelocalizeParams(makeParams(), 2.0 * M_PI, 0.3, 90.0);
+  EXPECT_DOUBLE_EQ(params.pivot.max_rate_rad_s, 0.3);
+  TurnAround turn(params);
+  turn.start(-1.0, 0.0);
+  double yaw_rad = 0.0;
+  const TurnAroundStep step = simulate(turn, 0.0, yaw_rad);
+  ASSERT_TRUE(step.is_finished);
+  EXPECT_NEAR(yaw_rad, -2.0 * M_PI, 0.08);
+}

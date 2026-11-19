@@ -132,6 +132,35 @@ agv_manager:
     suspend_max_s: 600.0                       # [s] dolarsa askidaki gorev iptal edilir
     lifecycle_poll_s: 2.0                      # [s]
 
+    # Lokalizasyon sagligi (surus sirasinda): son tarama map -> base_link pozunda haritaya oturtulur
+    # (kayitli poz kontroluyle ayni olcu, pose_match_tolerance_m). Uyum loc_lost_after_s boyunca
+    # loc_lost_ratio altinda kalirsa izleme kesilir (RELOCALIZE, mod RECOVERING): AMCL'den hareketsiz
+    # guncelleme istenir ve tahmin cevresinde izgara aramasi yapilir (relocalize_xy_range_m,
+    # relocalize_yaw_range_deg). Bulunan poz uyumu relocalize_min_gain kadar artirip loc_ok_ratio'yu
+    # geciyorsa /initialpose'a verilir. relocalize_search_wait_s icinde duzelmezse agv_recovery
+    # yavasca yerinde doner (recovery.yaml relocalize_*), donerken relocalize_search_period_s'de bir
+    # yeniden aranir. Uyum loc_ok_after_s boyunca loc_ok_ratio ustunde kalinca yeniden planlanir;
+    # donus de yetmezse yardim cagrilir. Esikler TAHMIN: sahada /agv_manager/scan_match izlenip ayarlanir.
+    relocalize_enabled: true
+    loc_check_period_s: 0.5                    # [s]
+    loc_lost_ratio: 0.25                       # TAHMIN; kalabalikta oran duser, sure filtresi korur
+    loc_ok_ratio: 0.45                         # TAHMIN
+    loc_lost_after_s: 3.0                      # [s] gecen insan kayip sayilmasin
+    loc_ok_after_s: 1.0                        # [s]
+    max_relocalizations: 3                     # bir hedefte; asilirsa yardim
+    relocalize_search_wait_s: 3.0              # [s]
+    relocalize_timeout_s: 120.0                # [s]
+    relocalize_search_period_s: 2.0            # [s] arama ~0.1 s CPU
+    relocalize_xy_range_m: 0.5                 # [m]
+    relocalize_yaw_range_deg: 20.0
+    relocalize_min_gain: 0.1
+    relocalize_xy_std: 0.1                     # [m]
+    relocalize_yaw_std: 0.05                   # [rad]
+    map_frame: "map"
+    base_frame: "base_link"
+    nomotion_update_service: "/request_nomotion_update"   # AMCL
+    scan_match_topic: "/agv_manager/scan_match"           # std_msgs/Float32, 2 Hz
+
     # Motor gucu kesilmesi: e-stop motoru ve Roboteq surucusunu birlikte keser (kullanici, 2026-11-19).
     # roboteq_driver dugumu canli ama /wheel_odom motor_loss_detect_s boyunca susarsa guc kesik sayilir:
     # mod HELP (light_help, kilitsiz; operator onayi gerekmez), gorev askiya alinir, son oturmus AMCL
