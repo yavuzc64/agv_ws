@@ -56,6 +56,8 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | `follow_path` | nav2_msgs/FollowPath | controller_server | agv_manager (`controller_id`: FollowPath / ElevatorApproach) |
 | `/agv_recovery/recover` | agv_nav_msgs/Recover | agv_recovery | agv_manager; nedenler STUCK, BOXED_IN, RELOCALIZE (yavaş 90° dönüş adımı; manager durunca konumu yeniden ölçer) |
 | `/request_nomotion_update` | std_srvs/Empty | AMCL | agv_manager: yeniden konumlanma başında |
+| `/detour/compute_path_to_pose` | nav2_msgs/ComputePathToPose | detour_planner (`detour.launch.py`) | agv_manager: engelden dolaşma yolu |
+| `/detour/detour_planner/change_state`, `/detour/global_costmap/clear_entirely_global_costmap` | lifecycle, temizleme | detour_planner | agv_manager: dolaşma için etkinleştir, temizle, kapat (lifecycle yöneticisi yok) |
 | `/agv_collision_monitor/set_profile` | agv_nav_msgs/SetMonitorProfile | monitör | agv_manager |
 | `/agv_manager/acknowledge` | std_srvs/Trigger | agv_manager | operatör: yardım çağrısını kapatır, FAILED grupları yeniden dener |
 | `/agv_manager/cancel` | std_srvs/Trigger | agv_manager | operatör: süren ya da askıdaki görevi bırakır (navigate_to_pose istemcisi abort alır) |

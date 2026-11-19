@@ -24,6 +24,7 @@ import time
 from typing import Dict, List, Optional
 
 from action_msgs.msg import GoalStatus
+from agv_manager.core.detour import is_detour_acceptable, path_length_m, remaining_length_m
 from agv_manager.core.motor_power import (
     MotorEvent, MotorInputs, MotorPowerConfig, MotorPowerMonitor)
 from agv_manager.core.nav_startup import NavStartup, StartupAction, StartupConfig, StartupInputs
@@ -35,6 +36,7 @@ from agv_manager.core.scan_match import (
 from agv_manager.core.supervisor import GroupConfig, GroupHealth, GroupState, Supervisor
 from agv_manager.core.system_fsm import (
     BLOCKING_MODES, Mode, SystemFsm, SystemInputs, TaskPolicy)
+from agv_manager.nodes.detour_client import DetourClient
 from agv_manager.nodes.process_runner import SubprocessRunner
 from agv_nav_msgs.action import Recover
 from agv_nav_msgs.msg import ManagerState, MonitorState, MotionHealth
@@ -134,7 +136,9 @@ class ManagerNode(Node):
             check_localization=self._value('relocalize_enabled'),
             max_relocalizations=self._value('max_relocalizations'),
             max_relocalize_turns=self._value('max_relocalize_turns'),
-            relocalize_timeout_s=self._value('relocalize_timeout_s')))
+            relocalize_timeout_s=self._value('relocalize_timeout_s'),
+            dodge_after_s=self._value('dodge_after_s'),
+            max_detours=self._value('max_detours')))
         self.search_window = SearchWindow(
             xy_range_m=self._value('relocalize_xy_range_m'),
             yaw_range_rad=math.radians(self._value('relocalize_yaw_range_deg')))
@@ -187,6 +191,13 @@ class ManagerNode(Node):
         self.lidar_mount = read_lidar_mount()
         self.last_pose_note = ''
         self._create_interfaces()
+        self.detour: Optional[DetourClient] = None
+        self.detour_sequence = -1
+        if self._value('dodge_after_s') > 0.0:
+            self.detour = DetourClient(
+                self, self._value('detour_planner_node'), self._value('detour_clear_service'),
+                self._value('detour_action'), self._value('planner_id'),
+                self._value('detour_settle_s'), self._value('detour_timeout_s'))
         self.supervisor.start_all(time.monotonic())
         self.create_timer(TICK_PERIOD_S, self.on_tick)
         self.get_logger().info('gruplar baslatildi: ' + ', '.join(self.supervisor.names))
@@ -266,6 +277,18 @@ class ManagerNode(Node):
         self._declare('relocalize_xy_std', 0.1, 'Bulunan pozun xy belirsizligi [m]')
         self._declare('relocalize_yaw_std', 0.05, 'Bulunan pozun yaw belirsizligi [rad]')
         self._declare('map_frame', 'map', 'Harita cercevesi')
+        self._declare('dodge_after_s', 8.0,
+                      'Engel bu kadar kalkmazsa dolasma yolu istenir [s]; 0 dolasma kapali')
+        self._declare('max_detours', 3, 'Bir hedef icin en fazla dolasma')
+        self._declare('detour_max_ratio', 3.0, 'Dolasma yolu kalan yolun en fazla bu kati')
+        self._declare('detour_max_extra_m', 15.0, 'Dolasma yolunun kalan yola en fazla eki [m]')
+        self._declare('detour_planner_node', '/detour/detour_planner', 'Dolasma planlayicisi')
+        self._declare('detour_clear_service',
+                      '/detour/global_costmap/clear_entirely_global_costmap',
+                      'Dolasma costmap temizleme servisi')
+        self._declare('detour_action', '/detour/compute_path_to_pose', 'Dolasma yol istegi')
+        self._declare('detour_settle_s', 1.0, 'Etkinlesince tarama isleme beklemesi [s]')
+        self._declare('detour_timeout_s', 15.0, 'Bir dolasma isteginin en uzun suresi [s]')
         self._declare('nomotion_update_service', '/request_nomotion_update',
                       'AMCL hareketsiz guncelleme servisi')
         self._declare('lifecycle_poll_s', 2.0, 'Lifecycle yoneticisi sorgu araligi [s]')
@@ -557,6 +580,7 @@ class ManagerNode(Node):
             Action.CALL_HELP: lambda: self.system.request_help(self.task.message),
             Action.CHECK_LOCALIZATION: lambda: self.start_localization_check(search=False),
             Action.RELOCALIZE_SEARCH: lambda: self.start_localization_check(search=True),
+            Action.REQUEST_DETOUR: self.request_detour,
         }
         for action in actions:
             appliers[action]()
@@ -931,7 +955,65 @@ class ManagerNode(Node):
         message.pose.covariance = covariance
         self.initial_pose_pub.publish(message)
 
-    # ---------------------------------------------------------------- lokalizasyon sagligi
+    # ---------------------------------------------------------------- dolasma ve konum kontrolu
+
+    def request_detour(self) -> None:
+        """Dolasma planlayicisindan yol ister; asansor profilinde ya da planlayici yoksa vazgecer.
+
+        Planlayici yoksa ya da mesgulse DETOUR_FAILED verilir; gorev beklemeye devam eder.
+        """
+        is_elevator = self.controller_id == self._value('elevator_controller_id')
+        if (self.detour is None or is_elevator
+                or not self.detour.request(self.goal, time.monotonic())):
+            self.get_logger().info('dolasma yapilmiyor (asansor profili ya da planlayici yok)')
+            self.dispatch(Event.DETOUR_FAILED)
+            return
+        self.detour_sequence = self.sequence
+        self.get_logger().warning('engel kalkmadi: dolasma yolu isteniyor')
+
+    def _step_detour(self, now_s: float) -> None:
+        """Dolasma isteginin sonucunu alir; yol makulse goreve verir.
+
+        Args:
+            now_s: Tekduze saat [s].
+        """
+        if self.detour is None:
+            return
+        self.detour.step(now_s)
+        result = self.detour.take_result()
+        if result is None:
+            return
+        if self.detour_sequence != self.sequence or self.task.state is not TaskState.BLOCKED:
+            return
+        if result is False:
+            self.get_logger().warning('dolasma yolu bulunamadi; bekleniyor')
+            self.dispatch(Event.DETOUR_FAILED)
+            return
+        detour_m = path_length_m([(p.pose.position.x, p.pose.position.y) for p in result.poses])
+        remaining_m = self._remaining_path_m()
+        if not is_detour_acceptable(detour_m, remaining_m, self._value('detour_max_ratio'),
+                                    self._value('detour_max_extra_m')):
+            self.get_logger().warning(
+                f'dolasma yolu cok uzun ({detour_m:.1f} m, kalan {remaining_m:.1f} m); bekleniyor')
+            self.dispatch(Event.DETOUR_FAILED)
+            return
+        self.get_logger().warning(f'dolasma yolu: {detour_m:.1f} m (kalan {remaining_m:.1f} m)')
+        self.path = result
+        self.dispatch(Event.DETOUR_OK)
+
+    def _remaining_path_m(self) -> float:
+        """Izlenen yolda robottan hedefe kalan uzunlugu dondurur (son AMCL pozuna gore).
+
+        Returns:
+            Kalan uzunluk [m]; yol yoksa 0.
+        """
+        if self.path is None:
+            return 0.0
+        points = [(p.pose.position.x, p.pose.position.y) for p in self.path.poses]
+        if self.last_amcl_message is None:
+            return path_length_m(points)
+        position = self.last_amcl_message.pose.pose.position
+        return remaining_length_m(points, position.x, position.y)
 
     def start_localization_check(self, search: bool) -> None:
         """Durgun konum kontrolunu baslatir: AMCL'den hareketsiz guncelleme istenir.
@@ -1211,6 +1293,7 @@ class ManagerNode(Node):
         """
         self.task.config.recovery_available = self.recover_client.server_is_ready()
         self._step_localization_check(now_s)
+        self._step_detour(now_s)
         monitor_fresh = now_s - self.monitor_seen_s < self._value('monitor_state_timeout_s')
         is_stopped = monitor_fresh and self.monitor_state == MonitorState.STATE_STOPPED
         if self.task.state is TaskState.FOLLOW and is_stopped:

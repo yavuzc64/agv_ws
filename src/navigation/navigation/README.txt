@@ -29,6 +29,8 @@ ARAYÜZ
   Global costmap: statik harita + şişirme + keepout ve hız filtresi.
   Local costmap: yalnız keepout. Statik harita yok: duvar yanında lokalizasyon kayması planlayıcıyı
     boş alanda durduruyordu (2026-11-18). Canlı engel yalnız monitörün işi (K21).
+  detour.launch.py: ayrı /detour/detour_planner (statik + lidar engel + şişirme, config/detour.yaml);
+    normalde kapalı, agv_manager yalnız engelden dolaşırken etkinleştirir (K24).
 
 TESTLER
   colcon test --packages-select navigation   (ayar tutarlılığı, düzen seçimi, araçlar ve lint)
@@ -37,7 +39,7 @@ KISITLAR
   Maskeler boş (dummy); editör başka dalda. Tek kat; kat değişimi /map_server/load_map ile yapılır,
     manager'da kat parametresi var ama asansör görevi yazılmadı.
   AMCL ayarı (update_min_d/a 0.1) TAHMİN; duvar yanında kayma görüldü, kökü belirlenmedi.
-  Engelden dolaşma yok: engel yolu kapatırsa robot bekler, sonra yeniden plan aynı yolu çizer (Faz 8).
+  Dolaşmada costmap yalnız o anki taramayı görür; lidarın görmediği arka taraf boş sayılır.
 
 AYRINTI
   docs/ARAYUZ.md                                    adlar, hata kodları, lifecycle grupları

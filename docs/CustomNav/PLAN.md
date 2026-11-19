@@ -1,6 +1,6 @@
 # Plan: CustomNav v3
 
-> **Durum (2026-11-19):** Onaylandı. Faz 10–13 bitti (13 sahada ayarlanacak). Önceki plan (v2, Faz 0–9): `archive/customnav_v2/PLAN.md`. Saha testleri: `SAHA_TESTLERI.md`.
+> **Durum (2026-11-19):** Onaylandı. Faz 10–14 bitti (13 ve 14 sahada denenecek). Önceki plan (v2, Faz 0–9): `archive/customnav_v2/PLAN.md`. Saha testleri: `SAHA_TESTLERI.md`.
 
 | Faz | İş | Durum |
 |---|---|---|
@@ -8,7 +8,7 @@
 | 11 | Görev askıya alma ve sürdürme (gamepad) | bitti, sahada denenecek (SAHA 1.7) |
 | 12 | Motor gücü kesilmesi: kırmızı ışık, EKF duruş kilidi, uyutma, devam | bitti, sahada denenecek (SAHA 1.8, 1.9) |
 | 13 | Durgun konum kontrolü, yerel arama, adım adım dönüşle yeniden konumlanma | kod bitti; 13a bag kaydı ve eşik ayarı sahada (SAHA 3B) |
-| 14 | Engelden dolaşma (eski Faz 8) | yapılmadı |
+| 14 | Engelden dolaşma (eski Faz 8): ayrı, normalde kapalı planlayıcı | bitti, sahada denenecek (SAHA 3C) |
 | 15 | Dar geçit: ön oda kapısı | yapılmadı |
 | 16 | Kapanış | yapılmadı |
 
@@ -127,15 +127,13 @@ Bu plan altı maddeyi fazlara bölüyor. Her faz bitince özet ve commit yapıl�
 
 ## Faz 14: Engelden dolaşma (madde 3, eski Faz 8)
 
-Eski PLAN'daki 1–6 numaralı öneriler uygulanır:
-- Global costmap'e yalnız `/scan` okuyan `ObstacleLayer` eklenir: `obstacle_max_range` 3 m, `raytrace_max_range` 5 m. AMCL etkilenmez, çünkü AMCL statik haritayı kullanır, costmap'i değil.
-- Manager'da BLOCKED durumunda `dodge_after_s` (8 s) dolarsa yeniden plan istenir. Yol eskisinin `dodge_max_detour_ratio` (3×) ya da +15 m fazlasını aşarsa beklemeye devam edilir.
-- Plan bulunamazsa bu "bekle" sayılır; deneme sayacı tüketilmez.
-- Her yeni hedefte, görev bitince ve RESUME'da `clear_entirely_global_costmap` çağrılır.
-- Asansör profilinde ve geçit bölgesinde (Faz 15) dolaşma yapılmaz.
-- Şişirmenin monitör yan payıyla uyumu bir ayar testiyle denetlenir.
-- K21 değişir ve DECISION_LOG'a yazılır.
-- Cincoze'de `resource_monitor` ile CPU önce ve sonra ölçülür.
+**Kullanıcı kararı (2026-11-19):** B seçeneği; dolaşma ana yığından soyut, normalde maliyetsiz.
+
+- **Ayrı planlayıcı:** `navigation/launch/detour.launch.py` `/detour/detour_planner` (nav2 `planner_server`) açar; kendi global costmap'i statik harita + lidar `ObstacleLayer` (3 m işaret, 5 m temizleme) + şişirme + keepout (`config/detour.yaml`). Ana global costmap ve K21 değişmez. Ayak izi, şişirme ve planlayıcı ana yığınla aynı (`test_config.py`).
+- **Lifecycle manager'da:** yönetici yok; düğüm yapılandırılmamış bekler. Devre dışıyken engel katmanı `/scan`'e abone değil (ölçüldü: açılış, configure ve deactivate sonrası abone 0; yalnız active iken 1).
+- **Manager:** BLOCKED `dodge_after_s` (8 s) sürerse `nodes/detour_client.py`: configure (ilk seferde) → costmap temizle → activate → 1 s bekle → yol iste → deactivate. Yol kalan yolun 3 katından ve +15 m'den kısaysa izlenir (`core/detour.py`), değilse beklenir; `blocked_timeout_s` sonra eski yeniden plan. Bekleyiş başına bir istek, hedef başına 3 dolaşma, asansör profilinde yok. `dodge_after_s: 0` kapatır.
+- **Donanımsız deneme:** 1 m önde ~1 m genişliğinde engel, 4 m ötede hedef: dolaşma yolu 1.23 m yana sapıyor, ilk istek (yapılandırma dahil) 1.7 s; sonra düğüm inactive, `/scan` abonesi 0.
+- **Sahada:** koridorda duran insan (dolaşmamalı ya da kısa dolaşma) ve kalıcı kutu (SAHA 3C); Cincoze'de dolaşma sırasında CPU.
 
 ## Faz 15: Dar geçit, ön oda kapısı (madde 5)
 

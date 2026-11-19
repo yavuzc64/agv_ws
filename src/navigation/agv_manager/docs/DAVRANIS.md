@@ -40,6 +40,17 @@ Sürüş sırasında konum ölçülmez. Görev takılıp RETRY'ye düşünce (co
 
 `/scan`'e yalnız bu kontrol ve açılıştaki poz kontrolü sırasında abone olunur. Robot 3 s içinde durmazsa ya da AMCL yanıt vermezse kontrol atlanır (kanıt yokken görev durdurulmaz). Eşik TAHMİN; doğru pozdaki tipik uyum günlükteki "konum kontrolu: uyum %.." satırlarından okunur.
 
+## Engelden dolaşma
+
+Monitör robotu durdurdu ve engel `dodge_after_s` (8 s) kalkmadıysa:
+
+1. Ayrı dolaşma planlayıcısı (`/detour/detour_planner`, kendi costmap'i: statik harita + lidar engel + şişirme) etkinleştirilir, costmap'i temizlenir, 1 s taramalar işlenir.
+2. Hedefe yol istenir ve planlayıcı yeniden kapatılır. Kapalıyken `/scan`'e abone değildir; normal sürüşte maliyet yok.
+3. Yol, robottan hedefe kalan eski yolun 3 katından ve +15 m'den kısaysa izlenir; değilse beklenir (geçen insan için koridorun öbür ucundan dolaşılmaz).
+4. Bekleyiş başına bir istek, hedef başına en fazla 3 dolaşma. Asansör profilinde dolaşma yok. `blocked_timeout_s` (30 s) dolarsa eskisi gibi yeniden plan.
+
+Kapatmak: `manager.yaml` `dodge_after_s: 0.0` (detour grubu da listeden çıkarılabilir).
+
 ## Açılış
 
 Kayıtlı poz (aynı kat ve harita, 10 günden yeni, tarama o pozda %20 oturuyor) varsa kendisi verilir; yoksa `message` "baslangic pozu bekleniyor" der: RViz 2D Pose Estimate. Navigasyon AMCL pozu gelince kendiliğinden açılır.

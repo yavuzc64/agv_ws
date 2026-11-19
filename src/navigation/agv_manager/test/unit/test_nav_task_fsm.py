@@ -282,3 +282,42 @@ def test_suspend_during_relocalize_turn() -> None:
     fsm.handle(Event.LOC_LOST, 2.0)
     fsm.handle(Event.LOC_LOST, 3.0)
     assert fsm.handle(Event.SUSPEND, 4.0) == [Action.CANCEL_RECOVERY, Action.SET_PROFILE_NAV]
+
+
+def _blocked_with_dodge(**overrides) -> NavTaskFsm:
+    """Dolasma acik (8 s), monitor durdurmus bir makine dondurur."""
+    fsm = _following(TaskConfig(dodge_after_s=8.0, **overrides))
+    fsm.handle(Event.MONITOR_STOPPED, 0.0)
+    return fsm
+
+
+def test_dodge_requests_once_then_follows_detour() -> None:
+    """Engel 8 s kalkmazsa bir kez yol istenir; kabul edilen yol izlenir."""
+    fsm = _blocked_with_dodge()
+    assert fsm.handle(Event.TICK, 7.0) == []
+    assert fsm.handle(Event.TICK, 8.0) == [Action.REQUEST_DETOUR]
+    assert fsm.handle(Event.TICK, 9.0) == []
+    assert fsm.handle(Event.DETOUR_OK, 10.0) == [Action.CANCEL_FOLLOW, Action.START_FOLLOW]
+    assert fsm.state is TaskState.FOLLOW and fsm.detour_count == 1
+
+
+def test_failed_detour_keeps_waiting_until_blocked_timeout() -> None:
+    """Yol yoksa beklenir; blocked_timeout_s dolunca eskisi gibi yeniden plan."""
+    fsm = _blocked_with_dodge(blocked_timeout_s=30.0)
+    fsm.handle(Event.TICK, 8.0)
+    assert fsm.handle(Event.DETOUR_FAILED, 9.0) == []
+    assert fsm.state is TaskState.BLOCKED
+    assert fsm.handle(Event.TICK, 31.0) == [Action.CANCEL_FOLLOW]
+    assert fsm.state is TaskState.RETRY
+
+
+def test_dodge_disabled_and_limit() -> None:
+    """dodge_after_s 0 ise istenmez; hedef basina sinir asilinca istenmez."""
+    fsm = _following()
+    fsm.handle(Event.MONITOR_STOPPED, 0.0)
+    assert fsm.handle(Event.TICK, 20.0) == []
+    fsm = _blocked_with_dodge(max_detours=1)
+    fsm.handle(Event.TICK, 8.0)
+    fsm.handle(Event.DETOUR_OK, 9.0)
+    fsm.handle(Event.MONITOR_STOPPED, 10.0)
+    assert fsm.handle(Event.TICK, 20.0) == []

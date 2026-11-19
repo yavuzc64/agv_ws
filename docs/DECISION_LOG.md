@@ -360,3 +360,9 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
 - **Karar (kullanıcı):** `pose_restore_min_match` 0.5 → 0.2. Sahada insanlar ve yeni eşyalar taramanın büyük kısmını kapattığında kayıtlı poz reddediliyordu.
 - **Ölçülen sınır (birim testi, 4×4 m oda):** doğru pozda ışınların %75'i haritada olmayan nesneye çarpsa da uyum %25 (kabul). 0.6 rad dönmüş poz %12 ve çapraz kayma %15 ile reddedilir. Bir eksen boyunca 0.2–0.8 m kayma ise %44–49 verir: paralel duvarlar oturmaya devam eder. Koridor boyunca itilen robotu ne %50 ne %20 ayırır; bu kayma AMCL'nin 0.2 m başlangıç belirsizliğiyle de düzelmez.
 - **Sonuç:** eşik yanlış dönüşü ve çaprazı yakalar, koridor yönünü yakalamaz. Kalıcı çözüm sürüş sırasında lokalizasyon sağlığı ve yerel arama (CustomNav v3 Faz 13).
+
+### K24. Engelden dolaşma ayrı ve normalde kapalı bir planlayıcıyla (`CustomNav` branch'i, 2026-11-19)
+- **Karar (kullanıcı, B seçeneği):** ana global costmap'e canlı engel katmanı eklenmez (K21 geçerli). Dolaşma için ayrı `/detour/detour_planner` (`navigation/detour.launch.py`, `config/detour.yaml`) agv_manager'ın `detour` grubu olarak açılır; lifecycle yöneticisi yoktur.
+- **Maliyet:** devre dışıyken engel katmanı `/scan`'e abone değildir (ölçüldü). Planlayıcı yalnız BLOCKED `dodge_after_s` (8 s) sonra etkinleşir, yol verir ve kapanır (~1–2 s).
+- **Kabul:** yol, kalan eski yolun 3 katından ve +15 m'den kısa olmalı; aksi halde beklenir. Asansör profilinde dolaşma yok. `dodge_after_s: 0` kapatır.
+- **Reddedilenler:** A (ana costmap'e engel katmanı: sürekli tarama işleme, tüm planlar geçici engelleri görür), C (ayrı paket: daha çok dosya).

@@ -75,6 +75,16 @@ ros2 bag record -o donus_$(date +%m%d_%H%M) /scan /tf /tf_static /amcl_pose /odo
 | 3B.2 | Doğru pozda yolun önüne kalıcı kutu koy (BLOCKED süresi dolsun) | günlükte "konum kontrolu: uyum %..": doğru pozdaki tipik uyum (eşik ayarı için) | |
 | 3B.3 | RViz 2D Pose Estimate ile pozu 0.3 m / 15° yanlış ver, hedefe gönder; yol bulunamaz ya da takılır | RETRY'de kontrol → RELOCALIZE (kırmızı+yeşil), "yerel arama ... poz verildi", yeniden plan | |
 | 3B.4 | Pozu 1.5 m yanlış ver (arama penceresi dışı) | arama yetersiz → 90° dönüş adımları, her adımdan sonra durup arama; düzelmezse HELP | |
+## 3C. Engelden dolaşma (Faz 14)
+
+| # | Adım | Beklenen | ✔ |
+|---|---|---|---|
+| 3C.1 | Yolun ortasına kalıcı kutu koy | monitör durdurur; 8 s sonra "dolasma yolu isteniyor", yol kutunun yanından; robot dolaşıp hedefe gider | |
+| 3C.2 | Kutu koridoru tamamen kapatsın | "dolasma yolu bulunamadi; bekleniyor"; 30 s sonra eski yeniden plan | |
+| 3C.3 | Koridorda bir insan 3–5 s durup geçsin | dolaşma istenmez (8 s dolmadan kalkar) | |
+| 3C.4 | Dolaşma sırasında `ros2 topic info /scan` ve `top` | dolaşma dışında `/detour/...` abone değil; CPU artışı yalnız istek anında | |
+| 3C.5 | `/agv_manager/elevator_goal` ile hedef, önüne kutu | dolaşma yapılmaz, beklenir | |
+
 ## 4. Takılma tespiti (motion_health; kurtarma kapalı)
 
 | # | Adım | Beklenen | ✔ |

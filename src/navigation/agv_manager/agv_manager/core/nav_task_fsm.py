@@ -61,6 +61,8 @@ class Event(Enum):
     RESUME = 'resume'
     LOC_LOST = 'loc_lost'      # durgun konum kontrolu: tarama haritaya oturmuyor
     LOC_OK = 'loc_ok'          # durgun konum kontrolu: oturuyor (ya da olculemedi)
+    DETOUR_OK = 'detour_ok'          # dolasma yolu bulundu ve kabul edildi (dugum yolu sakladi)
+    DETOUR_FAILED = 'detour_failed'  # yol yok, cok uzun ya da dolasma yapilamaz
 
 
 class Action(Enum):
@@ -76,6 +78,7 @@ class Action(Enum):
     CALL_HELP = 'call_help'
     CHECK_LOCALIZATION = 'check_localization'   # robot durunca bir kez olc
     RELOCALIZE_SEARCH = 'relocalize_search'     # olc; oturmuyorsa yerel ara, bulunursa yeniden olc
+    REQUEST_DETOUR = 'request_detour'           # dolasma planlayicisindan yol iste
 
 
 class RecoverReason(IntEnum):
@@ -112,6 +115,8 @@ class TaskConfig:
         max_relocalizations: Bir hedef icin en fazla yeniden konumlanma; asilirsa yardim cagrilir.
         max_relocalize_turns: Bir yeniden konumlanmada en fazla donus adimi (agv_recovery).
         relocalize_timeout_s: Yeniden konumlanmanin en uzun suresi [s]; dolunca yardim cagrilir.
+        dodge_after_s: Engel bu kadar kalkmazsa dolasma yolu istenir [s]; 0 ise dolasma kapali.
+        max_detours: Bir hedef icin en fazla dolasma.
     """
 
     blocked_timeout_s: float = 30.0
@@ -125,6 +130,8 @@ class TaskConfig:
     max_relocalizations: int = 3
     max_relocalize_turns: int = 4
     relocalize_timeout_s: float = 120.0
+    dodge_after_s: float = 0.0
+    max_detours: int = 3
 
 
 class NavTaskFsm:
@@ -154,6 +161,8 @@ class NavTaskFsm:
         self.relocalize_turns = 0
         self.is_relocalize_turning = False
         self.is_localization_checked = False
+        self.detour_count = 0
+        self.is_detour_requested = False
         self.message = ''
         self._entered_s = 0.0
 
@@ -228,6 +237,7 @@ class NavTaskFsm:
         self.retry_count = 0
         self.turnaround_count = 0
         self.relocalize_count = 0
+        self.detour_count = 0
         self._enter(TaskState.PLAN, now_s, 'yeni hedef')
         return actions + [Action.REQUEST_PLAN]
 
@@ -355,6 +365,7 @@ class NavTaskFsm:
         if event is Event.FOLLOW_FAILED:
             return self._retry(now_s, 'controller hata verdi')
         if event is Event.MONITOR_STOPPED:
+            self.is_detour_requested = False
             self._enter(TaskState.BLOCKED, now_s, 'engel: monitor durdurdu')
             return []
         if event is Event.STUCK_DETECTED:
@@ -470,7 +481,7 @@ class NavTaskFsm:
         return [Action.CANCEL_FOLLOW, Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
 
     def _in_blocked(self, event: Event, now_s: float) -> List[Action]:
-        """BLOCKED durumu: engel kalkarsa kesintisiz devam, sure dolarsa yeniden plan.
+        """BLOCKED: engel kalkarsa devam; dodge_after_s'de dolasma, sure dolarsa yeniden plan.
 
         Args:
             event: Gelen olay.
@@ -489,9 +500,29 @@ class NavTaskFsm:
             return self._retry(now_s, 'controller hata verdi')
         if event is Event.BOXED_IN:
             return self._on_boxed_in(now_s)
+        if event is Event.DETOUR_OK:
+            self.detour_count += 1
+            self._enter(TaskState.FOLLOW, now_s, f'engelden dolasiliyor ({self.detour_count})')
+            return [Action.CANCEL_FOLLOW, Action.START_FOLLOW]
+        if event is Event.TICK and self._is_dodge_due(now_s):
+            self.is_detour_requested = True
+            return [Action.REQUEST_DETOUR]
         if event is Event.TICK and now_s - self._entered_s > self.config.blocked_timeout_s:
             return [Action.CANCEL_FOLLOW] + self._retry(now_s, 'engel kalkmadi')
         return []
+
+    def _is_dodge_due(self, now_s: float) -> bool:
+        """Engel dodge_after_s boyunca kalkmadi ve bu bekleyiste dolasma henuz istenmedi mi.
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Dolasma istenecekse True.
+        """
+        return (self.config.dodge_after_s > 0.0 and not self.is_detour_requested
+                and self.detour_count < self.config.max_detours
+                and now_s - self._entered_s >= self.config.dodge_after_s)
 
     def _in_retry(self, event: Event, now_s: float) -> List[Action]:
         """RETRY durumu: robot durur; konum kontrolu ve bekleme bitince yeniden plan.

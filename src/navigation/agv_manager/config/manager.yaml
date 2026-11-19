@@ -7,7 +7,7 @@
 # "TAHMIN" degerler olcume dayanmaz, sahada ayarlanir.
 agv_manager:
   ros__parameters:
-    groups: ["drive", "lidar", "camera_imu", "description", "localization", "navigation"]
+    groups: ["drive", "lidar", "camera_imu", "description", "localization", "navigation", "detour"]
 
     # MOTOR: surucu, kol, twist_mux ve PLC. Hiz tavani normal_speed 0.40 m/s (kullanici, 2026-11-18; guvenli
     # alanda ilk deneme). Surucu teker basina bu hizi asmaz; local_planner.yaml v_max ayni tutulur.
@@ -69,6 +69,17 @@ agv_manager:
       # "Navigasyon acilisi"). Sure dolarsa grup yeniden baslar.
       startup_grace_s: 600.0        # [s] baslangic pozunu vermek icin 10 dakika
       unhealthy_grace_s: 5.0        # lifecycle sorgusu 2 s'de bir; tek kacan cevap grubu dusurmesin
+      max_restarts: 3
+
+    # Engelden dolasma planlayicisi (navigation/detour.launch.py): ayri /detour/detour_planner, kendi
+    # global costmap'i (statik + lidar engel + sisirme). Lifecycle yoneticisi yok; dugum yapilandirilmamis
+    # bekler, manager yalniz dolasma gerektiginde etkinlestirir. Devre disiyken /scan'e abone degildir.
+    detour:
+      command: ["ros2", "launch", "navigation", "detour.launch.py"]
+      required_nodes: ["detour_planner"]
+      health_topics: [""]
+      lifecycle_managers: [""]
+      startup_grace_s: 20.0
       max_restarts: 3
 
     # Navigasyon acilisi: lokalizasyon hazir ve AMCL pozu gelmisse manager
@@ -154,6 +165,22 @@ agv_manager:
     relocalize_xy_std: 0.1                     # [m]
     relocalize_yaw_std: 0.05                   # [rad]
     map_frame: "map"
+
+    # Engelden dolasma (detour grubu): monitor robotu durdurdu ve engel dodge_after_s kalkmadiysa dolasma
+    # planlayicisi etkinlestirilir, costmap'i temizlenir, detour_settle_s taramalar islenir, hedefe yol
+    # istenir ve planlayici yeniden kapatilir. Yol, robottan hedefe kalan eski yolun detour_max_ratio
+    # katindan ve detour_max_extra_m fazlasindan kisaysa izlenir; degilse beklenir (gecen insan icin
+    # koridorun obur ucundan dolasilmaz). Bekleyis basina bir istek, hedef basina max_detours. Asansor
+    # profilinde dolasma yok. blocked_timeout_s (30 s) dolarsa eskisi gibi yeniden plan. 0 = kapali.
+    dodge_after_s: 8.0                         # [s] TAHMIN
+    max_detours: 3
+    detour_max_ratio: 3.0
+    detour_max_extra_m: 15.0                   # [m]
+    detour_planner_node: "/detour/detour_planner"
+    detour_clear_service: "/detour/global_costmap/clear_entirely_global_costmap"
+    detour_action: "/detour/compute_path_to_pose"
+    detour_settle_s: 1.0                       # [s] costmap 2 Hz guncellenir
+    detour_timeout_s: 15.0                     # [s] ilk istekte yapilandirma ve harita yukleme dahil
     nomotion_update_service: "/request_nomotion_update"   # AMCL
 
     # Motor gucu kesilmesi: e-stop motoru ve Roboteq surucusunu birlikte keser (kullanici, 2026-11-19).

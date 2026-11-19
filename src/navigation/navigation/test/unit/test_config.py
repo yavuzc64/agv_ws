@@ -171,3 +171,23 @@ def test_each_custom_component_has_a_config_section() -> None:
              'recovery': 'recovery.yaml'}
     for component, file_name in files.items():
         assert COMPONENT_PACKAGES[component] in _load(file_name)
+
+
+def test_detour_planner_mirrors_the_main_stack() -> None:
+    """Dolasma costmap'i ana global costmap'le ayni ayak izi, sisirme ve planlayiciyi kullanir."""
+    main = _load('nav2_params.yaml')
+    detour = _load('detour.yaml')['detour']
+    main_costmap = _costmap(main, 'global_costmap', 'global_costmap')
+    detour_costmap = detour['global_costmap']['global_costmap']['ros__parameters']
+    for key in ('footprint', 'resolution', 'global_frame', 'robot_base_frame'):
+        assert detour_costmap[key] == main_costmap[key]
+    assert detour_costmap['inflation_layer'] == main_costmap['inflation_layer']
+    assert (detour_costmap['keepout_filter']['filter_info_topic']
+            == main_costmap['keepout_filter']['filter_info_topic'])
+    assert detour_costmap['static_layer']['map_topic'] == '/map'
+    assert 'ObstacleLayer' in detour_costmap['obstacle_layer']['plugin']
+    main_planner = _parameters(main, 'planner_server')
+    detour_planner = detour['detour_planner']['ros__parameters']
+    assert detour_planner['planner_plugins'] == main_planner['planner_plugins']
+    for name in main_planner['planner_plugins']:
+        assert detour_planner[name] == main_planner[name]
