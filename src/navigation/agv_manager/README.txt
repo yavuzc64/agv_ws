@@ -15,7 +15,9 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
     ros2 launch bringup autonomy.launch.py
   Laptopta: ros2 launch bringup remote_viewer.launch.py view:=customnav
   MOTOR SÜRER: hız tavanı 0.40 m/s, rota boş, e-stop elde. Kol (R1 silahlar, Options kapatır) her
-    zaman önce gelir; kol komutu gelince görev iptal edilir, mod MANUAL olur.
+    zaman önce gelir; kol silahlanınca mod MANUAL olur, görev askıya alınır. Options ile bırakınca
+    3 s sonra hedefe yeniden planlanıp devam edilir. Askıdaki hedefi bırakmak:
+    ros2 service call /agv_manager/cancel std_srvs/srv/Trigger
   Açılış: kayıtlı poz (aynı kat ve harita, 10 günden yeni, tarama haritaya oturuyor) varsa kendisi
     verir; yoksa /agv_manager/state message "baslangic pozu bekleniyor" der: RViz 2D Pose Estimate.
     Navigasyon AMCL pozu gelince kendiliğinden açılır. Hedef: RViz 2D Goal Pose.
@@ -30,7 +32,8 @@ ARAYÜZ
 
 YAPI
   core/supervisor.py      grup durumları, sağlık kuralları, geri çekilme, deneme sınırı
-  core/nav_task_fsm.py    PLAN -> FOLLOW <-> BLOCKED -> RETRY; STUCK/BOXED_IN -> RECOVER -> SETTLE
+  core/nav_task_fsm.py    PLAN -> FOLLOW <-> BLOCKED -> RETRY; STUCK/BOXED_IN -> RECOVER -> SETTLE;
+                          MANUAL/FAULT -> SUSPENDED -> PLAN
   core/system_fsm.py      BOOT, IDLE, MANUAL, NAVIGATING, RECOVERING, HELP, FAULT
   core/nav_startup.py     navigasyon lifecycle açılış sırası (önce poz, sonra STARTUP/RESUME)
   core/pose_store.py      kat başına son poz (~/.ros/agv_manager/last_pose.json, üstüne yazılır)
@@ -43,6 +46,8 @@ TESTLER
   tarama uyumu ve lint. ROS ve donanım gerekmez.
 
 KISITLAR
+  Kol bağlantısı silahlıyken koparsa udp_teleop LINK HOLD'da sıfır yayınlar (link_hold_s -1); MANUAL
+    ve askı sürer, kol geri gelip Options'a basılana ya da suspend_max_s (600 s) dolana kadar.
   stuck_action_enabled false: motion_health'in yanlış alarm oranı bilinmeden takılma kurtarması kapalı.
   Işık renkleri TAHMİN; "far" ve "siren"in PLC karşılığı belgelenmedi.
   Kat şimdilik parametre (floor: "0"); asansör görevi yazılınca o güncelleyecek.

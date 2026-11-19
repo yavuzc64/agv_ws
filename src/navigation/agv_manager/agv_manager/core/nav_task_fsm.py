@@ -36,6 +36,7 @@ class TaskState(IntEnum):
     SETTLE = 7
     DONE = 8
     FAILED = 9
+    SUSPENDED = 10
 
 
 class Event(Enum):
@@ -55,6 +56,8 @@ class Event(Enum):
     LOCALIZED = 'localized'
     TICK = 'tick'
     CANCEL = 'cancel'
+    SUSPEND = 'suspend'
+    RESUME = 'resume'
 
 
 class Action(Enum):
@@ -78,8 +81,9 @@ class RecoverReason(IntEnum):
 
 
 ACTIVE_STATES = (TaskState.PLAN, TaskState.FOLLOW, TaskState.BLOCKED, TaskState.RETRY,
-                 TaskState.STUCK, TaskState.RECOVER, TaskState.SETTLE)
-"""Gorevin surdugu durumlar; DONE, FAILED ve NONE disindakiler."""
+                 TaskState.STUCK, TaskState.RECOVER, TaskState.SETTLE, TaskState.SUSPENDED)
+"""Gorevin surdugu durumlar; DONE, FAILED ve NONE disindakiler. Askidaki gorev de suruyor
+sayilir: hedef ve navigate_to_pose istemcisi korunur."""
 
 FOLLOWING_STATES = (TaskState.FOLLOW, TaskState.BLOCKED)
 """FollowPath action'inin acik oldugu durumlar."""
@@ -96,6 +100,7 @@ class TaskConfig:
         settle_timeout_s: Kurtarmadan sonra lokalizasyonun oturmasi icin en uzun sure [s].
         recovery_available: agv_recovery sunucusu var mi; yoksa takilmada dogrudan yardim cagrilir.
         max_turnarounds: Bir hedef icin en fazla donus kurtarmasi; asilirsa yardim cagrilir.
+        suspend_max_s: Askidaki gorevin en uzun bekleme suresi [s]; dolunca gorev iptal edilir.
     """
 
     blocked_timeout_s: float = 30.0
@@ -104,6 +109,7 @@ class TaskConfig:
     settle_timeout_s: float = 20.0
     recovery_available: bool = False
     max_turnarounds: int = 2
+    suspend_max_s: float = 600.0
 
 
 class NavTaskFsm:
@@ -151,6 +157,8 @@ class NavTaskFsm:
             return self._on_goal(now_s)
         if event is Event.CANCEL:
             return self._on_cancel(now_s)
+        if event is Event.SUSPEND:
+            return self._on_suspend(now_s)
         handler = {
             TaskState.PLAN: self._in_plan,
             TaskState.FOLLOW: self._in_follow,
@@ -158,6 +166,7 @@ class NavTaskFsm:
             TaskState.RETRY: self._in_retry,
             TaskState.RECOVER: self._in_recover,
             TaskState.SETTLE: self._in_settle,
+            TaskState.SUSPENDED: self._in_suspended,
         }.get(self.state)
         return handler(event, now_s) if handler else []
 
@@ -214,6 +223,40 @@ class NavTaskFsm:
         actions = self._stop_actions()
         self._enter(TaskState.NONE, now_s, 'gorev iptal edildi')
         return actions
+
+    def _on_suspend(self, now_s: float) -> List[Action]:
+        """Suren gorevi askiya alir (kol devraldi ya da surec grubu ariza verdi).
+
+        Hedef ve sayaclar korunur; acik action'lar kapatilir. Zaten askidaysa bir sey yapilmaz.
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Acik action'lari kapatan eylemler.
+        """
+        if not self.is_active or self.state is TaskState.SUSPENDED:
+            return []
+        actions = self._stop_actions()
+        self._enter(TaskState.SUSPENDED, now_s, 'gorev askiya alindi')
+        return actions
+
+    def _in_suspended(self, event: Event, now_s: float) -> List[Action]:
+        """SUSPENDED durumu: devam olayinda mevcut pozdan yeniden plan, sure dolarsa iptal.
+
+        Args:
+            event: Gelen olay.
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        if event is Event.RESUME:
+            self._enter(TaskState.PLAN, now_s, 'gorev surduruluyor, yeniden plan')
+            return [Action.REQUEST_PLAN]
+        if event is Event.TICK and now_s - self._entered_s > self.config.suspend_max_s:
+            self._enter(TaskState.NONE, now_s, 'askidaki gorev zaman asimiyla iptal edildi')
+        return []
 
     def _fail(self, now_s: float, message: str, needs_help: bool) -> List[Action]:
         """Gorevi basarisiz bitirir.

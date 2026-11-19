@@ -16,7 +16,8 @@
 
 from agv_manager.core.nav_task_fsm import TaskState
 from agv_manager.core.peripherals import PeripheralTable
-from agv_manager.core.system_fsm import Mode, SystemFsm, SystemInputs
+from agv_manager.core.system_fsm import (
+    BLOCKING_MODES, Mode, SUSPENDING_MODES, SystemFsm, SystemInputs)
 import pytest
 
 
@@ -82,3 +83,17 @@ def test_peripheral_table_needs_every_mode() -> None:
     del lights['fault']
     with pytest.raises(ValueError):
         PeripheralTable(lights, {})
+
+
+def test_manual_and_fault_suspend_help_and_boot_cancel() -> None:
+    """Kol ve grup arizasi gorevi askiya alir; yardim ve acilis iptal eder."""
+    assert set(SUSPENDING_MODES) == {Mode.MANUAL, Mode.FAULT}
+    assert set(SUSPENDING_MODES) <= set(BLOCKING_MODES)
+
+
+def test_suspended_task_shows_navigating_after_manual() -> None:
+    """Kol birakilinca askidaki gorev NAVIGATING gosterir (devam beklenirken)."""
+    fsm = SystemFsm()
+    fsm.update(_inputs())
+    assert fsm.update(_inputs(teleop=True, task=TaskState.SUSPENDED)) is Mode.MANUAL
+    assert fsm.update(_inputs(task=TaskState.SUSPENDED)) is Mode.NAVIGATING

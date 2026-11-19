@@ -121,9 +121,15 @@ agv_manager:
     # goruldugu acidan sonra 100 derece, en fazla 180 derece. Sonra yeniden planlanir.
     boxed_in_recovery_enabled: true
     max_turnarounds: 2                         # bir hedefte bundan fazla kose kilidi olursa yardim cagrilir
-    # Kol komutu geldikten sonra bu kadar sure MANUAL kalinir ve otonom gorev iptal edilir; gorev
-    # kendiliginden surmez, yeni hedef gerekir.
+    # Kol komutu geldikten sonra bu kadar sure MANUAL kalinir. Gorev iptal edilmez, askiya alinir
+    # (SUSPENDED): hedef ve navigate_to_pose istemcisi korunur. Kol silahliyken udp_teleop sifir
+    # yayinladigi icin MANUAL kol birakilana (Options ile disarm ya da baglanti kaybi) kadar surer.
+    # Konu manual_resume_delay_s boyunca susunca mevcut pozdan yeniden planlanip hedefe devam edilir.
+    # Surec grubu arizasi (FAULT) da gorevi askiya alir; HELP ve BOOT iptal eder.
+    # Askidaki gorevi birakmak: ros2 service call /agv_manager/cancel std_srvs/srv/Trigger
     teleop_hold_s: 2.0                         # [s]
+    manual_resume_delay_s: 3.0                 # [s] teleop_hold_s'den uzun olmali
+    suspend_max_s: 600.0                       # [s] dolarsa askidaki gorev iptal edilir
     lifecycle_poll_s: 2.0                      # [s]
 
     # Cevre birimleri: komutlar yalniz manager'dan gider. Isik adlari plc_driver'inkilerdir

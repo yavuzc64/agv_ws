@@ -27,7 +27,8 @@ Durum izleme: `ros2 topic echo /agv_manager/state --field message`.
 | 1.3 | Robotu kapalıyken 1–2 m it, yeniden aç | "tarama kayitli poza uymuyor" ve RViz'den poz beklenir. Uyum oranı günlükte; eşik %20 (K23); yalnız koridor boyunca itme fark edilmeyebilir | |
 | 1.4 | `~/.ros/agv_manager/last_pose.json` | tek kayıt (kat "0"), sürüş boyunca boyutu büyümez | |
 | 1.5 | Lidar kablosunu çek (ya da `urg_node`'u öldür) | lidar grubu UNHEALTHY → yeniden açılır; mod FAULT, görev iptal | |
-| 1.6 | Kol R1 ile silahla | mod MANUAL, kolla sürülür; R1 bırakınca 2 s sonra IDLE | |
+| 1.6 | Kol R1 ile silahla | mod MANUAL, kolla sürülür; Options ile bırakınca 2 s sonra IDLE | |
+| 1.7 | Hedefe giderken kolu R1 ile silahla, biraz sür, Options ile bırak | görev `SUSPENDED`, mod MANUAL; bırakınca 3 s sonra yeniden plan ve hedefe devam. `/agv_manager/cancel` askıdaki hedefi bırakır | |
 
 ## 2. Monitör (kolla değil, otonom hedefle; düşük hız)
 

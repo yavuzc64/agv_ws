@@ -162,3 +162,54 @@ def test_new_goal_resets_turnaround_count() -> None:
     fsm.handle(Event.BOXED_IN, 1.0)
     fsm.handle(Event.GOAL, 2.0)
     assert fsm.turnaround_count == 0
+
+
+def test_suspend_cancels_follow_and_resume_replans() -> None:
+    """Askiya alma izlemeyi keser, sayaclari korur; devam mevcut pozdan yeniden plan ister."""
+    fsm = _following()
+    fsm.handle(Event.FOLLOW_FAILED, 1.0)
+    fsm.handle(Event.TICK, 5.0)
+    fsm.handle(Event.PLAN_OK, 5.0)
+    assert fsm.handle(Event.SUSPEND, 6.0) == [Action.CANCEL_FOLLOW]
+    assert fsm.state is TaskState.SUSPENDED and fsm.is_active
+    assert fsm.handle(Event.SUSPEND, 7.0) == []
+    assert fsm.handle(Event.FOLLOW_DONE, 7.0) == []
+    assert fsm.handle(Event.RESUME, 20.0) == [Action.REQUEST_PLAN]
+    assert fsm.state is TaskState.PLAN and fsm.retry_count == 1
+
+
+def test_suspend_during_recovery_restores_nav_profile() -> None:
+    """Kurtarma sirasinda askiya alma manevrayi keser ve monitoru nav profiline dondurur."""
+    fsm = _following(TaskConfig(recovery_available=True))
+    fsm.handle(Event.BOXED_IN, 1.0)
+    assert fsm.handle(Event.SUSPEND, 2.0) == [Action.CANCEL_RECOVERY, Action.SET_PROFILE_NAV]
+    assert fsm.state is TaskState.SUSPENDED
+
+
+def test_suspend_times_out_to_none() -> None:
+    """Askidaki gorev suspend_max_s dolunca iptal edilir."""
+    fsm = _following(TaskConfig(suspend_max_s=60.0))
+    fsm.handle(Event.SUSPEND, 0.0)
+    fsm.handle(Event.TICK, 59.0)
+    assert fsm.state is TaskState.SUSPENDED
+    fsm.handle(Event.TICK, 61.0)
+    assert fsm.state is TaskState.NONE and not fsm.is_active
+
+
+def test_new_goal_or_cancel_while_suspended() -> None:
+    """Askidayken yeni hedef sayaclari sifirlayip planlar; iptal gorevi birakir."""
+    fsm = _following()
+    fsm.handle(Event.FOLLOW_FAILED, 1.0)
+    fsm.handle(Event.SUSPEND, 2.0)
+    assert fsm.handle(Event.GOAL, 3.0) == [Action.REQUEST_PLAN]
+    assert fsm.retry_count == 0
+    fsm.handle(Event.SUSPEND, 4.0)
+    assert fsm.handle(Event.CANCEL, 5.0) == []
+    assert fsm.state is TaskState.NONE
+
+
+def test_suspend_ignored_without_task() -> None:
+    """Gorev yokken askiya alma bir sey yapmaz."""
+    fsm = NavTaskFsm(TaskConfig())
+    assert fsm.handle(Event.SUSPEND, 0.0) == []
+    assert fsm.state is TaskState.NONE

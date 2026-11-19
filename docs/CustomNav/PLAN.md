@@ -1,11 +1,11 @@
 # Plan: CustomNav v3
 
-> **Durum (2026-11-19):** Onaylandı. Faz 10 bitti. Önceki plan (v2, Faz 0–9): `archive/customnav_v2/PLAN.md`. Saha testleri: `SAHA_TESTLERI.md`.
+> **Durum (2026-11-19):** Onaylandı. Faz 10 ve 11 bitti. Önceki plan (v2, Faz 0–9): `archive/customnav_v2/PLAN.md`. Saha testleri: `SAHA_TESTLERI.md`.
 
 | Faz | İş | Durum |
 |---|---|---|
 | 10 | Kayıtlı poz eşiği %20 (K23) | bitti |
-| 11 | Görev askıya alma ve sürdürme (gamepad) | yapılmadı |
+| 11 | Görev askıya alma ve sürdürme (gamepad) | bitti, sahada denenecek (SAHA 1.7) |
 | 12 | Motor gücü kesilmesi: kırmızı ışık, EKF duruş kilidi, uyutma, devam | yapılmadı |
 | 13 | Lokalizasyon sağlığı, yerel arama, yerinde dönüşle yeniden konumlanma | yapılmadı |
 | 14 | Engelden dolaşma (eski Faz 8) | yapılmadı |
@@ -53,7 +53,8 @@ Bu plan altı maddeyi fazlara bölüyor. Her faz bitince özet ve commit yapıl�
 - `manager_node.on_tick`:
   - MANUAL'e girilince CANCEL yerine SUSPEND gönderilir.
   - Teleop mesajı `manual_resume_delay_s` (3 s) boyunca gelmezse, yani kol disarm edildiyse ya da bağlantı koptuysa, RESUME gönderilir.
-  - `navigate_to_pose` action hedefi askıdayken açık kalır ve geri bildirimde `suspended` görünür.
+  - `navigate_to_pose` action hedefi askıdayken açık kalır. Askı durumu `/agv_manager/state` `TASK_SUSPENDED` ile görünür (NavigateToPose geri bildiriminde durum alanı yok).
+  - Grup arızası (FAULT) da görevi askıya alır; HELP ve BOOT iptal eder. Devam şartı: kol `manual_resume_delay_s` sustu, navigasyon lifecycle aktif, planner hazır.
   - `suspend_max_s` (örneğin 600 s) dolarsa görev iptal edilir.
 - Yeni `/agv_manager/cancel` servisi: operatör askıdaki hedefi bırakabilir.
 - Faz 12 aynı SUSPEND / RESUME mekanizmasını kullanır.

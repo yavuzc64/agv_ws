@@ -15,7 +15,7 @@ gamepad_udp_sender → udp_teleop ─────── /cmd_vel_teleop ──�
 | `/cmd_vel_nav` | Twist | controller_server → monitör | monitör nav profilinde geri komutu sıfırlar |
 | `/cmd_vel_recovery` | Twist | agv_recovery → monitör | kurtarma profili: sekizgen gövde, PLC'ye yakın paylar, geri açık |
 | `/cmd_vel_auto` | Twist | monitör → twist_mux | öncelik 10, zaman aşımı 0.3 s |
-| `/cmd_vel_teleop` | Twist | udp_teleop → twist_mux, agv_manager | öncelik 100, zaman aşımı 0.2 s; tazeyse mod MANUAL |
+| `/cmd_vel_teleop` | Twist | udp_teleop → twist_mux, agv_manager | öncelik 100, zaman aşımı 0.2 s; tazeyse mod MANUAL ve görev askıya alınır (`TASK_SUSPENDED`); konu `manual_resume_delay_s` susunca görev yeniden planlanıp sürer |
 | `/cmd_vel` | Twist | twist_mux → roboteq_driver, agv_motion_health | |
 
 Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
@@ -56,6 +56,7 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | `/agv_recovery/recover` | agv_nav_msgs/Recover | agv_recovery | agv_manager |
 | `/agv_collision_monitor/set_profile` | agv_nav_msgs/SetMonitorProfile | monitör | agv_manager |
 | `/agv_manager/acknowledge` | std_srvs/Trigger | agv_manager | operatör: yardım çağrısını kapatır, FAILED grupları yeniden dener |
+| `/agv_manager/cancel` | std_srvs/Trigger | agv_manager | operatör: süren ya da askıdaki görevi bırakır (navigate_to_pose istemcisi abort alır) |
 | `/lifecycle_manager_navigation/manage_nodes` | nav2_msgs/ManageLifecycleNodes | lifecycle_manager | agv_manager (AMCL pozu gelince STARTUP, sonra RESUME) |
 | `/lifecycle_manager_*/is_active` | std_srvs/Trigger | lifecycle_manager | agv_manager (grup sağlığı) |
 

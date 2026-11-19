@@ -4,7 +4,7 @@
 # Sistem modu: robotu o an kimin surdugu ve sistemin saglikli olup olmadigi.
 uint8 MODE_BOOT = 0         # surec gruplari aciliyor
 uint8 MODE_IDLE = 1         # hazir, hedef bekliyor
-uint8 MODE_MANUAL = 2       # kol komutu taze: otonom gorev iptal edildi
+uint8 MODE_MANUAL = 2       # kol komutu taze: otonom gorev askiya alindi
 uint8 MODE_NAVIGATING = 3   # navigasyon gorevi yurutuluyor
 uint8 MODE_RECOVERING = 4   # agv_recovery manevrasi suruyor
 uint8 MODE_HELP = 5         # isik + siren, operator onayi bekleniyor
@@ -21,6 +21,7 @@ uint8 TASK_RECOVER = 6
 uint8 TASK_SETTLE = 7       # kurtarmadan sonra lokalizasyonun oturmasi bekleniyor
 uint8 TASK_DONE = 8
 uint8 TASK_FAILED = 9
+uint8 TASK_SUSPENDED = 10  # kol devraldi ya da grup arizasi: hedef korunur, mod kalkinca surer
 
 # Surec grubunun durumu (group_states elemanlari).
 uint8 GROUP_STOPPED = 0

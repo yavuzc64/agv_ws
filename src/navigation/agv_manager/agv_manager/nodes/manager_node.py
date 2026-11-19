@@ -30,7 +30,8 @@ from agv_manager.core.peripherals import PeripheralTable
 from agv_manager.core.pose_store import is_restorable, load_pose, save_pose, SavedPose
 from agv_manager.core.scan_match import LidarMount, OccupancyMatcher, scan_points_in_base
 from agv_manager.core.supervisor import GroupConfig, GroupHealth, GroupState, Supervisor
-from agv_manager.core.system_fsm import BLOCKING_MODES, Mode, SystemFsm, SystemInputs
+from agv_manager.core.system_fsm import (
+    BLOCKING_MODES, Mode, SUSPENDING_MODES, SystemFsm, SystemInputs)
 from agv_manager.nodes.process_runner import SubprocessRunner
 from agv_nav_msgs.action import Recover
 from agv_nav_msgs.msg import ManagerState, MonitorState, MotionHealth
@@ -125,7 +126,8 @@ class ManagerNode(Node):
             max_retries=self._value('max_retries'),
             retry_delay_s=self._value('retry_delay_s'),
             settle_timeout_s=self._value('settle_timeout_s'),
-            max_turnarounds=self._value('max_turnarounds')))
+            max_turnarounds=self._value('max_turnarounds'),
+            suspend_max_s=self._value('suspend_max_s')))
         self.system = SystemFsm()
         self.peripherals = PeripheralTable(
             {mode.name.lower(): self._value(f'light_{mode.name.lower()}') for mode in Mode},
@@ -213,6 +215,9 @@ class ManagerNode(Node):
         self._declare('boxed_in_recovery_enabled', True, 'Kose kilidinde donus kurtarmasi')
         self._declare('max_turnarounds', 2, 'Bir hedef icin en fazla donus kurtarmasi')
         self._declare('teleop_hold_s', 2.0, 'Son kol komutundan sonra MANUAL kalma suresi [s]')
+        self._declare('manual_resume_delay_s', 3.0,
+                      'Kol susunca askidaki gorevin surmesi icin bekleme [s]')
+        self._declare('suspend_max_s', 600.0, 'Askidaki gorevin en uzun bekleme suresi [s]')
         self._declare('lifecycle_poll_s', 2.0, 'Lifecycle yoneticisi sorgu araligi [s]')
         self._declare('navigation_group', 'navigation', 'Navigasyon surec grubu')
         self._declare('localization_group', 'localization', 'EKF surec grubu')
@@ -302,6 +307,7 @@ class ManagerNode(Node):
         self.profile_client = self.create_client(
             SetMonitorProfile, '/agv_collision_monitor/set_profile')
         self.create_service(Trigger, '~/acknowledge', self.on_acknowledge)
+        self.create_service(Trigger, '~/cancel', self.on_cancel)
         self.navigate_server = ActionServer(
             self, NavigateToPose, 'navigate_to_pose', execute_callback=self.execute_navigate,
             goal_callback=self.on_navigate_goal, cancel_callback=lambda _: CancelResponse.ACCEPT)
@@ -406,6 +412,22 @@ class ManagerNode(Node):
         self.supervisor.reset_failed(time.monotonic())
         return response
 
+    def on_cancel(self, _: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
+        """Operator iptali: suren ya da askidaki gorevi birakir.
+
+        Args:
+            _: Bos istek.
+            response: Doldurulacak cevap.
+
+        Returns:
+            Cevap.
+        """
+        response.success = self.task.is_active
+        if response.success:
+            self.dispatch(Event.CANCEL)
+        response.message = 'gorev iptal edildi' if response.success else 'suren gorev yok'
+        return response
+
     # ---------------------------------------------------------------- gorev
 
     def start_goal(self, pose: PoseStamped, controller_id: str, goal_checker_id: str) -> bool:
@@ -437,7 +459,7 @@ class ManagerNode(Node):
         if self.task.state is not before:
             self.get_logger().info(
                 f'gorev: {before.name} -> {self.task.state.name} ({self.task.message})')
-        if event in (Event.GOAL, Event.CANCEL):
+        if event in (Event.GOAL, Event.CANCEL, Event.SUSPEND):
             self.sequence += 1
         appliers = {
             Action.REQUEST_PLAN: self.request_plan,
@@ -896,12 +918,47 @@ class ManagerNode(Node):
             any_group_failed=self.supervisor.any_failed,
             teleop_active=now_s - self.last_teleop_s < self._value('teleop_hold_s'),
             task_state=self.task.state))
-        if mode in BLOCKING_MODES and self.task.is_active:
-            self.get_logger().warning(f'gorev iptal: mod {mode.name}')
-            self.dispatch(Event.CANCEL)
+        self._apply_mode_to_task(mode, now_s)
         self._finish_navigate_goal()
         self._publish_peripherals(mode, now_s)
         self._publish_state(mode)
+
+    def _apply_mode_to_task(self, mode: Mode, now_s: float) -> None:
+        """Modu goreve yansitir: askiya al, iptal et ya da askidaki gorevi surdur.
+
+        Args:
+            mode: Bu adimda secilen sistem modu.
+            now_s: Tekduze saat [s].
+        """
+        if not self.task.is_active:
+            return
+        if mode in SUSPENDING_MODES:
+            if self.task.state is not TaskState.SUSPENDED:
+                self.get_logger().warning(f'gorev askiya alindi: mod {mode.name}')
+                self.dispatch(Event.SUSPEND)
+            return
+        if mode in BLOCKING_MODES:
+            self.get_logger().warning(f'gorev iptal: mod {mode.name}')
+            self.dispatch(Event.CANCEL)
+            return
+        if self.task.state is TaskState.SUSPENDED and self._can_resume(now_s):
+            self.dispatch(Event.RESUME)
+
+    def _can_resume(self, now_s: float) -> bool:
+        """Askidaki gorev surdurulebilir mi: kol sustu ve navigasyon hazir.
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Surdurulebilirse True.
+        """
+        # Kol silahliyken udp_teleop sifir yayinlar; yalniz kol birakilinca (disarm ya da baglanti
+        # kaybi) konu susar. Bekleme, operatorun hemen yeniden surmesine firsat verir.
+        is_teleop_quiet = now_s - self.last_teleop_s >= self._value('manual_resume_delay_s')
+        manager = self._value('navigation_lifecycle_manager')
+        is_navigation_active = not manager or self._is_manager_active(manager, now_s)
+        return is_teleop_quiet and is_navigation_active and self.plan_client.server_is_ready()
 
     def _feed_task_events(self, now_s: float) -> None:
         """Monitor, takilma ve lokalizasyon bilgisini gorev olaylarina cevirir.

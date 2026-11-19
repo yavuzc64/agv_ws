@@ -33,7 +33,11 @@ class Mode(IntEnum):
 
 
 BLOCKING_MODES = (Mode.BOOT, Mode.MANUAL, Mode.HELP, Mode.FAULT)
-"""Otonom gorevin yurutulemedigi modlar: suren gorev iptal edilir, yeni hedef reddedilir."""
+"""Otonom gorevin yurutulemedigi modlar: yeni hedef reddedilir."""
+
+SUSPENDING_MODES = (Mode.MANUAL, Mode.FAULT)
+"""Suren gorevin iptal edilmeyip askiya alindigi modlar; mod kalkinca gorev surer.
+Diger engelleyici modlarda (BOOT, HELP) gorev iptal edilir."""
 
 
 @dataclass
