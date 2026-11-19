@@ -225,7 +225,7 @@ class ManagerNode(Node):
         self._declare('pose_save_period_s', 2.0, 'Poz kayit araligi [s]')
         self._declare('floor', '0', 'Su anki kat; poz kaydi kat basina tutulur')
         self._declare('pose_restore_max_age_s', 864000.0, 'Kayitli pozun en fazla yasi [s]')
-        self._declare('pose_restore_min_match', 0.5,
+        self._declare('pose_restore_min_match', 0.2,
                       'Kayitli pozda tarama noktalarinin haritaya oturmasi gereken en kucuk oran')
         self._declare('pose_match_tolerance_m', 0.10, 'Noktanin dolu hucreye uzakligi [m]')
         self._declare('map_topic', '/map', 'Harita konusu (transient_local)')

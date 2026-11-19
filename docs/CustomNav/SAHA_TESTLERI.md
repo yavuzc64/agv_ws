@@ -24,7 +24,7 @@ Durum izleme: `ros2 topic echo /agv_manager/state --field message`.
 |---|---|---|---|
 | 1.1 | İlk açılış, kayıt dosyası yok | message "baslangic pozu bekleniyor"; 2D Pose Estimate sonrası navigasyon kendiliğinden açılır, elle `manage_nodes` gerekmez | |
 | 1.2 | Robot yerinde, autonomy'yi kapatıp yeniden aç | kayıtlı poz kendiliğinden yüklenir; RViz'de tarama duvarlara oturur | |
-| 1.3 | Robotu kapalıyken 1–2 m it, yeniden aç | "tarama kayitli poza uymuyor" ve RViz'den poz beklenir. Uyum oranı günlükte; eşik (%50) gerekirse ayarlanır | |
+| 1.3 | Robotu kapalıyken 1–2 m it, yeniden aç | "tarama kayitli poza uymuyor" ve RViz'den poz beklenir. Uyum oranı günlükte; eşik %20 (K23); yalnız koridor boyunca itme fark edilmeyebilir | |
 | 1.4 | `~/.ros/agv_manager/last_pose.json` | tek kayıt (kat "0"), sürüş boyunca boyutu büyümez | |
 | 1.5 | Lidar kablosunu çek (ya da `urg_node`'u öldür) | lidar grubu UNHEALTHY → yeniden açılır; mod FAULT, görev iptal | |
 | 1.6 | Kol R1 ile silahla | mod MANUAL, kolla sürülür; R1 bırakınca 2 s sonra IDLE | |

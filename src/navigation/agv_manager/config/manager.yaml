@@ -90,7 +90,7 @@ agv_manager:
     pose_file: "~/.ros/agv_manager/last_pose.json"
     pose_save_period_s: 2.0                    # [s]
     pose_restore_max_age_s: 864000.0           # [s] 10 gun (kullanici, 2026-11-18); 0 = kapali
-    pose_restore_min_match: 0.5                # TAHMIN; insanlar ve yeni esyalar orani dusurur
+    pose_restore_min_match: 0.2                # kullanici, 2026-11-19 (K23); koridor yonundeki kaymayi ayirmaz
     pose_match_tolerance_m: 0.10               # [m] TAHMIN; harita cozunurlugu 0.05 m
     pose_restore_xy_std: 0.2                   # [m] geri yuklenen pozun belirsizligi
     pose_restore_yaw_std: 0.15                 # [rad]

@@ -147,6 +147,27 @@ def test_scan_matches_true_pose_not_shifted_pose():
     assert matcher.match_ratio(points, 1.5, 2.0, 0.6) < 0.5
 
 
+def test_cluttered_scan_passes_low_threshold_wrong_pose_fails():
+    """Isinlarin cogu haritada olmayan esyaya carpsa da dogru poz yuzde 20 esigini gecer."""
+    matcher = _room_matcher()
+    ranges, angle_min, increment = _room_scan(1.5, 2.0)
+    cluttered = [r if i % 4 == 0 else 0.8 for i, r in enumerate(ranges)]
+    points = scan_points_in_base(cluttered, angle_min, increment, 0.05, 30.0,
+                                 LidarMount(0.0, 0.0, 0.0, False))
+    assert matcher.match_ratio(points, 1.5, 2.0, 0.0) >= 0.2
+    assert matcher.match_ratio(points, 2.3, 2.0, 0.0) < 0.2
+
+
+def test_low_threshold_rejects_rotated_pose_only():
+    """Yuzde 20 esigi donmus pozu reddeder, koridor yonundeki kaymayi ayirmaz (K23)."""
+    matcher = _room_matcher()
+    ranges, angle_min, increment = _room_scan(1.5, 2.0)
+    points = scan_points_in_base(ranges, angle_min, increment, 0.05, 30.0,
+                                 LidarMount(0.0, 0.0, 0.0, False))
+    assert matcher.match_ratio(points, 1.5, 2.0, 0.6) < 0.2
+    assert matcher.match_ratio(points, 2.3, 2.0, 0.0) > 0.2
+
+
 def test_upside_down_lidar_mirrors_angles():
     """Ters monte lidarda aci isaret degistirir; gecersiz isinlar atilir."""
     upright = scan_points_in_base([1.0], 0.5, 0.0, 0.0, 10.0, LidarMount(0.25, 0.0, 0.0, False))
