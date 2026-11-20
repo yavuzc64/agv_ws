@@ -174,3 +174,23 @@ def yaw_from_quaternion(z: float, w: float) -> float:
         Yaw [rad].
     """
     return 2.0 * math.atan2(z, w)
+
+
+def pgm_to_grid(pgm: bytes) -> Tuple[int, int, list]:
+    """grid_to_pgm'in urettigi ikili PGM'yi doluluk izgarasina geri cevirir.
+
+    Args:
+        pgm: P5 dosya baytlari (genislik, yukseklik, 255, ardindan piksel verisi).
+
+    Returns:
+        (genislik, yukseklik, satir sirali doluluk); 0 bos, 100 dolu, -1 bilinmiyor.
+    """
+    fields = pgm.split(None, 4)
+    width, height = int(fields[1]), int(fields[2])
+    pixels = fields[4][-width * height:]
+    to_occupancy = {OCCUPIED_PIXEL: 100, FREE_PIXEL: 0}
+    data = []
+    for row in range(height - 1, -1, -1):
+        line = pixels[row * width:(row + 1) * width]
+        data.extend(to_occupancy.get(pixel, -1) for pixel in line)
+    return width, height, data

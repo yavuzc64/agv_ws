@@ -16,6 +16,15 @@ Visualization Manager:
       Cell Size: 1
       Plane Cell Count: 40
     - Class: rviz_default_plugins/Map
+      Name: Map (resume preview)
+      Enabled: true
+      Topic:
+        Value: /resume_map
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+      Alpha: 0.6
+      Color Scheme: map
+    - Class: rviz_default_plugins/Map
       Name: Map (slam_toolbox)
       Enabled: true
       Topic:

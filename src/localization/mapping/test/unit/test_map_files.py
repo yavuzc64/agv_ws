@@ -18,8 +18,8 @@ from datetime import datetime
 import os
 
 from mapping.map_files import (find_latest_posegraph, grid_digest, grid_to_pgm,
-                               map_base_name, map_yaml_text, session_directory, write_map,
-                               yaw_from_quaternion)
+                               map_base_name, map_yaml_text, pgm_to_grid, session_directory,
+                               write_map, yaw_from_quaternion)
 
 
 def test_pgm_flips_rows_and_maps_values() -> None:
@@ -65,3 +65,9 @@ def test_find_latest_posegraph_needs_data_pair(tmp_path) -> None:
     assert find_latest_posegraph(str(tmp_path)) == str(day / 'map_2')
     assert find_latest_posegraph(str(tmp_path / 'yok')) is None
     assert abs(yaw_from_quaternion(0.0, 1.0)) < 1e-9
+
+
+def test_pgm_round_trip() -> None:
+    """Yazilip geri okunan izgara dolu, bos ve bilinmeyeni korur."""
+    data = [0, 100, -1, 100, 0, -1]
+    assert pgm_to_grid(grid_to_pgm(3, 2, data)) == (3, 2, data)
