@@ -337,7 +337,7 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
 
 ### K20. Eski navigasyon planları, demolar ve iskeletler arşivlendi (2026-11-16)
 - Eski planlar, `slam_demo`, `mission_manager`, `elevator`, `navigation` iskeletleri ve geri gitmeyen BT `archive/nav2_archive/` altına taşındı (`COLCON_IGNORE`). Eski navigasyon kararları K16–K19 ve açık iş 11: `archive/nav2_archive/DECISION_LOG_eski_navigasyon.md`. Bu kararlar geçersizdir; navigasyon `docs/CustomNav/local_planner_design.md` ile baştan yazılıyor (K21).
-- Haritalama artık `localization.launch.py slam:=true` + elle sürüşle yapılır; kolun duraklatma profili `/mapping/state` yayınlayan olmadığı için devre dışı.
+- Haritalama artık `localization.launch.py slam:=true` + elle sürüşle yapılır; kolun duraklatma profili `/mapping/state` yayınlayan olmadığı için devre dışı.  Güncelleme (2026-11-20, K25): `mapping` paketi köprüyü geri getirdi.
 
 ### K21. Yeni navigasyon mimarisi ve sahiplik (`CustomNav` branch'i, 2026-11-16)
 - **Kaynak:** `docs/CustomNav/local_planner_design.md` (kullanıcı). Arayüz sözleşmesi: `src/navigation/navigation/docs/ARAYUZ.md`.
@@ -366,3 +366,8 @@ Bu tablodan önceki "commit'lenmemiş" listesindeki dosyalar `6ced6a6` ve sonras
 - **Maliyet:** devre dışıyken engel katmanı `/scan`'e abone değildir (ölçüldü). Planlayıcı yalnız BLOCKED `dodge_after_s` (8 s) sonra etkinleşir, yol verir ve kapanır (~1–2 s).
 - **Kabul:** yol, kalan eski yolun 3 katından ve +15 m'den kısa olmalı; aksi halde beklenir. Asansör profilinde dolaşma yok. `dodge_after_s: 0` kapatır.
 - **Reddedilenler:** A (ana costmap'e engel katmanı: sürekli tarama işleme, tüm planlar geçici engelleri görür), C (ayrı paket: daha çok dosya).
+
+### K25. `mapping` paketi: kolla duraklat/devam, aralıklı kayıt, kayıttan devam (2026-11-20)
+- **Karar:** `src/localization/mapping/` (ament_python) üç düğüm taşır: `mapping_pause` (arşivdeki slam_demo köprüsünün aynısı; kare/yuvarlak + `/mapping/state`), `map_autosave` (değişmişse her 60 sn `maps/YYYY-MM-DD/map_HHMMSS.{pgm,yaml,posegraph,data}`, `/mapping/save`) ve `map_resume` (RViz 2D Pose Estimate ile `deserialize_map` START_AT_GIVEN_POSE; aynı grafa devam). `localization.launch.py slam:=true` hepsini açar; `resume:=latest|yol` ve `save_interval` argümanları `full_stack`'ten geçer. `slam_demo` arşivde kalır (geri döndürülmedi, kullanıcı onayı).
+- **Neden kendi PGM yazımı:** slam_toolbox `save_map` servisi zaman aşımına uğradı (slam_toolbox.yaml notu); map_saver_cli ayrı süreç ve her kayıtta yeni `/map` aboneliği ister. `/map`'i dinleyip nav2 ile aynı trinary biçimde yazmak ve değişmeyeni atlamak daha ucuz.
+- **Açık:** gerçek slam_toolbox ile serialize/deserialize ve kare/yuvarlak tuşları donanımda denenmedi. Kılavuz: `docs/HARITALAMA_KILAVUZU.md`.

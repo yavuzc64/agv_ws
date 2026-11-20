@@ -20,7 +20,7 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
     --packages-select gamepad_udp_sender bringup
   Robot terminali: export ROS_DOMAIN_ID=42; source ~/agv_ws/install/setup.bash
   Elle sürüş: ros2 launch bringup manual_drive.launch.py gamepad:=true (motor sürer: e-stop elde)
-  Haritalama profili (kare/yuvarlak): köprüsü slam_demo ile arşivlendi (K20); şu an /mapping/state yayınlayan yok.
+  Haritalama profili (kare/yuvarlak): köprü artık `mapping` paketindeki mapping_pause (localization slam:=true ile açılır); kılavuz docs/HARITALAMA_KILAVUZU.md.
 
 ARAYÜZ
   /dev/input/event*    evdev               girdi; kol ve hareket sensörü, ada ve MAC'e göre bulunur

@@ -13,6 +13,8 @@ HIZLI BAŞLANGIÇ
   ros2 launch localization localization.launch.py slam:=false use_sim_time:=true   # bag oynatırken
   ros2 launch localization localization.launch.py slam:=false adaptive:=true       # + patinaj kapısı
   ros2 launch localization localization.launch.py ekf:=false         # yalnız SLAM (sürücü odom_tf:=true)
+  ros2 launch localization localization.launch.py resume:=latest     # eski kayıttan devam (RViz 2D Pose Estimate)
+  slam:=true iken `mapping` paketinin düğümleri de açılır (kol duraklat/devam, aralıklı kayıt); kılavuz docs/HARITALAMA_KILAVUZU.md
 
 EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
   Derleme: cd ~/agv_ws && source /opt/ros/jazzy/setup.bash && colcon build --symlink-install \

@@ -12,6 +12,7 @@
   <exec_depend>description</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
+  <exec_depend>mapping</exec_depend>
   <exec_depend>nav2_map_server</exec_depend>
   <exec_depend>odom_fusion</exec_depend>
   <exec_depend>robot_localization</exec_depend>

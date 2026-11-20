@@ -27,7 +27,7 @@ gamepad_udp_sender:
     color_enabled: [0, 255, 0]   # light bar RGB while driving is on
     color_boost: [160, 0, 255]   # light bar RGB while boost is held
     color_exit: [0, 0, 64]       # light bar RGB after the node exits
-    # Mapping session (only once /mapping/state has arrived; its bridge, slam_demo mapping_pause, is archived).
+    # Mapping session (only once /mapping/state has arrived; its bridge is mapping_pause in the mapping package).
     # Driving off stays color_disabled; with driving on the colour shows the mapping state.
     mapping_pause_button: BTN_WEST    # square: pause mapping (hid-playstation name, check with evtest)
     mapping_resume_button: BTN_EAST   # circle: resume mapping

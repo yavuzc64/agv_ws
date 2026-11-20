@@ -8,6 +8,7 @@ bunun icin hokuyo ve realsense de acik olmalidir.
     ros2 launch bringup full_stack.launch.py
     ros2 launch bringup full_stack.launch.py realsense:=false gamepad:=false
     ros2 launch bringup full_stack.launch.py localization:=true normal_speed:=0.4
+    ros2 launch bringup full_stack.launch.py localization:=true resume:=latest  # eski kayittan devam
 """
 import os
 
@@ -52,6 +53,16 @@ def generate_launch_description() -> LaunchDescription:
                 default_value="false",
                 description="EKF + slam_toolbox acilsin mi (odom -> base_link'i EKF yayinlar)",
             ),
+            DeclareLaunchArgument(
+                "resume",
+                default_value="",
+                description="localization: latest veya uzantisiz pose graph yolu; bos = yeni harita",
+            ),
+            DeclareLaunchArgument(
+                "save_interval",
+                default_value="60.0",
+                description="localization: harita aralikli kayit periyodu [s]",
+            ),
             _include(
                 "bringup",
                 "manual_drive.launch.py",
@@ -66,6 +77,10 @@ def generate_launch_description() -> LaunchDescription:
             _include(
                 "localization",
                 "localization.launch.py",
+                {
+                    "resume": LaunchConfiguration("resume"),
+                    "save_interval": LaunchConfiguration("save_interval"),
+                },
                 condition=IfCondition(localization),
             ),
             _include(

@@ -37,6 +37,7 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -72,6 +73,13 @@ def generate_launch_description() -> LaunchDescription:
             'slam_params_file', default_value=os.path.join(config, 'slam_toolbox.yaml'),
             description='slam_toolbox parametre dosyasi'),
         DeclareLaunchArgument(
+            'save_interval', default_value='60.0',
+            description='slam:=true iken harita aralikli kayit periyodu [s]'),
+        DeclareLaunchArgument(
+            'resume', default_value='',
+            description='Bos: yeni harita. latest veya uzantisiz pose graph yolu: o kayittan '
+                        'devam (RViz 2D Pose Estimate bekler)'),
+        DeclareLaunchArgument(
             'ekf_params_file', default_value=os.path.join(config, 'ekf.yaml'),
             description='EKF parametre dosyasi'),
         Node(
@@ -106,5 +114,32 @@ def generate_launch_description() -> LaunchDescription:
                 'use_lifecycle_manager': 'false',
             }.items(),
             condition=IfCondition(LaunchConfiguration('slam')),
+        ),
+        Node(
+            package='mapping',
+            executable='mapping_pause',
+            name='mapping_pause',
+            output='screen',
+            parameters=[sim_time],
+            condition=IfCondition(LaunchConfiguration('slam')),
+        ),
+        Node(
+            package='mapping',
+            executable='map_autosave',
+            name='map_autosave',
+            output='screen',
+            parameters=[{'save_interval': ParameterValue(
+                LaunchConfiguration('save_interval'), value_type=float)}],
+            condition=IfCondition(LaunchConfiguration('slam')),
+        ),
+        Node(
+            package='mapping',
+            executable='map_resume',
+            name='map_resume',
+            output='screen',
+            parameters=[{'posegraph': LaunchConfiguration('resume')}],
+            condition=IfCondition(PythonExpression(
+                ["'", LaunchConfiguration('slam'), "' == 'true' and '",
+                 LaunchConfiguration('resume'), "' != ''"])),
         ),
     ])
