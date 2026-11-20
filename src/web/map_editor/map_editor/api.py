@@ -24,8 +24,10 @@ Yollar:
     GET  /api/maps/<id>/revisions/<rev>            metadata + base64 piksel
     POST /api/maps/<id>/revisions  {parent, note, width, height, pixels_b64, operations,
                                     zones (istege bagli; yoksa ust revizyonunki),
+                                    waypoints (istege bagli; yoksa ust revizyonunki),
                                     edits (istege bagli; filtre/dogrulama kaydi, edits.json),
-                                    canvas (istege bagli; kirpma {x0, y0, width, height})}
+                                    canvas (istege bagli; kirpma {x0, y0, width, height}),
+                                    realign (istege bagli; {origin: [x, y], transform: [...]})}
     POST /api/maps/<id>/active     {revision}
     GET  /api/profile                              robot profili (elle kayit > Nav2 dosyasi)
     POST /api/profile/parse {yaml_text}            yuklenen Nav2 dosyasindan ham profil
@@ -47,6 +49,7 @@ from map_editor.core.pgm import GrayImage, PgmError
 from map_editor.core.profile import (
     load_profile, parse_nav2_params, ProfileError, save_profile, validate_raw)
 from map_editor.core.store import ConflictError, MapStore, NotFoundError, StoreError
+from map_editor.core.waypoints import WaypointError
 from map_editor.core.zones import ZoneError
 
 FILL_VALUES = {'free': FREE_VALUE, 'occupied': OCCUPIED_VALUE, 'unknown': UNKNOWN_VALUE}
@@ -113,7 +116,8 @@ class EditorApi:
             return ApiResponse(404, {'error': str(error)})
         except ConflictError as error:
             return ApiResponse(409, {'error': str(error)})
-        except (StoreError, MapFileError, PgmError, ZoneError, ProfileError) as error:
+        except (StoreError, MapFileError, PgmError, ZoneError, WaypointError,
+                ProfileError) as error:
             return ApiResponse(400, {'error': str(error)})
 
     def _route_get(self, path: str) -> dict:
@@ -211,6 +215,7 @@ class EditorApi:
             'meta': meta.to_dict(),
             'pixels_b64': base64.b64encode(image.pixels).decode('ascii'),
             'zones': self.store.load_zones(map_id, revision),
+            'waypoints': self.store.load_waypoints(map_id, revision),
             'edits': self.store.load_edits_summary(map_id, revision),
         }
 
@@ -255,7 +260,8 @@ class EditorApi:
             raise StoreError('operations liste veya nesne olmali')
         return self.store.save_revision(
             map_id, _require(data, 'parent', str), image, str(data.get('note', '')), operations,
-            data.get('zones'), data.get('edits'), data.get('canvas'))
+            data.get('zones'), data.get('edits'), data.get('canvas'),
+            data.get('waypoints'), data.get('realign'))
 
 
 def _parse_json(body: bytes) -> dict:

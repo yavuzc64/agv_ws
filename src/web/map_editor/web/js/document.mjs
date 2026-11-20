@@ -9,6 +9,7 @@
 
 import { Grid } from './grid.mjs';
 import { History } from './history.mjs';
+import { emptyWaypoints } from './waypoints.mjs';
 import { emptyZones, findLayer } from './zones.mjs';
 
 /** Belgenin yukleme disindaki duzenleme durumu alanlari ve ilk degerleri. */
@@ -21,6 +22,7 @@ function initialState() {
     meta: null,
     history: new History(),
     zones: emptyZones(),
+    waypoints: emptyWaypoints(),
     activeLayerId: null,
     selectedZone: null,
     draggedZone: null,
@@ -55,12 +57,13 @@ export class MapDocument {
 
   /**
    * Revizyon verisini belgeye yukler ve gecmisi sifirlar.
-   * data: {width, height, pixels (Uint8Array), meta, zones, edits}.
+   * data: {width, height, pixels (Uint8Array), meta, zones, waypoints, edits}.
    */
   load(revision, data) {
     this.grid = new Grid(data.width, data.height, data.pixels);
     this.meta = data.meta;
     this.zones = data.zones ?? emptyZones();
+    this.waypoints = data.waypoints ?? emptyWaypoints();
     this.revisionEdits = data.edits ?? null;
     this.selectedZone = null;
     this.draggedZone = null;

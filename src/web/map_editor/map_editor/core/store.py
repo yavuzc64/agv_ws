@@ -21,6 +21,7 @@ Editorun urettigi ve kullandigi her sey maps_dir altindaki tek bir klasorde duru
     map_editor/maps/<map_id>/revisions/rNNNN/   her kayit yeni bir klasor; eskisi silinmez
         map.pgm/.yaml, revision.yaml, operations.json
         zones.yaml                bolge katmanlari (map cercevesinde metre)
+        waypoints.yaml            isimli hedef / ara noktalar (PoseStamped pose duzeni)
         masks/<katman>.pgm/.yaml  her bolge katmaninin Nav2 maskesi
     map_editor/maps/<map_id>/active.yaml        etkin revizyon (editorun kaydi)
     map_editor/maps/<map_id>/map.yaml           Nav2'nin okudugu, etkin revizyona isaret eden YAML
@@ -37,6 +38,7 @@ acilista yeni yerine tasinir (rename; hicbir sey silinmez veya uzerine yazilmaz)
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -48,6 +50,7 @@ from map_editor.core.map_files import (
     load_map, MAP_IMAGE_NAME, MAP_YAML_NAME, MapMeta, save_map, trinary_labels,
     write_yaml_atomic)
 from map_editor.core.pgm import GrayImage
+from map_editor.core.waypoints import empty_waypoints, validate_waypoints
 from map_editor.core.zones import empty_zones, mask_meta, rasterize_layer, validate_zones
 import yaml
 
@@ -60,6 +63,7 @@ SOURCE_META_NAME = 'source.yaml'
 ACTIVE_NAME = 'active.yaml'
 ACTIVATION_LOG_NAME = 'activation_log.yaml'
 ZONES_NAME = 'zones.yaml'
+WAYPOINTS_NAME = 'waypoints.yaml'
 EDITS_NAME = 'edits.json'
 MAX_EDITS_BYTES = 2 * 1024 * 1024
 MASKS_DIR_NAME = 'masks'
@@ -402,9 +406,25 @@ class MapStore:
             return empty_zones()
         return validate_zones(yaml.safe_load(path.read_text(encoding='utf-8')))
 
+    def load_waypoints(self, map_id: str, revision: str) -> dict:
+        """Bir revizyonun nokta belgesini okur; yoksa bos belge verir.
+
+        Args:
+            map_id: Harita kimligi.
+            revision: raw veya rNNNN.
+
+        Returns:
+            Denetlenmis nokta belgesi.
+        """
+        path = self._revision_dir(map_id, revision) / WAYPOINTS_NAME
+        if not path.is_file():
+            return empty_waypoints()
+        return validate_waypoints(yaml.safe_load(path.read_text(encoding='utf-8')))
+
     def save_revision(self, map_id: str, parent: str, image: GrayImage, note: str,
                       operations: list | dict, zones: dict | None = None,
-                      edits: dict | None = None, canvas: dict | None = None) -> dict:
+                      edits: dict | None = None, canvas: dict | None = None,
+                      waypoints: dict | None = None, realign: dict | None = None) -> dict:
         """Duzenlenmis goruntuyu yeni bir revizyon olarak kaydeder.
 
         Ust revizyon en son revizyon degilse (baska biri arada kaydetmisse) kayit yine
@@ -422,6 +442,12 @@ class MapStore:
                 koordinatinda yeni tuvalin yeri (negatif veya tasan degerler genisletmedir).
                 Verilirse goruntu boyutu bu boyutta olmali ve origin yeniden hesaplanir;
                 dunya koordinati ayni kalir. None ise boyut ust revizyonla ayni olmali.
+            waypoints: Nokta belgesi (map cercevesinde metre, kirpmadan etkilenmez);
+                None ise ust revizyonun noktalari aynen tasinir.
+            realign: Kat hizalamasinin kalici uygulanmasi: {origin: [x, y], transform:
+                [x, y, yaw]}. Goruntu boyutu ust revizyondan farkli olabilir; yeni origin
+                istemcinin hesapladigi degerdir, transform yalniz kayit icindir. canvas ile
+                birlikte verilemez.
 
         Returns:
             Yeni revizyonun revision.yaml icerigi.
@@ -432,12 +458,21 @@ class MapStore:
         """
         meta, parent_image = self.load_revision(map_id, parent)
         zones = self.load_zones(map_id, parent) if zones is None else validate_zones(zones)
-        if canvas is not None:
+        waypoints = (self.load_waypoints(map_id, parent) if waypoints is None
+                     else validate_waypoints(waypoints))
+        if canvas is not None and realign is not None:
+            raise StoreError('canvas ve realign birlikte verilemez')
+        if realign is not None:
+            realign = self._check_realign(realign, image)
+            meta = MapMeta(resolution_m=meta.resolution_m,
+                           origin=[realign['origin'][0], realign['origin'][1], meta.origin[2]],
+                           mode=meta.mode, occupied_thresh=meta.occupied_thresh,
+                           free_thresh=meta.free_thresh)
+        elif canvas is not None:
             canvas = self._check_canvas(canvas, image)
+            meta = self._cropped_meta(meta, parent_image.height, canvas)
         elif (image.width, image.height) != (parent_image.width, parent_image.height):
             raise StoreError('goruntu boyutu ust revizyonla ayni olmali')
-        if canvas is not None:
-            meta = self._cropped_meta(meta, parent_image.height, canvas)
         note = str(note or '').strip()[:MAX_NOTE_LENGTH]
         edits_record = self._build_edits(map_id, parent, image, edits)
         if edits_record is not None and canvas is not None:
@@ -457,11 +492,15 @@ class MapStore:
             if canvas is not None:
                 record['canvas'] = {**canvas, 'parent_width': parent_image.width,
                                     'parent_height': parent_image.height}
+            if realign is not None:
+                record['realign'] = {**realign, 'parent_width': parent_image.width,
+                                     'parent_height': parent_image.height}
             staging = Path(tempfile.mkdtemp(dir=revisions_dir, prefix='.tmp-'))
             try:
                 save_map(staging, meta, image)
                 self._verify_round_trip(staging, image)
                 self._write_zones(staging, zones, meta, image)
+                write_yaml_atomic(staging / WAYPOINTS_NAME, waypoints)
                 (staging / OPERATIONS_NAME).write_text(json.dumps(operations))
                 if edits_record is not None:
                     (staging / EDITS_NAME).write_text(
@@ -472,6 +511,34 @@ class MapStore:
                 shutil.rmtree(staging, ignore_errors=True)
                 raise
         return record
+
+    @staticmethod
+    def _check_realign(realign, image: GrayImage) -> dict:
+        """Hizalama uygulama tanimini dogrular.
+
+        Args:
+            realign: Istemcinin gonderdigi {origin: [x, y], transform: [x, y, yaw]}.
+            image: Kaydedilecek goruntu.
+
+        Returns:
+            Yuvarlanmis, sonlu sayilardan olusan temiz tanim.
+
+        Raises:
+            StoreError: Alanlar eksik/sonlu degilse veya harita boyutu sinirdaysa.
+        """
+        if not isinstance(realign, dict):
+            raise StoreError('realign bir nesne olmali')
+        clean = {}
+        for key, length in (('origin', 2), ('transform', 3)):
+            value = realign.get(key)
+            if (not isinstance(value, list) or len(value) != length
+                    or not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                               and math.isfinite(v) for v in value)):
+                raise StoreError('realign.%s %d sonlu sayidan olusan liste olmali' % (key, length))
+            clean[key] = [round(float(v), 6) for v in value]
+        if image.width <= 0 or image.height <= 0 or image.width * image.height > MAX_MAP_CELLS:
+            raise StoreError('harita boyutu 1 ile %d hucre arasinda olmali' % MAX_MAP_CELLS)
+        return clean
 
     @staticmethod
     def _check_canvas(canvas, image: GrayImage) -> dict:
@@ -649,12 +716,32 @@ class MapStore:
         nav_yaml['image'] = str(relative_dir / MAP_IMAGE_NAME)
         write_yaml_atomic(map_dir / MAP_YAML_NAME, nav_yaml)
         self._write_active_masks(map_dir, revision_dir)
+        self._write_active_waypoints(map_dir, revision_dir)
         activated = _now_iso()
         write_yaml_atomic(map_dir / ACTIVE_NAME, {'revision': revision, 'activated': activated})
         log_path = map_dir / ACTIVATION_LOG_NAME
         history = yaml.safe_load(log_path.read_text()) if log_path.is_file() else None
         history = (history or []) + [{'revision': revision, 'activated': activated}]
         write_yaml_atomic(log_path, history)
+
+    @staticmethod
+    def _write_active_waypoints(map_dir: Path, revision_dir: Path) -> None:
+        """Etkin revizyonun nokta belgesini harita klasorune sabit yolla kopyalar.
+
+        Navigasyon tarafi revizyon klasorunu bilmeden <harita>/waypoints.yaml'i okur;
+        etkin revizyonda nokta yoksa eski kopya silinir.
+
+        Args:
+            map_dir: Harita klasoru.
+            revision_dir: Etkinlestirilen revizyon klasoru.
+        """
+        source = revision_dir / WAYPOINTS_NAME
+        target = map_dir / WAYPOINTS_NAME
+        if not source.is_file():
+            target.unlink(missing_ok=True)
+            return
+        document = yaml.safe_load(source.read_text(encoding='utf-8'))
+        write_yaml_atomic(target, validate_waypoints(document))
 
     @staticmethod
     def _write_active_masks(map_dir: Path, revision_dir: Path) -> None:

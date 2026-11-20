@@ -532,7 +532,6 @@ body[data-mirror="1"] .mode-banner { background: #ec4899; color: #fff; }
 body[data-mirror="1"] .mode-banner::after { content: ' · İKİ KATA BİRDEN ÇİZİM'; }
 
 /* Sec ve donustur: kendi sag paneli (arac secilince yalniz bu bolum gorunur) */
-body[data-panel="transform"] .compare-section { display: none; }
 body[data-panel="transform"] .panel-head { background: var(--accent); color: var(--accent-text); }
 .sel-intro { margin: 0 0 8px; font-size: 12px; line-height: 1.4; }
 .sel-h { margin: 14px 0 6px; font: 700 12px var(--font); letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
@@ -548,5 +547,35 @@ body[data-panel="transform"] .panel-head { background: var(--accent); color: var
 /* Sahnedeki ust uste kontrol cubugu */
 .compare-chip { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid #ec4899; border-radius: var(--radius); max-width: calc(100% - 24px); }
 .compare-chip[hidden] { display: none; }
+.compare-chip { flex-wrap: wrap; justify-content: center; }
+.compare-chip .mirror-label { display: inline-flex; align-items: center; gap: 4px; font: 12px var(--font); color: var(--text); }
+.compare-chip .mini-btn.active, .compare-section .panel-close { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
+.compare-section .panel-close { float: right; }
 .compare-chip .chip-label { font: 600 12px var(--font); color: #ec4899; }
 .compare-chip select { font: 12px var(--font); color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 3px 4px; }
+
+/* Nokta listesi (hedef / ara nokta) */
+.wp-type-picker { float: right; display: inline-flex; gap: 2px; }
+.wp-type-picker .mini-btn.active { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
+.wp-pose { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.wp-pose input { width: 100%; min-width: 0; }
+
+/* Cok haritali ayar paneli: genis, kolay tiklanir dugmeler */
+.compare-section { display: grid; gap: 10px; }
+.compare-section[hidden] { display: none; }
+.compare-section h2 { margin: 0; }
+.compare-section select, .compare-section input[type=number] { font-size: 14px; padding: 8px; }
+.compare-section .selection-grid { gap: 8px; margin: 0; }
+.compare-section .selection-field { font-size: 12px; }
+.compare-section .selection-field input { font-size: 14px; padding: 8px 6px; }
+.compare-section .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 0; }
+.compare-section .row > .muted { grid-column: 1 / -1; }
+.compare-section .row .mini-btn { font-size: 14px; padding: 10px 8px; border-radius: 8px; min-height: 40px; }
+.compare-section .panel-close { float: none; font-size: 13px; padding: 6px 12px; margin-left: 8px; }
+.compare-section .compare-status { font-size: 13px; }
+.compare-chip .mini-btn { font-size: 13px; padding: 5px 10px; }
+.compare-section .mini-btn.active { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
+.compare-section .mini-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.compare-group { display: grid; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.compare-group h3 { margin: 0; font-size: 12px; color: var(--text-muted); }
+.compare-group p { margin: 0; font-size: 12px; }

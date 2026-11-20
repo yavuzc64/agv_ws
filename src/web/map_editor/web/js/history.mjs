@@ -8,6 +8,8 @@
  *     geri alma izgaraya burada uygulanir.
  *   - bolge girdisi: {kind: 'zones', before, after, operation}; belge anlik goruntuleri
  *     kucuk oldugu icin butun belge saklanir, uygulamayi editor yapar.
+ *   - nokta girdisi: {kind: 'waypoints', before, after, operation}; bolge girdisi gibi belge
+ *     anlik goruntusu saklanir.
  *   - tuval girdisi: {kind: 'canvas', before, after, operation}; kirpma/genisletme izgara
  *     boyutunu degistirir, onceki/sonraki izgara anlik goruntusu saklanir (editor uygular).
  * Her girdide istege bagli `link: {id, docs: [mapId, ...]}` olabilir: birden cok belgeye
@@ -17,6 +19,9 @@
 
 /** Varsayilan en fazla geri alinabilir islem sayisi. */
 export const DEFAULT_HISTORY_LIMIT = 2000;
+
+/** Izgarayi degistirmeyen (belge anlik goruntusu tasiyan) girdi turleri. */
+const DOCUMENT_KINDS = new Set(['zones', 'canvas', 'waypoints']);
 
 /** Hicbir gecmis girdisine esit olmayan isaret; durum kaydedilmemis sayilir. */
 const UNSAVED = Object.freeze({ unsaved: true });
@@ -48,7 +53,7 @@ export class History {
     if (!entry) {
       return null;
     }
-    if (entry.kind !== 'zones' && entry.kind !== 'canvas') {
+    if (!DOCUMENT_KINDS.has(entry.kind)) {
       applyValues(grid, entry.indices, entry.oldValues);
     }
     this.redoStack.push(entry);
@@ -61,7 +66,7 @@ export class History {
     if (!entry) {
       return null;
     }
-    if (entry.kind !== 'zones' && entry.kind !== 'canvas') {
+    if (!DOCUMENT_KINDS.has(entry.kind)) {
       applyValues(grid, entry.indices, entry.newValues);
     }
     this.undoStack.push(entry);

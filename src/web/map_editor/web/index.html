@@ -84,7 +84,8 @@
     <div class="panel-resizer" id="panel-resizer" role="separator" aria-orientation="vertical" title="Sürükle: paneli genişlet / daralt · çift tık: sıfırla"></div>
     <aside class="panel">
       <header class="panel-head" id="panel-head"></header>
-      <section class="compare-section" id="compare-section" hidden></section>
+      <section class="compare-section" id="compare-section" data-modes="compare" hidden></section>
+      <section class="compare-section origin-section" id="origin-section" data-modes="origin" hidden></section>
       <section class="analysis-section" id="analysis-section" data-modes="analysis"></section>
       <section class="zones-section" data-modes="zone">
         <h2>Bölgeler <button class="mini-btn" id="add-layer-btn" type="button" title="Yeni bölge katmanı">+ Katman</button></h2>
@@ -98,6 +99,27 @@
             <button class="mini-btn" type="button" id="zone-prop-add" title="Bölgeye özellik ekle">+ Özellik</button></div>
           <p class="muted" id="zone-area"></p>
           <button class="btn danger" type="button" id="zone-delete" title="Seçili bölgeyi sil (Delete)">Bölgeyi sil</button>
+        </div>
+      </section>
+      <section class="zones-section" id="waypoints-section" data-modes="zone">
+        <h2 title="Navigasyonun kullanacağı isimli noktalar (W aracı)">Noktalar
+          <span class="wp-type-picker" id="wp-type-picker" title="Yeni eklenecek noktanın türü">
+            <button class="mini-btn" type="button" data-type="goal">Hedef</button><button class="mini-btn" type="button" data-type="via">Ara</button>
+          </span></h2>
+        <ul class="layer-list" id="wp-list"></ul>
+        <p class="muted" id="wp-empty">Nokta yok. W aracıyla haritaya tıkla (basılı sürükle: yön).</p>
+        <div class="zone-editor" id="wp-editor" hidden>
+          <h3>Seçili nokta</h3>
+          <label class="stack" title="Navigasyonun noktaya başvuracağı kimlik: küçük harf, rakam, _"><span>Kimlik</span><input id="wp-id" maxlength="48"></label>
+          <label class="stack" title="Okunabilir ad"><span>Ad</span><input id="wp-name" maxlength="120" placeholder="örn. şarj istasyonu"></label>
+          <label class="stack" title="Hedef: robotun varacağı yer. Ara: yol üzerinde geçilecek nokta"><span>Tür</span>
+            <select id="wp-type"><option value="goal">Hedef</option><option value="via">Ara nokta</option></select></label>
+          <div class="wp-pose">
+            <label class="stack" title="map çerçevesinde x [m]"><span>x [m]</span><input id="wp-x" type="number" step="0.01"></label>
+            <label class="stack" title="map çerçevesinde y [m]"><span>y [m]</span><input id="wp-y" type="number" step="0.01"></label>
+            <label class="stack" title="Yön [°], saat yönünün tersi +"><span>Yön [°]</span><input id="wp-yaw" type="number" step="1"></label>
+          </div>
+          <button class="btn danger" type="button" id="wp-delete" title="Seçili noktayı sil (Delete)">Noktayı sil</button>
         </div>
       </section>
       <section class="pixel-section selection-section" id="selection-section" data-modes="transform"></section>

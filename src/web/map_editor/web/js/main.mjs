@@ -28,6 +28,10 @@ import { CellSelectionTool } from './ui/selection_tool.mjs';
 import { CompareController } from './ui/compare.mjs';
 import { DocTabs } from './ui/doc_tabs.mjs';
 import { RefAlignTool } from './ui/ref_align_tool.mjs';
+import { WaypointController } from './ui/waypoint_panel.mjs';
+import { WaypointTool } from './ui/waypoint_tool.mjs';
+import { OriginTool } from './ui/origin_tool.mjs';
+import { cloneWaypoints } from './waypoints.mjs';
 import { multiplyCssMatrices, toCssMatrix } from './transform2d.mjs';
 import {
   cloneZones, findLayer, findZone, LAYER_PRESETS, makeLayerId, makeZoneId,
@@ -54,6 +58,7 @@ const TOOLBAR = [
   { name: 'select', label: 'Bölge seç', key: 'V', mode: 'zone', zone: true, icon: '<path d="M5 3l14 8-6 1.5L10 19z"/>' },
   { name: 'zone-polygon', label: 'Bölge çokgeni', key: 'P', mode: 'zone', zone: true, icon: '<path d="M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z" stroke-dasharray="3 2.5"/><circle cx="12" cy="3" r="1.6"/><circle cx="20.5" cy="9.2" r="1.6"/><circle cx="3.5" cy="9.2" r="1.6"/>' },
   { name: 'zone-rect', label: 'Bölge dikdörtgeni', key: 'R', mode: 'zone', zone: true, icon: '<rect x="4" y="6" width="16" height="12" rx="1" stroke-dasharray="3 2.5"/><circle cx="4" cy="6" r="1.6"/><circle cx="20" cy="18" r="1.6"/>' },
+  { name: 'waypoint', label: 'Nokta (hedef / ara nokta)', key: 'W', mode: 'zone', zone: true, icon: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>' },
   null,
   { name: 'protect', label: 'Koruma fırçası (filtreden hariç tut)', key: 'K', mode: 'analysis', icon: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>' },
   { name: 'seed', label: 'İç alan noktası (F4)', key: 'T', mode: 'analysis', icon: '<circle cx="12" cy="12" r="3"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>' },
@@ -63,6 +68,7 @@ const TOOLBAR = [
   null,
   { name: 'refalign', label: 'Referans hizala', key: '', hidden: true, icon: '' },
   { name: 'measure', label: 'Ölç', key: 'O', icon: '<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>' },
+  { name: 'origin', label: 'Origin ve yön: haritayı dünyaya göre taşı/döndür (tek harita)', key: 'Q', icon: '<path d="M5 19V5" stroke="#22c55e"/><path d="M5 19h14" stroke="#ef4444"/><circle cx="5" cy="19" r="2.2"/><path d="M14 6a6 6 0 0 1 4 4"/><path d="M18 6v4h-4"/>' },
   { name: 'align', label: 'Hizala', key: 'A', icon: '<path d="M3 20L21 4"/><path d="M3 12h18" stroke-dasharray="2 3"/><path d="M16 4h5v5"/>' },
 ];
 
@@ -239,7 +245,9 @@ class Editor {
       });
       const reference = this.compare && this.compare.refDoc()
         ? this.measure.drawReference(ctx, view, this.compare.world) : false;
-      return Boolean(this.tool && this.tool.drawOverlay(ctx, view)) || pinned || reference;
+      const waypoints = this.waypointController
+        ? this.waypointController.draw(ctx, view, this.toolName === 'waypoint' ? this.tool.preview : null) : false;
+      return Boolean(this.tool && this.tool.drawOverlay(ctx, view)) || pinned || reference || waypoints;
     };
     this.view.zonesSource = () => ({
       zones: this.visibleZones(),
@@ -277,10 +285,13 @@ class Editor {
       measure: new MeasureTool(this),
       cellselect: new CellSelectionTool(this),
       refalign: new RefAlignTool(this),
+      waypoint: new WaypointTool(this),
+      origin: new OriginTool(this),
     };
     this.clipboard = null;
     this.lastCursorPoint = null;
     this.tools.cellselect.attachPanel($('selection-section'));
+    this.tools.origin.attachPanel($('origin-section'));
     this.tool = null;
     this.toolName = null;
     this.previousToolName = 'brush';
@@ -290,6 +301,7 @@ class Editor {
     this.spaceHeld = false;
     this.panDrag = null;
     this.drawingButton = null;
+    this.comparePanelOpen = false;
     this.buildToolbar();
     this.bindPanel();
     this.bindTopbar();
@@ -297,6 +309,7 @@ class Editor {
     this.bindKeyboard();
     this.bindDialogs();
     this.bindZonesPanel();
+    this.waypointController = new WaypointController(this, toast);
     this.bindPanelResizer();
     this.analysis = new AnalysisPanel(this, {
       section: $('analysis-section'), layer: $('analysis-layer'), toast,
@@ -307,7 +320,7 @@ class Editor {
       onSelect: (mapId) => this.openMap(mapId),
       onClose: (mapId) => this.closeDocument(mapId),
     });
-    this.selectTool(this.tools[stored.tool] && stored.tool !== 'refalign' ? stored.tool : 'brush');
+    this.selectTool(this.tools[stored.tool] && !['refalign', 'origin'].includes(stored.tool) ? stored.tool : 'brush');
     this.applySettingsToPanel();
     this.updateEditState();
     window.addEventListener('beforeunload', (event) => {
@@ -545,7 +558,9 @@ class Editor {
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
     canvas.addEventListener('wheel', (event) => {
       event.preventDefault();
-      if (this.grid) {
+      if (this.grid && event.altKey && this.tool.onAltWheel) {
+        this.tool.onAltWheel(event.deltaY, event.shiftKey);
+      } else if (this.grid) {
         const point = this.localPoint(event);
         this.view.zoomAt(point.x, point.y, Math.exp(-event.deltaY * WHEEL_ZOOM_RATE));
       }
@@ -617,7 +632,7 @@ class Editor {
       this.tool.cancel();
       this.tool.deactivate();
     }
-    if ((name === 'align' || name === 'measure' || name === 'refalign') && this.toolName && this.toolName !== name) {
+    if (['align', 'measure', 'refalign', 'origin'].includes(name) && this.toolName && this.toolName !== name) {
       this.previousToolName = this.toolName;
     }
     this.toolName = name;
@@ -636,6 +651,7 @@ class Editor {
     this.updateCursor();
     this.persist();
     this.view.requestRender();
+    this.compare?.updateButtons();
   }
 
   /** Kipi degistirir; o kipte en son kullanilan araca gecer. */
@@ -660,7 +676,8 @@ class Editor {
   refreshPanel() {
     const panel = document.querySelector('.panel');
     // "Sec ve donustur" araci kendi sag panelini gosterir (kip pixel kalir).
-    const panelMode = this.toolName === 'cellselect' ? 'transform' : this.mode;
+    const toolPanels = { cellselect: 'transform', origin: 'origin' };
+    const panelMode = this.comparePanelOpen ? 'compare' : (toolPanels[this.toolName] ?? this.mode);
     const changed = this.panelMode !== panelMode;
     this.panelMode = panelMode;
     document.body.dataset.panel = panelMode;
@@ -671,12 +688,17 @@ class Editor {
     head.dataset.mode = panelMode;
     head.textContent = {
       pixel: 'Piksel kipi', zone: 'Bölge kipi', analysis: 'Analiz kipi', transform: 'Seç ve dönüştür',
+      compare: 'Çoklu harita', origin: 'Origin ve yön',
     }[panelMode];
     if (!changed) {
       return;
     }
     panel.scrollTop = 0;
-    if (panelMode === 'transform') {
+    if (panelMode === 'compare') {
+      this.compare.updatePanel();
+    } else if (panelMode === 'origin') {
+      this.tools.origin.refresh();
+    } else if (panelMode === 'transform') {
       this.tools.cellselect.refresh();
     } else if (this.mode === 'zone') {
       this.renderZonesPanel();
@@ -685,6 +707,16 @@ class Editor {
     } else {
       this.applySettingsToPanel();
     }
+  }
+
+  /** Cok haritali ayar panelini acar/kapatir; kapaninca onceki kipin paneli geri gelir. */
+  setComparePanel(open) {
+    if (open === this.comparePanelOpen) {
+      return;
+    }
+    this.comparePanelOpen = open;
+    this.refreshPanel();
+    this.compare.updatePanel();
   }
 
   /** Sag panelin genisligini surukleyerek ayarlar (sola dogru genisler); genislik saklanir. */
@@ -1211,32 +1243,42 @@ class Editor {
     this.updateMapStatus();
     this.applySettingsToPanel();
     this.zonesChanged();
+    this.waypointController.changed();
     this.updateEditState();
   }
 
   /**
-   * Acik baska bir belgeye gecer; degisiklikler atilmaz. keepScreen (referans -> etkin hucre
-   * donusumu) verilirse yeni etkin haritanin goruntusu ekranda ayni yerde kalir.
+   * Acik baska bir belgeye gecer; degisiklikler atilmaz. Ekran dunyada sabit kalir: yeni
+   * haritanin ayni dunya noktasi ayni yerde ve ayni yonde gorunur (hizalama varsa onunla,
+   * yoksa iki harita da 'map' cercevesinde sayilir). Ust uste gosterilen haritaya gecmek
+   * rolleri degistirir (o harita etkin, eskisi ust uste olur); plain bunu kapatir.
    */
-  switchDocument(doc, { keepScreen = null } = {}) {
+  switchDocument(doc, { plain = false } = {}) {
     if (doc === this.doc || !doc.grid) {
+      return;
+    }
+    if (!plain && this.compare.refId === doc.mapId) {
+      this.compare.swapRoles();
       return;
     }
     this.tools.cellselect.endSession();
     this.tool.cancel();
     this.saveCamera();
-    let camera = doc.camera;
-    if (keepScreen) {
-      const matrix = multiplyCssMatrices(this.view.cameraMatrix(), toCssMatrix(keepScreen));
-      camera = {
-        scale: Math.hypot(matrix[0], matrix[1]), rotation: Math.atan2(matrix[1], matrix[0]),
-        offsetX: matrix[4], offsetY: matrix[5],
-      };
-    }
+    const pose = this.compare.screenPose(this.doc, doc);
+    const camera = pose ? this.cameraKeepingScreen(this.view.cameraMatrix(), pose) : doc.camera;
     this.doc = doc;
     this.presentDocument(camera);
     this.analysis.onActivated();
     this.compare.onDocsChanged();
+  }
+
+  /** Onceki kamera matrisi ve (yeni hucre -> eski hucre) donusumunden ekrani koruyan kamerayi verir. */
+  cameraKeepingScreen(previousMatrix, pose) {
+    const matrix = multiplyCssMatrices(previousMatrix, toCssMatrix(pose));
+    return {
+      scale: Math.hypot(matrix[0], matrix[1]), rotation: Math.atan2(matrix[1], matrix[0]),
+      offsetX: matrix[4], offsetY: matrix[5],
+    };
   }
 
   /** Haritayi kapatir; kaydedilmemis degisiklik varsa onay ister. Son acik harita kapatilamaz. */
@@ -1256,7 +1298,7 @@ class Editor {
     await deleteDraft(mapId);
     if (doc === this.doc) {
       const next = [...this.docs.values()].filter((entry) => entry !== doc).at(-1);
-      this.switchDocument(next);
+      this.switchDocument(next, { plain: true });
     }
     this.docs.delete(mapId);
     this.compare.onDocsChanged();
@@ -1277,6 +1319,10 @@ class Editor {
       this.switchDocument(existing);
       return;
     }
+    if (existing && existing !== this.doc) {
+      // Revizyon her zaman kendi belgesine yuklenir (eskiden etkin belgeye yukleniyordu).
+      this.switchDocument(existing, { plain: true });
+    }
     let info;
     try {
       info = await api.getMap(mapId);
@@ -1286,6 +1332,7 @@ class Editor {
     }
     let created = null;
     const previous = this.doc;
+    const previousMatrix = previous.grid ? this.view.cameraMatrix() : null;
     if (!existing) {
       if (this.docs.size >= MAX_OPEN_DOCS) {
         toast(`En çok ${MAX_OPEN_DOCS} harita açık tutulabilir; birini kapat.`, 'warning');
@@ -1308,6 +1355,14 @@ class Editor {
       return;
     }
     await this.loadRevision(revision ?? this.mapInfo.active ?? this.mapInfo.latest);
+    if (created && created.grid && previousMatrix) {
+      // Yeni acilan harita da ekranda ayni dunya konumunda ve yonde gorunur.
+      const pose = this.compare.screenPose(previous, created);
+      if (pose) {
+        Object.assign(this.view, this.cameraKeepingScreen(previousMatrix, pose));
+        this.view.cameraChanged();
+      }
+    }
     if (created && created.grid && previous.grid && this.compare.refId === null) {
       // Ikinci harita acildi: oncekini otomatik ust uste goster; kullanici hemen gorur ve ayarlar.
       this.compare.setReference(previous.mapId);
@@ -1343,6 +1398,10 @@ class Editor {
       return true;
     } else {
       this.grid.data.set(draft.data);
+    }
+    if (draft.waypoints) {
+      this.doc.waypoints = draft.waypoints;
+      this.waypointController.changed();
     }
     if (draft.zones) {
       this.zones = draft.zones;
@@ -1387,6 +1446,7 @@ class Editor {
       canvasOffset: doc.canvasOffset,
       meta: doc.canvasOffset ? doc.meta : null,
       zones: cloneZones(doc.zones),
+      waypoints: cloneWaypoints(doc.waypoints),
       operations: doc.collectOperations(),
     });
     if (result !== null) {
@@ -1437,6 +1497,7 @@ class Editor {
       pixels: api.base64ToBytes(data.pixels_b64),
       meta: data.meta,
       zones: data.zones,
+      waypoints: data.waypoints,
       edits: data.edits,
     });
     this.view.setMap(this.grid, data.meta);
@@ -1451,6 +1512,7 @@ class Editor {
     this.updateMapStatus();
     this.applySettingsToPanel();
     this.zonesChanged();
+    this.waypointController.changed();
     this.updateEditState();
     this.analysis.onMapLoaded();
     this.compare.onDocsChanged();
@@ -1460,6 +1522,11 @@ class Editor {
 
   /** Son islemi geri alir. */
   undo() {
+    // Kendi adim gecmisi olan araclar (Elle hizala, Origin) acikken geri al onlarin adimidir.
+    if (this.tool && this.tool.undo) {
+      this.tool.undo();
+      return;
+    }
     if (!this.grid) {
       return;
     }
@@ -1486,6 +1553,10 @@ class Editor {
 
   /** Geri alinan islemi yineler. */
   redo() {
+    if (this.tool && this.tool.redo) {
+      this.tool.redo();
+      return;
+    }
     if (!this.grid) {
       return;
     }
@@ -1525,6 +1596,8 @@ class Editor {
         const side = direction === 'undo' ? 'before' : 'after';
         if (entry.kind === 'zones') {
           doc.zones = cloneZones(entry[side]);
+        } else if (entry.kind === 'waypoints') {
+          doc.waypoints = cloneWaypoints(entry[side]);
         } else if (doc === this.compare.refDoc()) {
           this.compare.refEditedBounds(entry.bounds);
         }
@@ -1632,6 +1705,9 @@ class Editor {
     if (entry.kind === 'zones') {
       this.zones = cloneZones(entry[side]);
       this.zonesChanged();
+    } else if (entry.kind === 'waypoints') {
+      this.doc.waypoints = cloneWaypoints(entry[side]);
+      this.waypointController.changed();
     } else if (entry.kind === 'canvas') {
       const state = entry[side];
       this.installCanvas(new Grid(state.width, state.height, state.data.slice()), state.meta, state.offset);
@@ -1639,7 +1715,7 @@ class Editor {
       this.view.updateRegion(entry.bounds);
     }
     this.changeCounter += 1;
-    if (entry.kind !== 'zones' && entry.kind !== 'canvas') {
+    if (!['zones', 'canvas', 'waypoints'].includes(entry.kind)) {
       this.onGridEdited();
     }
     this.updateEditState();
@@ -1701,9 +1777,11 @@ class Editor {
       return;
     }
     const zoneId = makeZoneId(layer);
+    const link = this.compare.mirrorLink();
+    const operation = { tool: 'zone-add', layer: layer.id, zone: zoneId };
     this.changeZones((zones) => findLayer(zones, layer.id).zones.push(
-      { id: zoneId, name: '', polygon, properties: {} }),
-    { tool: 'zone-add', layer: layer.id, zone: zoneId });
+      { id: zoneId, name: '', polygon, properties: {} }), operation, link);
+    this.compare.mirrorZone(link, { action: 'add', layer, zoneId, zone: { name: '', polygon, properties: {} } }, operation);
     this.selectZone({ layerId: layer.id, zoneId });
   }
 
@@ -1712,8 +1790,10 @@ class Editor {
     if (!findZone(this.zones, ref)) {
       return;
     }
-    this.changeZones((zones) => { findZone(zones, ref).polygon = polygon; },
-      { tool: action, layer: ref.layerId, zone: ref.zoneId });
+    const link = this.compare.mirrorLink();
+    const operation = { tool: action, layer: ref.layerId, zone: ref.zoneId };
+    this.changeZones((zones) => { findZone(zones, ref).polygon = polygon; }, operation, link);
+    this.compare.mirrorZone(link, { action: 'update', layer: findLayer(this.zones, ref.layerId), zoneId: ref.zoneId, polygon }, operation);
   }
 
   /** Bolgeyi siler. */
@@ -1722,10 +1802,13 @@ class Editor {
       return;
     }
     this.selectedZone = null;
+    const link = this.compare.mirrorLink();
+    const operation = { tool: 'zone-delete', layer: ref.layerId, zone: ref.zoneId };
     this.changeZones((zones) => {
       const layer = findLayer(zones, ref.layerId);
       layer.zones = layer.zones.filter((zone) => zone.id !== ref.zoneId);
-    }, { tool: 'zone-delete', layer: ref.layerId, zone: ref.zoneId });
+    }, operation, link);
+    this.compare.mirrorZone(link, { action: 'delete', layer: findLayer(this.zones, ref.layerId), zoneId: ref.zoneId }, operation);
   }
 
   /** Bolge secer (null secimi kaldirir); katmani da aktif yapar. */
@@ -1735,6 +1818,13 @@ class Editor {
       this.activeLayerId = ref.layerId;
     }
     this.zonesChanged();
+  }
+
+  /** Gorunumu map cercevesindeki bir noktaya ortalar (yakinlastirmayi degistirmez). */
+  centerOnWorld(x, y) {
+    const cell = this.view.worldToCell(x, y);
+    const { width, height } = this.view.viewportSize();
+    this.view.placeCell(cell.x, cell.y, width / 2, height / 2);
   }
 
   /** Surukleme sirasinda bolgeyi bolge katmanindan gizler (onizlemede cizilir). */
@@ -1778,6 +1868,7 @@ class Editor {
   /** Katman listesini ve secili bolge duzenleyicisini cizer. */
   renderZonesPanel() {
     this.updateToolbarMode();
+    this.waypointController?.render();
     const list = $('layer-list');
     list.replaceChildren(...this.zones.layers.map((layer) => this.layerRow(layer)));
     $('layers-empty').hidden = this.zones.layers.length > 0;
@@ -2001,6 +2092,7 @@ class Editor {
       pixels_b64: api.bytesToBase64(this.grid.data),
       operations: this.collectOperations(),
       zones: this.zones,
+      waypoints: this.waypoints,
       edits: this.analysis.buildEdits(approvedRed),
     });
     if (offset) {

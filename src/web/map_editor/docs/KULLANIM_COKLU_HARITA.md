@@ -1,6 +1,6 @@
 # Çoklu harita, üst üste düzenleme, seçim-dönüşüm ve ölçüm
 
-**BLUF:** Birden çok katın haritası sekmelerde açık tutulur; biri etkindir, öbürü istenirse üstüne yarı saydam konur (hizalanır, farkı görülür, iki kata birden çizilir). Kayan veya eğik bir bölge seçilip döndürülür/taşınır. Ölçüm aracı her kipte çalışır. Kat hizalaması haritalara **yazılmaz**; `maps/map_editor/config/alignments.yaml` dosyasında durur. Karar kaydı: `docs/DECISION_LOG.md` K22.
+**BLUF:** Birden çok katın haritası sekmelerde açık tutulur; biri etkindir, öbürü istenirse üstüne yarı saydam konur (hizalanır, farkı görülür, iki kata birden çizilir). Kayan veya eğik bir bölge seçilip döndürülür/taşınır. Ölçüm aracı her kipte çalışır. Kat hizalaması varsayılan olarak haritalara **yazılmaz**; kalıcı yapmak için panelde **Hizalamayı haritaya uygula** kullanılır (referansın yeni revizyonu hizalı yazılır, ayrıntı aşağıda); `maps/map_editor/config/alignments.yaml` dosyasında durur. Karar kaydı: `docs/DECISION_LOG.md` K22.
 
 ## Dosya yerleşimi
 
@@ -14,7 +14,7 @@
 ## Üst üste görünüm (iki harita açıkken sağ panelde "Üst üste")
 
 1. **Referans** listesinden öbür haritayı seç. Kipler: **Renkli** (referansın dolusu pembe), **Normal** (yarı saydam), **Fark** (yeşil: yalnız etkinde dolu, kırmızı: yalnız referansta dolu, gri: ikisinde de). `I` tuşunu basılı tutmak yalnız referansı gösterir.
-2. **Hizala:** *Elle hizala* (sürükle: kaydır, `Q`/`W`: döndür [Shift: ince], `P`: nokta çifti kipi: referanstaki bir detaya, sonra olması gereken yere tıkla; `Enter` uygular), sayısal Δx/Δy/açı alanları, *İnce ayar* (dış duvarlara göre otomatik; önce yaklaşık hizala; asansör odası gibi farklar sonucu bozmaz), *Sıfırla*.
+2. **Hizala:** *Elle hizala* (sahnedeki "Üst üste" çubuğunda **Ayarlar** ile açılan Çoklu harita panelinden; sol sürükle: kaydır; **sağ sürükle: döndür** [pivot referansın merkezi, `Alt`+sol tık ile istenen noktaya sabitlenir, açı imlecin yanında yazar, Shift: 10 kat ince]; `Alt`+tekerlek: 0.5° döndür; `Q`/`W`: döndür [Shift: ince], `P`: nokta çifti kipi: referanstaki bir detaya, sonra olması gereken yere tıkla; `Enter` uygular), sayısal Δx/Δy/açı alanları, *İnce ayar* (dış duvarlara göre otomatik; önce yaklaşık hizala; asansör odası gibi farklar sonucu bozmaz), *Sıfırla*.
 3. **Hizalamayı kaydet** → `alignments.yaml` (yöntem, RMS, ham harita özeti; ham harita değişirse "eski" görünür; önceki değerler `history`de kalır). Hizalama haritaların origin'ine ve piksellerine **dokunmaz**.
 4. `U` (veya *Etkin ↔ referans*) etkin katı değiştirir; ekrandaki görüntü yerinde kalır.
 5. Çözünürlükler farklıysa üst üste gösterilmez.
@@ -51,3 +51,28 @@ Mesafe, çoklu çizgi, yarıçap (3 nokta), açı, alan, açıklık (boş noktad
 - İki kata birden çizim yalnız iki haritada da açıkken çalışır; sekme kapatılırsa bağlı geri alma kopar.
 - Boyutu değişen haritada kayıt sonrası geri alma geçmişi sıfırlanır; kırpma/genişletme sonrası analiz baseline'ı o andaki harita olur.
 - Robot üzerinde ve kullanıcının tarayıcısında denenmedi; ölçümler yazılımsal çizimli (SwiftShader) headless Chrome'da yapıldı.
+
+## Hizalamayı haritaya kalıcı uygulama
+Çoklu harita panelindeki **Hizalamayı haritaya uygula**, referans haritanın **yeni bir revizyonunu** etkin haritanın çerçevesinde yazar; eski revizyonlar silinmez. Bundan sonra o revizyon her yerde (Nav2, bölgeler, noktalar) hizalı konumuyla açılır.
+- **Açı 0 ise:** pikseller aynen kalır, yalnız `origin` kayar (kayıpsız).
+- **Açı varsa:** Nav2 origin yaw'ı yok saydığı için pikseller yeniden örneklenerek döndürülür (duvarlar korunur, en çok 1 hücre kalınlaşabilir); tuval genişler, boşluk bilinmeyen olur. İki haritanın çözünürlüğü aynı olmalıdır.
+- **Bölgeler ve noktalar** aynı dönüşümle taşınır (noktaların yönüne açı eklenir).
+- **Ön koşul:** referans haritada kaydedilmemiş değişiklik olmamalı. Uygulamadan sonra o hizalama çifti özdeş olur; referansın diğer haritalarla çiftleri bileşke ile güncellenir.
+- Revizyon etkin yapılmaz: Nav2 için **Etkinleştir** gerekir. Geri dönmek için eski revizyonu etkinleştirmek yeter. Kayıtta `revision.yaml`'a `realign` (dönüşüm, eski boyut) yazılır.
+
+## Hizalama paneli: adımlar ve geri alma
+Panel sırayla çalışır; sırası gelmemiş düğme kapalıdır ve üstüne gelince nedenini yazar. Tüm düğmelerin üstünde açıklama çıkar.
+1. **Hizala:** *Elle hizala* (açıkken düğme ve çubuktaki "Hizala" vurgulu), *İnce ayar*, *Sıfırla*. Her kaydırma, döndürme, tekerlek/Q-W adımı, sayı girişi, nokta çifti ve ince ayar ayrı bir adımdır: **↶ Geri al / ↷ Yinele** düğmeleri veya Elle hizala açıkken `Ctrl+Z` / `Ctrl+Shift+Z` (bu sırada harita geçmişine dokunulmaz).
+2. **Hatırla (Hizalamayı kaydet):** hizalamayı `alignments.yaml`'a yazar, haritalara dokunmaz. Değişiklik yokken kapalıdır.
+3. **Kalıcı yap (Hizalamayı haritaya uygula):** önce 2 yapılmış olmalı (ve referansta kaydedilmemiş değişiklik olmamalı), yoksa kapalıdır.
+
+## Sekmeler, görünüm ve üst üste davranışı
+- **Görünüm dünyada sabit:** sekme değiştirince (veya yeni harita açınca) ekran aynı dünya noktasını aynı yönde gösterir; hizalama varsa (kaydedilmemiş olsa bile) onunla, yoksa iki harita da `map` çerçevesinde sayılır. Böylece origin işareti (kırmızı x, yeşil y) haritalar arasında "dönmüş" görünmez. Çözünürlükler farklıysa haritanın kendi son görünümü kullanılır.
+- **Üst üsteyken sekmeye tıklamak:** üstteki (referans) haritanın sekmesine tıklamak rolleri değiştirir (o harita altta/etkin olur, öbürü üste geçer; `U` ile aynı). Başka bir sekmeye tıklamak yalnız alttaki haritayı değiştirir, üst üste görünüm açık kalır.
+- **Kaydedilmemiş hizalama** harita değiştirince kaybolmaz; çift başına bellekte tutulur, o çifte dönünce geri gelir ("KAYDEDİLMEDİ" yazar). Sayfa yenilenirse kaybolur; kalıcı olması için "Hizalamayı kaydet".
+- **Çubuktaki ×:** hizalamayı bitirir (Elle hizala aracı ve Çoklu harita paneli kapanır, sağ panel normal kipine döner). Üst üste görünümü kapatmaz; kapatmak için çubuktaki listeden "kapalı".
+
+## Tek harita: Origin ve yön (`Q`)
+Başka harita açmadan haritayı dünyaya göre taşır ve döndürür. Turuncu işaret yeni (0, 0) noktasıdır (kalın kırmızı yeni +x, yeşil +y); ince kırmızı-yeşil işaret mevcut origin.
+- Sol sürükle işareti taşır, Alt+tık işareti tıklanan yere koyar, sağ sürükle x eksenini döndürür (Shift: ince), `Q`/`W` ve Alt+tekerlek 0.5°. Sağ panelde sayıyla da girilir. Her adım `Ctrl+Z` ile geri alınır (harita geçmişine dokunmaz).
+- **Origin'i uygula** yeni revizyon yazar (kaydedilmemiş değişiklik varken kapalıdır): açı 0 ise pikseller aynen kalır, açı varsa döndürülür; bölgeler, noktalar ve diğer haritalarla hizalamalar da güncellenir. Harita ekranda yerinde kalır. Nav2 için sonra "Etkinleştir".
