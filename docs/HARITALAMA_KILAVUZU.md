@@ -34,6 +34,21 @@ Sürüş: **R1** sürüşü açar (her zaman kapalı başlar), sol çubuk ileri/
 
 Duraklatılmışken uzun yol gitme: devamda tarama eşleme 0.5 m pencerede arar; haritası çıkmış bir yerde devam et. Kolsuz duraklatma: `ros2 service call /mapping/set_paused std_srvs/srv/SetBool "{data: true}"`. Kare/yuvarlak tuş adları (BTN_WEST/BTN_EAST) donanımda `evtest` ile henüz doğrulanmadı.
 
+## 2.1 SSH ile başlat/durdur (kopmaya dayanıklı)
+Haritalama robot PC'de `tmux` oturumu (`mapping`) içinde çalışır; SSH, Wi-Fi veya laptop kopsa da sürer. Kol, harita kaydı ve slam robotta yerel olduğu için etkilenmez. SSH yalnızca başlatma ve durdurma içindir:
+```bash
+ssh robot ~/agv_ws/scripts/mapping_ctl.sh start                      # yeni harita
+ssh robot ~/agv_ws/scripts/mapping_ctl.sh start resume=latest        # eski kayittan devam
+ssh robot ~/agv_ws/scripts/mapping_ctl.sh start speed=0.25 save_interval=30.0
+ssh robot ~/agv_ws/scripts/mapping_ctl.sh status | save | logs | stop
+ssh -t robot ~/agv_ws/scripts/mapping_ctl.sh attach                  # canli konsol; cikis: Ctrl+B, sonra D
+```
+- `start` motor sürücüsünü açar: **e-stop elde**. Sürüş yine kapalı başlar (R1 ile açılır).
+- `stop` önce son haritayı kaydeder, sonra Ctrl+C gönderir ve kapanmasını bekler (en fazla 40 sn). Kapanmazsa `attach` ile bak; sona kalırsa `tmux kill-session -t mapping`.
+- Log: `~/agv_ws/test_logs/mapping/<tarih_saat>.log` (git'te yok).
+- Robot yeniden başlarsa oturum kendiliğinden kalkmaz; `start` ile elle aç.
+- `attach` içinde Ctrl+C yazma: haritalamayı durdurur. Çıkmak için Ctrl+B, sonra D.
+
 ## 3. Kayıt
 - **Aralıklı:** `map_autosave` her `save_interval` sn'de (varsayılan 60) harita son kayıttan beri değiştiyse yazar. Duraklatılmış ya da duran robotta harita değişmediği için dosya birikmez.
 - **Yer:** `~/agv_ws/maps/YYYY-MM-DD/map_HHMMSS.{pgm,yaml,posegraph,data}`. Gün değişirse yeni tarihli klasör açılır. `maps/` git'te yoktur (makineye özel).
