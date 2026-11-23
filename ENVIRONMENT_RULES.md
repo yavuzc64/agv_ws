@@ -30,6 +30,8 @@ All operations must strictly respect this directory layout:
 │   │   │   ├── roboteq_driver/    # Own driver: motors + encoders
 │   │   │   ├── hokuyo_bringup/    # Config/launch for an apt driver (urg_node)
 │   │   │   └── realsense_bringup/ # Config/launch for an apt driver (realsense2_camera)
+│   │   ├── web/                   # Browser-based operator tools (e.g. map_editor); not in the
+│   │   │                          #  control loop, talk to the robot only via files and ROS services (*)
 │   │   └── interfaces/            # Custom msgs, srvs, actions (*)
 │   ├── third_party/               # Non-ROS vendor C++ SDKs (relocatable) (*)
 │   │   ├── include/               # Header files (.h, .hpp)
