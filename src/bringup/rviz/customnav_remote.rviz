@@ -61,13 +61,23 @@ Visualization Manager:
       Alpha: 0.5
       Color Scheme: costmap
     - Class: rviz_default_plugins/Path
-      Name: Plan
-      Enabled: true
+      Name: Plan (global, ince)
+      Enabled: false
       Topic:
         Value: /plan
         Reliability Policy: Reliable
       Color: 0; 255; 0
       Line Style: Lines
+    - Class: rviz_default_plugins/Path
+      Name: Izlenen yol
+      Enabled: true
+      Topic:
+        Value: /agv_manager/active_path
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+      Color: 255; 140; 0
+      Line Style: Billboards
+      Line Width: 0.05
     - Class: rviz_default_plugins/PoseArray
       Name: AMCL particles
       Enabled: true

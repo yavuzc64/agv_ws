@@ -21,8 +21,8 @@ Beklenen girdiler: /scan, /odometry/filtered, odom -> base_link. Komut zinciri (
 controller_server -> /cmd_vel_nav -> agv_collision_monitor -> /cmd_vel_auto -> twist_mux.
 Monitor yoksa /cmd_vel_nav kimseye ulasmaz: robot otonom HAREKET ETMEZ (bilerek).
 
-    ros2 launch navigation navigation.launch.py map:=$HOME/agv_ws/maps/deneme_4.yaml
-    ros2 launch navigation navigation.launch.py map:=... keepout_mask:=... speed_mask:=...
+    ros2 launch navigation navigation.launch.py map_id:=deneme_4_temiz
+    ros2 launch navigation navigation.launch.py map_id:=... maps_root:=/baska/maps/nav
     ros2 launch navigation navigation.launch.py local_planner:=false     # yalniz planlayici
     ros2 launch navigation navigation.launch.py use_sim_time:=true      # bag oynatirken
 
@@ -36,15 +36,18 @@ import tempfile
 
 from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, EmitEvent, LogInfo, OpaqueFunction
+from launch.events import Shutdown
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from navigation.core.map_bundle import BundleError, load_bundle
 from navigation.core.stack_layout import (
     apply_layout, COMPONENT_PACKAGES, filter_nodes, select_components)
 import yaml
 
 REAL_ROBOT_DOMAIN = '42'
-DEFAULT_MAP = os.path.expanduser('~/agv_ws/maps/deneme_4_temiz.yaml')
+DEFAULT_MAPS_ROOT = '~/agv_ws/maps/nav'
+DEFAULT_MAP_ID = 'deneme_4_temiz'
 NAV_CMD_VEL_TOPIC = '/cmd_vel_nav'
 NAVIGATION_MANAGER = 'lifecycle_manager_navigation'
 CUSTOM_CONFIGS = {
@@ -173,8 +176,14 @@ def _launch_stack(context) -> list:
     requested = {component: _is_true(context, component) for component in COMPONENT_PACKAGES}
     installed = {pkg for pkg in COMPONENT_PACKAGES.values() if _is_installed(pkg)}
     layout = select_components(requested, installed)
-    keepout_mask = LaunchConfiguration('keepout_mask').perform(context)
-    speed_mask = LaunchConfiguration('speed_mask').perform(context)
+    try:
+        bundle = load_bundle(LaunchConfiguration('maps_root').perform(context),
+                             LaunchConfiguration('map_id').perform(context))
+    except BundleError as error:
+        return actions + [LogInfo(msg=f'HATA: harita paketi yuklenemedi: {error}'),
+                          EmitEvent(event=Shutdown(reason='harita paketi yuklenemedi'))]
+    keepout_mask, speed_mask = bundle.keepout_yaml, bundle.speed_yaml
+    actions.append(LogInfo(msg=f'harita paketi: {bundle.map_key} (kat {bundle.floor})'))
     with open(LaunchConfiguration('params_file').perform(context)) as handle:
         params = yaml.safe_load(handle)
     resolved = _write_resolved_params(
@@ -185,7 +194,7 @@ def _launch_stack(context) -> list:
     sim_time = {'use_sim_time': LaunchConfiguration('use_sim_time')}
     actions += [
         _node('nav2_map_server', 'map_server', 'map_server',
-              [resolved, {'yaml_filename': LaunchConfiguration('map')}, sim_time]),
+              [resolved, {'yaml_filename': bundle.map_yaml}, sim_time]),
         _node('nav2_amcl', 'amcl', 'amcl', [resolved, sim_time]),
         _node('nav2_planner', 'planner_server', 'planner_server', [resolved, sim_time]),
     ]
@@ -267,11 +276,10 @@ def generate_launch_description() -> LaunchDescription:
     """
     config = os.path.join(get_package_share_directory('navigation'), 'config')
     arguments = [
-        DeclareLaunchArgument('map', default_value=DEFAULT_MAP, description='Harita .yaml yolu'),
-        DeclareLaunchArgument('keepout_mask', default_value='',
-                              description='Keepout maskesi .yaml (bos = keepout filtresi yok)'),
-        DeclareLaunchArgument('speed_mask', default_value='',
-                              description='Hiz maskesi .yaml (bos = hiz filtresi yok)'),
+        DeclareLaunchArgument('map_id', default_value=DEFAULT_MAP_ID,
+                              description='Yayinlanmis harita paketinin kimligi (publish_map)'),
+        DeclareLaunchArgument('maps_root', default_value=os.path.expanduser(DEFAULT_MAPS_ROOT),
+                              description='Harita paketlerinin koku'),
         DeclareLaunchArgument('params_file',
                               default_value=os.path.join(config, 'nav2_params.yaml'),
                               description='Nav2 parametre dosyasi'),

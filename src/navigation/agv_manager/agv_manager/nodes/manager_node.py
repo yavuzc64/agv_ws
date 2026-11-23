@@ -39,13 +39,15 @@ from agv_manager.core.system_fsm import (
 from agv_manager.nodes.detour_client import DetourClient
 from agv_manager.nodes.process_runner import SubprocessRunner
 from agv_nav_msgs.action import Recover
-from agv_nav_msgs.msg import ManagerState, MonitorState, MotionHealth
-from agv_nav_msgs.srv import SetMonitorProfile
+from agv_nav_msgs.msg import Address, AddressList, ManagerState, MonitorState, MotionHealth
+from agv_nav_msgs.srv import GoToAddress, SetMonitorProfile
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav2_msgs.action import ComputePathToPose, FollowPath, NavigateToPose
 from nav2_msgs.srv import ManageLifecycleNodes
-from nav_msgs.msg import OccupancyGrid, Odometry
+from nav_msgs.msg import OccupancyGrid, Odometry, Path
+from navigation.core.map_bundle import (
+    BundleError, find_address, load_bundle, MapBundle)
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
@@ -66,17 +68,21 @@ EMPTY = ''   # rcl bos YAML listesini reddeder; bos liste yerine [''] yazilir ve
 COVARIANCE_X, COVARIANCE_Y, COVARIANCE_YAW = 0, 7, 35
 
 
-def expand_command(command: List[str]) -> List[str]:
-    """Komuttaki $(share paket) ve ~ ifadelerini acar.
+def expand_command(command: List[str], substitutions: Optional[Dict[str, str]] = None
+                   ) -> List[str]:
+    """Komuttaki $(share paket), $(ad) ve ~ ifadelerini acar.
 
     Args:
         command: manager.yaml'daki komut.
+        substitutions: $(ad) yerine konacak degerler (ornek: map_id, maps_root).
 
     Returns:
         Yollari acilmis komut.
     """
     expanded = []
     for word in command:
+        for key, value in (substitutions or {}).items():
+            word = word.replace(f'$({key})', value)
         word = SHARE_TOKEN.sub(lambda match: get_package_share_directory(match.group(1)), word)
         expanded.append(os.path.expanduser(word) if word.startswith('~') else
                         word.replace(':=~', ':=' + os.path.expanduser('~')))
@@ -123,6 +129,8 @@ class ManagerNode(Node):
         """Parametreleri okur, cekirdek nesneleri ve ROS arayuzlerini kurar, gruplari baslatir."""
         super().__init__('agv_manager')
         self._declare_parameters()
+        self.bundle: Optional[MapBundle] = None
+        self._load_bundle()
         self.runner = SubprocessRunner()
         self.group_rules: Dict[str, dict] = {}
         self.supervisor = Supervisor(self._read_groups(), self.runner)
@@ -184,7 +192,6 @@ class ManagerNode(Node):
         self.amcl_pose_seen = False
         self.last_pose_save_s = float('-inf')
         self.pose_file = os.path.expanduser(self._value('pose_file'))
-        self.map_file = self._navigation_map_file()
         self.navigation_group_state = GroupState.STARTING
         self.matcher: Optional[OccupancyMatcher] = None
         self.last_scan: Optional[LaserScan] = None
@@ -200,6 +207,7 @@ class ManagerNode(Node):
                 self, self._value('detour_planner_node'), self._value('detour_clear_service'),
                 self._value('detour_action'), self._value('planner_id'),
                 self._value('detour_settle_s'), self._value('detour_timeout_s'))
+        self._publish_addresses()
         self.supervisor.start_all(time.monotonic())
         self.create_timer(TICK_PERIOD_S, self.on_tick)
         self.get_logger().info('gruplar baslatildi: ' + ', '.join(self.supervisor.names))
@@ -305,7 +313,8 @@ class ManagerNode(Node):
         self._declare('startup_retry_s', 5.0, 'Basarisiz navigasyon acilisindan sonra bekleme [s]')
         self._declare('pose_file', '~/.ros/agv_manager/last_pose.json', 'Son AMCL pozu dosyasi')
         self._declare('pose_save_period_s', 2.0, 'Poz kayit araligi [s]')
-        self._declare('floor', '0', 'Su anki kat; poz kaydi kat basina tutulur')
+        self._declare('map_id', 'deneme_4_temiz', 'Yayinlanmis harita paketinin kimligi')
+        self._declare('maps_root', '~/agv_ws/maps/nav', 'Harita paketlerinin koku')
         self._declare('pose_restore_max_age_s', 864000.0, 'Kayitli pozun en fazla yasi [s]')
         self._declare('pose_restore_min_match', 0.2,
                       'Kayitli pozda tarama noktalarinin haritaya oturmasi gereken en kucuk oran')
@@ -352,7 +361,8 @@ class ManagerNode(Node):
                 for key in ('required_nodes', 'health_topics', 'lifecycle_managers')}
             self.group_rules[name]['timeout_s'] = self._value(f'{name}.health_timeout_s')
             configs.append(GroupConfig(
-                name=name, command=expand_command(self._value(f'{name}.command')),
+                name=name,
+                command=expand_command(self._value(f'{name}.command'), self._substitutions()),
                 startup_grace_s=self._value(f'{name}.startup_grace_s'),
                 unhealthy_grace_s=self._value(f'{name}.unhealthy_grace_s'),
                 max_restarts=self._value(f'{name}.max_restarts'),
@@ -385,6 +395,10 @@ class ManagerNode(Node):
             SetMonitorProfile, '/agv_collision_monitor/set_profile')
         self.create_service(Trigger, '~/acknowledge', self.on_acknowledge)
         self.create_service(Trigger, '~/cancel', self.on_cancel)
+        self.create_service(Trigger, '~/reload_map', self.on_reload_map)
+        self.create_service(GoToAddress, '~/go_to_address', self.on_go_to_address)
+        self.address_pub = self.create_publisher(AddressList, '~/addresses', latched)
+        self.active_path_pub = self.create_publisher(Path, '~/active_path', latched)
         self.navigate_server = ActionServer(
             self, NavigateToPose, 'navigate_to_pose', execute_callback=self.execute_navigate,
             goal_callback=self.on_navigate_goal, cancel_callback=lambda _: CancelResponse.ACCEPT)
@@ -459,13 +473,13 @@ class ManagerNode(Node):
             message: AMCL pozu.
             now_s: Tekduze saat [s].
         """
-        if not self.is_localized or not self.map_file:
+        if not self.is_localized or not self.map_key:
             return
         self.last_pose_save_s = now_s
         pose = message.pose.pose
         try:
-            save_pose(self.pose_file, self._value('floor'), SavedPose(
-                self.map_file, pose.position.x, pose.position.y, yaw_of(pose.orientation),
+            save_pose(self.pose_file, self.floor, SavedPose(
+                self.map_key, pose.position.x, pose.position.y, yaw_of(pose.orientation),
                 time.time()), self._value('pose_restore_max_age_s'))
         except OSError as error:
             self.get_logger().warning(f'poz kaydedilemedi: {error}', throttle_duration_sec=60.0)
@@ -640,6 +654,7 @@ class ManagerNode(Node):
             self.get_logger().error('follow_path sunucusu yok')
             self.dispatch(Event.FOLLOW_FAILED)
             return
+        self.active_path_pub.publish(self.path)
         request = FollowPath.Goal(
             path=self.path, controller_id=self.controller_id,
             goal_checker_id=self.goal_checker_id,
@@ -679,6 +694,7 @@ class ManagerNode(Node):
         if handle is not self.follow_handle:
             return
         self.follow_handle = None
+        self._clear_active_path()
         wrapped = future.result()
         if wrapped.status == GoalStatus.STATUS_SUCCEEDED:
             self.dispatch(Event.FOLLOW_DONE)
@@ -700,6 +716,14 @@ class ManagerNode(Node):
         if self.follow_handle is not None:
             self.follow_handle.cancel_goal_async()
             self.follow_handle = None
+        self._clear_active_path()
+
+    def _clear_active_path(self) -> None:
+        """Izlenen yol kalmadiginda bos yol yayinlar; arayuzde eski yol kalmasin."""
+        empty = Path()
+        empty.header.frame_id = self._value('map_frame')
+        empty.header.stamp = self.get_clock().now().to_msg()
+        self.active_path_pub.publish(empty)
 
     def start_recovery(self) -> None:
         """agv_recovery'den takilma sinifina gore kurtarma manevrasi ister."""
@@ -813,16 +837,135 @@ class ManagerNode(Node):
 
     # ---------------------------------------------------------------- navigasyon acilisi
 
-    def _navigation_map_file(self) -> str:
-        """Navigasyon grubunun komutundaki harita yolunu dondurur (poz kaydi bu haritaya aittir).
+    def _substitutions(self) -> Dict[str, str]:
+        """Grup komutlarinda $(map_id) ve $(maps_root) yerine konacak degerler.
 
         Returns:
-            Harita .yaml yolu; grup ya da arguman yoksa bos.
+            Ad -> deger.
         """
-        name = self._value('navigation_group')
-        if name not in self.group_rules:
-            return ''
-        return command_argument(expand_command(self._value(f'{name}.command')), 'map')
+        return {'map_id': self._value('map_id'), 'maps_root': self._value('maps_root')}
+
+    def _load_bundle(self) -> None:
+        """Yayinlanmis harita paketini yukler; yuklenemezse bos tablolarla surer.
+
+        Paket yoksa navigasyon grubu zaten acilamaz ve HELP verir; manager'in kendisi
+        denetim yapmaya devam eder.
+        """
+        try:
+            self.bundle = load_bundle(self._value('maps_root'), self._value('map_id'))
+        except BundleError as error:
+            self.bundle = None
+            self.get_logger().error(f'harita paketi yuklenemedi: {error}')
+
+    @property
+    def map_key(self) -> str:
+        """Kayitli pozun ait oldugu harita anahtari (harita kimligi ve paket ozeti)."""
+        return self.bundle.map_key if self.bundle else ''
+
+    @property
+    def floor(self) -> str:
+        """Etkin haritanin kati; paket yoksa 0."""
+        return self.bundle.floor if self.bundle else '0'
+
+    def _publish_addresses(self) -> None:
+        """Etkin haritanin adres tablosunu yayinlar."""
+        message = AddressList()
+        message.header.stamp = self.get_clock().now().to_msg()
+        if self.bundle is not None:
+            message.map_id, message.floor = self.bundle.map_id, self.bundle.floor
+            message.addresses = [self._address_message(item) for item in self.bundle.addresses]
+        self.address_pub.publish(message)
+
+    def _address_message(self, item) -> Address:
+        """Adres kaydini mesaja cevirir.
+
+        Args:
+            item: map_bundle.Address.
+
+        Returns:
+            Mesaj.
+        """
+        message = Address(id=item.address_id, name=item.name, room=item.room,
+                          map_id=item.map_id, floor=item.floor)
+        message.pose = self._address_pose(item)
+        return message
+
+    def _address_pose(self, item) -> PoseStamped:
+        """Adresin varis pozunu map cercevesinde uretir.
+
+        Args:
+            item: map_bundle.Address.
+
+        Returns:
+            Poz.
+        """
+        pose = PoseStamped()
+        pose.header.frame_id = self._value('map_frame')
+        pose.header.stamp = self.get_clock().now().to_msg()
+        pose.pose.position.x, pose.pose.position.y = item.x_m, item.y_m
+        pose.pose.orientation.z = math.sin(item.yaw_rad / 2.0)
+        pose.pose.orientation.w = math.cos(item.yaw_rad / 2.0)
+        return pose
+
+    def on_go_to_address(self, request: GoToAddress.Request,
+                         response: GoToAddress.Response) -> GoToAddress.Response:
+        """Adresi cozer ve normal surus profiliyle hedef olarak baslatir.
+
+        Args:
+            request: Adres (kimlik, genel kimlik ya da oda numarasi).
+            response: Doldurulacak cevap.
+
+        Returns:
+            Cevap.
+        """
+        address = find_address(self.bundle.addresses, request.address) if self.bundle else None
+        if address is None:
+            response.message = f'adres bulunamadi: {request.address}'
+            return response
+        response.resolved_id = address.global_id
+        response.accepted = self.start_goal(
+            self._address_pose(address), self._value('controller_id'),
+            self._value('goal_checker_id'))
+        response.message = ('hedef baslatildi' if response.accepted
+                            else f'hedef reddedildi: mod {self.system.mode.name}')
+        return response
+
+    def on_reload_map(self, _: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
+        """Harita paketini yeniden okur; ozet degistiyse navigasyon gruplarini yeniden acar.
+
+        Yalniz IDLE iken kabul edilir: gorev ya da kurtarma suruyorken harita degismez.
+
+        Args:
+            _: Bos istek.
+            response: Doldurulacak cevap.
+
+        Returns:
+            Cevap.
+        """
+        if self.system.mode is not Mode.IDLE or self.task.is_active:
+            response.message = f'harita yuklenemez: mod {self.system.mode.name}'
+            return response
+        previous = self.map_key
+        self._load_bundle()
+        self._publish_addresses()
+        response.success = self.bundle is not None
+        if not response.success:
+            response.message = 'harita paketi yuklenemedi, ayrinti manager gunlugunde'
+        elif self.map_key == previous:
+            response.message = f'harita ayni ({self.map_key}); adres tablosu yenilendi'
+        else:
+            self._restart_navigation_groups()
+            response.message = f'harita yuklendi: {self.map_key}; navigasyon yeniden aciliyor'
+        return response
+
+    def _restart_navigation_groups(self) -> None:
+        """Navigasyon ve dolasma gruplarini kapatip yeniden acar; poz yeniden beklenir."""
+        names = [name for name in (self._value('navigation_group'), 'detour')
+                 if name in self.group_rules]
+        for name in names:
+            self.supervisor.sleep(name)
+        for name in reversed(names):
+            self.supervisor.wake(name)
 
     def _step_navigation_startup(self, now_s: float) -> None:
         """Lokalizasyon ve AMCL pozu hazirsa navigasyon lifecycle yoneticisini baslatir.
@@ -849,7 +992,7 @@ class ManagerNode(Node):
         saved = None
         restorable, note = False, ''
         if not self.amcl_pose_seen:
-            saved = load_pose(self.pose_file, self._value('floor'))
+            saved = load_pose(self.pose_file, self.floor)
             restorable, note = self._check_saved_pose(saved)
             if note and note != self.last_pose_note:
                 self.get_logger().warning(f'kayitli poz kullanilmiyor: {note}')
@@ -891,10 +1034,10 @@ class ManagerNode(Node):
         Returns:
             (kullanilabilir mi, kullanilamiyorsa nedeni).
         """
-        floor = self._value('floor')
+        floor = self.floor
         if saved is None:
             return False, f'{floor}. kat icin kayit yok'
-        if not is_restorable(saved, self.map_file, time.time(),
+        if not is_restorable(saved, self.map_key, time.time(),
                              self._value('pose_restore_max_age_s')):
             return False, 'kayit eski ya da baska haritaya ait'
         if self.matcher is None or self.last_scan is None:

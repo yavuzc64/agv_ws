@@ -9,6 +9,10 @@ agv_manager:
   ros__parameters:
     groups: ["drive", "lidar", "camera_imu", "description", "localization", "navigation", "detour"]
 
+    # Etkin harita: yayinlanmis paket maps_root/<map_id>/ (navigasyonun tek harita kaynagi).
+    map_id: "deneme_4_temiz"
+    maps_root: "~/agv_ws/maps/nav"
+
     # MOTOR: surucu, kol, twist_mux ve PLC. Hiz tavani normal_speed 0.40 m/s (kullanici, 2026-11-18; guvenli
     # alanda ilk deneme). Surucu teker basina bu hizi asmaz; local_planner.yaml v_max ayni tutulur.
     drive:
@@ -54,12 +58,11 @@ agv_manager:
       lifecycle_managers: [""]
       startup_grace_s: 30.0         # EKF, lidar ve IMU gelmeden cikis vermez
       max_restarts: 3
-    # Harita ve maskeler burada verilir. Maske editoru baska dalda; simdilik bos (dummy) maskeler
-    # kullanilir (ros2 run navigation make_blank_mask ~/agv_ws/maps/deneme_4_temiz.yaml ile uretildi).
+    # Harita ve maskeler yayinlanmis harita paketinden gelir (maps_root/<map_id>/; ros2 run navigation
+    # publish_map ile editorden yayinlanir, docs/HARITA_YAYINLAMA.md). Tek parametre map_id'dir.
     navigation:
-      command: ["ros2", "launch", "navigation", "navigation.launch.py", "map:=~/agv_ws/maps/deneme_4_temiz.yaml",
-                "keepout_mask:=~/agv_ws/maps/masks/deneme_4_temiz_keepout.yaml",
-                "speed_mask:=~/agv_ws/maps/masks/deneme_4_temiz_speed.yaml", "navigation_autostart:=false"]
+      command: ["ros2", "launch", "navigation", "navigation.launch.py", "map_id:=$(map_id)",
+                "maps_root:=$(maps_root)", "navigation_autostart:=false"]
       required_nodes: ["map_server", "amcl", "planner_server", "controller_server", "agv_collision_monitor",
                        "agv_motion_health", "agv_recovery"]
       health_topics: [""]
@@ -96,8 +99,8 @@ agv_manager:
     # pose_match_tolerance_m icinde duvara dusmezse poz verilmez, RViz'den beklenir (AMCL dururken
     # guncellenmedigi icin kovaryansi dogrulugu gostermez).
     # Dosyada kat basina yalniz son poz tutulur (ustune yazilir); pose_restore_max_age_s'den eski
-    # katlar her yazimda silinir. Asansor gorevi kati degistirince "floor" guncellenir.
-    floor: "0"
+    # katlar her yazimda silinir. Kat ve poz anahtari harita paketinden gelir (manifest floor,
+    # map_id@ozet); harita yeniden yayinlaninca eski poz gecersiz sayilir.
     pose_file: "~/.ros/agv_manager/last_pose.json"
     pose_save_period_s: 2.0                    # [s]
     pose_restore_max_age_s: 864000.0           # [s] 10 gun (kullanici, 2026-11-18); 0 = kapali

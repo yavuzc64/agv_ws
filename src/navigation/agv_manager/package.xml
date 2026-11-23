@@ -16,6 +16,7 @@
   <exec_depend>agv_nav_msgs</exec_depend>
   <exec_depend>description</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>navigation</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>

@@ -6,8 +6,8 @@ EKF bu pakette yok; hepsini agv_manager gruplar halinde açar. Durum: sahada oto
 
 HIZLI BAŞLANGIÇ
   ros2 launch bringup autonomy.launch.py                       (sahada: manager bu launch'ı açar)
-  ros2 launch navigation navigation.launch.py map:=~/agv_ws/maps/deneme_4_temiz.yaml
-  ros2 run navigation make_blank_mask ~/agv_ws/maps/<harita>.yaml   (boş keepout ve hız maskesi)
+  ros2 launch navigation navigation.launch.py map_id:=deneme_4_temiz   (maps/nav/<map_id>/ paketi)
+  ros2 run navigation publish_map <editör_id> --as <map_id> --floor 0   (editörden yayınla)
   ros2 run navigation resource_monitor --interval 2 --csv ~/agv_ws/test_logs/cpu.csv
 
 EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
@@ -15,7 +15,7 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
   Robot PC: export ROS_DOMAIN_ID=42; source install/setup.bash; ros2 launch bringup autonomy.launch.py
   Laptop:   ros2 launch bringup remote_viewer.launch.py view:=customnav
   MOTOR SÜRER: hız tavanı 0.40 m/s (local_planner.yaml v_max), rota boş, e-stop elde.
-  Manager bu launch'ı map, keepout_mask, speed_mask ve navigation_autostart:=false ile açar;
+  Manager bu launch'ı map_id, maps_root ve navigation_autostart:=false ile açar;
   AMCL pozu gelince lifecycle_manager_navigation'ı kendisi başlatır.
   Elle açarken (manager'sız) navigation_autostart varsayılanı true: poz gecikirse costmap'ler
   map -> base_link beklerken açılış yarıda kalır; çare 2D Pose Estimate sonrası
@@ -36,8 +36,8 @@ TESTLER
   colcon test --packages-select navigation   (ayar tutarlılığı, düzen seçimi, araçlar ve lint)
 
 KISITLAR
-  Maskeler boş (dummy); editör başka dalda. Tek kat; kat değişimi /map_server/load_map ile yapılır,
-    manager'da kat parametresi var ama asansör görevi yazılmadı.
+  Harita ve maskeler yayınlanmış pakettendir (maps/nav/); deneme_4_temiz paketinde maske katmanı yok
+    (filtreler kapalı). Tek kat; kat değişimi ve asansör görevi yazılmadı.
   AMCL ayarı (update_min_d/a 0.1) TAHMİN; duvar yanında kayma görüldü, kökü belirlenmedi.
   Dolaşmada costmap yalnız o anki taramayı görür; lidarın görmediği arka taraf boş sayılır.
 
@@ -45,4 +45,5 @@ AYRINTI
   docs/ARAYUZ.md                                    adlar, hata kodları, lifecycle grupları
   docs/ROTA_KAYDI.md                                rota kaydı (bag) akışı
   ../../../docs/CustomNav/PLAN.md                   fazlar, açık sorular
+  docs/HARITA_YAYINLAMA.md                          editörden navigasyona harita yayını
   ../../../docs/CustomNav/SAHA_TESTLERI.md          saha test listesi

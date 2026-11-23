@@ -36,7 +36,7 @@ REAL_ROBOT_DOMAIN = '42'
 # Tasarim belgesi 10 (saha kaydi) + /initialpose ve /amcl_pose (lokalizasyon referansi).
 DEFAULT_TOPICS = ('/scan /odometry/filtered /wheel_odom /imu/yaw_rate /camera/camera/imu '
                   '/tf /tf_static /cmd_vel_nav /cmd_vel_recovery /cmd_vel_auto /cmd_vel_teleop '
-                  '/cmd_vel '
+                  '/cmd_vel /plan /agv_manager/active_path '
                   '/diagnostics /initialpose /amcl_pose /speed_limit '
                   '/agv_collision_monitor/state /motion_health /agv_local_planner/debug '
                   '/agv_manager/state')

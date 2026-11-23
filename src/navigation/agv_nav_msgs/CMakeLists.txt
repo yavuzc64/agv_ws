@@ -12,7 +12,10 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/MotionHealth.msg"
   "msg/PlannerDebug.msg"
   "msg/ManagerState.msg"
+  "msg/Address.msg"
+  "msg/AddressList.msg"
   "srv/SetMonitorProfile.srv"
+  "srv/GoToAddress.srv"
   "action/Recover.action"
   DEPENDENCIES std_msgs geometry_msgs action_msgs
 )

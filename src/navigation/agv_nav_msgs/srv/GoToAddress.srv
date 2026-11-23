@@ -1,0 +1,8 @@
+# Adrese git (/agv_manager/go_to_address). Hem gelistirici arayuzu hem tablet kullanir.
+# Sunucu: agv_manager. Adres kimlik, <map_id>/<kimlik> ya da oda numarasiyla verilir.
+
+string address
+---
+bool accepted
+string resolved_id           # cozulen genel kimlik (<map_id>/<kimlik>); bulunamazsa bos
+string message

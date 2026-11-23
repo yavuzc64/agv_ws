@@ -174,7 +174,7 @@ controller_server:
       xy_goal_tolerance: 0.05            # [m] TAHMIN; asansor kabinine yerlesme, sahada ayarlanir
       yaw_goal_tolerance: 0.05           # [rad] TAHMIN; tasarim 4.6: pivot tasmasi 0.02 rad'in ustunde
 
-# Costmap filtre maske sunuculari: yaml_filename launch'taki keepout_mask / speed_mask argumanindan
+# Costmap filtre maske sunuculari: yaml_filename harita paketinden (keepout.yaml, speed.yaml; launch'ta map_id)
 # gelir; maske verilmezse sunucu acilmaz ve filtre costmap'ten cikarilir. Maske haritayla ayni
 # orijin, boyut ve cozunurlukte olmalidir.
 keepout_filter_mask_server:

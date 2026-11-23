@@ -36,7 +36,8 @@ class SavedPose:
     """Bir katin kayitli pozu.
 
     Attributes:
-        map_file: Pozun ait oldugu harita .yaml yolu.
+        map_file: Pozun ait oldugu harita anahtari (harita kimligi@paket ozeti; JSON anahtari
+            eski kayitlarla uyum icin map_file kalir).
         x_m: map cercevesinde x [m].
         y_m: map cercevesinde y [m].
         yaw_rad: map cercevesinde yon [rad].
@@ -119,7 +120,7 @@ def is_restorable(pose: Optional[SavedPose], map_file: str, now_s: float,
 
     Args:
         pose: Kayitli poz (None olabilir).
-        map_file: Su an yuklu harita .yaml yolu.
+        map_file: Su an yuklu harita anahtari.
         now_s: Duvar saati [s].
         max_age_s: Kaydin en fazla yasi [s]; 0 ya da negatif ise geri yukleme kapali.
 
@@ -128,5 +129,4 @@ def is_restorable(pose: Optional[SavedPose], map_file: str, now_s: float,
     """
     if pose is None or max_age_s <= 0.0:
         return False
-    same_map = os.path.realpath(pose.map_file) == os.path.realpath(map_file)
-    return same_map and 0.0 <= now_s - pose.stamp_s <= max_age_s
+    return pose.map_file == map_file and 0.0 <= now_s - pose.stamp_s <= max_age_s

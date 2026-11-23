@@ -106,6 +106,23 @@ Saha 2026-11-19 (ilk deneme): dolaşma yolu bulundu ama kutu ile duvar arası da
 | 5.4 | Kurtulduktan sonra | manager SETTLE'da lokalizasyon oturmadan plan istemez | |
 | 5.5 | R5 (yalnız fren ölçüldükten sonra, `burst_enabled: true`) | kurtulma anından durana kadar alınan yol `d_taşma` formülüyle karşılaştırılır | |
 
+## v4 Faz 17: Harita paketi ve adrese git (SAHA 4.1)
+
+| # | Adım | Beklenen | ✔ |
+|---|---|---|---|
+| 4.1.1 | `git pull`, `ros2 launch bringup autonomy.launch.py`, `manager.yaml` `map_id: deneme_4_temiz` | günlükte `harita paketi: deneme_4_temiz@...`; RViz'de harita; eski poz geçersizse RViz'den ilk poz | |
+| 4.1.2 | Editörde adres (`type: goal`, `properties.room`) ekle, `publish_map`, `reload_map` | `/agv_manager/addresses` yeni adresi listeler; navigasyon yeniden açılır, poz beklenir | |
+| 4.1.3 | `go_to_address` ile adres kimliği ve oda numarasıyla hedef (motor sürer: 0.40 m/s, e-stop elde) | robot adrese gider, yanlış adreste `accepted: false` | |
+| 4.1.4 | Editörde keepout ve hız katmanı (`role`) çiz, yayınla, `reload_map` | RViz'de maskeler görünür; keepout'a plan girmez, hız bölgesinde yavaşlar | |
+
+## v4 Faz 18: İzlenen yol ve A* ölçümü (SAHA 4.2)
+
+| # | Adım | Beklenen | ✔ |
+|---|---|---|---|
+| 4.2.1 | RViz `customnav_remote`: "Izlenen yol" katmanı; normal hedef | turuncu yol global planı izler | |
+| 4.2.2 | Engel koyup dolaşmayı tetikle (SAHA 3C) | turuncu yol dolaşma yoluna geçer, görev bitince silinir | |
+| 4.2.3 | `record_route.launch.py` ile 2-3 sürüş kaydet (`/plan`, `/agv_manager/active_path`, `/cmd_vel_nav`, `/agv_local_planner/debug` artık kayıtta) | A* köşeliliği (pivot sayısı, yön hatası, hız düşüşü) bu kayıttan ölçülür; yumuşatıcı kararı ondan sonra | |
+
 ## Ölçülecek değerler (testlerden çıkacak)
 
 - Fren mesafesi ve gecikme (2.2) → `collision_monitor.yaml` `decel`, `actuation_delay`; `local_planner.yaml` ivmeler.

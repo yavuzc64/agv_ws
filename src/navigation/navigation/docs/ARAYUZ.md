@@ -25,6 +25,8 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | Konu | Tip | Yayınlayan | QoS / not |
 |---|---|---|---|
 | `/agv_manager/state` | agv_nav_msgs/ManagerState | agv_manager | transient_local; mod, görev, gruplar, `message` (neyin beklendiği) |
+| `/agv_manager/active_path` | nav_msgs/Path | agv_manager | transient_local; controller'a verilen yol, kaynağı ne olursa olsun (global plan, dolaşma); iş bitince boş yol; RViz bunu gösterir |
+| `/agv_manager/addresses` | agv_nav_msgs/AddressList | agv_manager | transient_local; etkin haritanın adres tablosu, `reload_map` sonrası yenilenir |
 | `/agv_collision_monitor/state` | agv_nav_msgs/MonitorState | monitör | her döngüde |
 | `/agv_collision_monitor/debug_polygon` | PolygonStamped | monitör | paylı gövde |
 | `/agv_local_planner/debug` | agv_nav_msgs/PlannerDebug | planlayıcı | durum, hızı belirleyen sınır |
@@ -61,6 +63,8 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | `/agv_collision_monitor/set_profile` | agv_nav_msgs/SetMonitorProfile | monitör | agv_manager |
 | `/agv_manager/acknowledge` | std_srvs/Trigger | agv_manager | operatör: yardım çağrısını kapatır, FAILED grupları yeniden dener |
 | `/agv_manager/cancel` | std_srvs/Trigger | agv_manager | operatör: süren ya da askıdaki görevi bırakır (navigate_to_pose istemcisi abort alır) |
+| `/agv_manager/go_to_address` | agv_nav_msgs/GoToAddress | agv_manager | arayüz, tablet: adrese git (kimlik, `<map_id>/<kimlik>` ya da oda numarası); FollowPath profili |
+| `/agv_manager/reload_map` | std_srvs/Trigger | agv_manager | operatör: yayınlanmış harita paketini yeniden okur; yalnız IDLE; özet değiştiyse navigasyon ve dolaşma grupları yeniden açılır |
 | `/lifecycle_manager_navigation/manage_nodes` | nav2_msgs/ManageLifecycleNodes | lifecycle_manager | agv_manager (AMCL pozu gelince STARTUP, sonra RESUME) |
 | `/lifecycle_manager_*/is_active` | std_srvs/Trigger | lifecycle_manager | agv_manager (grup sağlığı) |
 
@@ -82,7 +86,8 @@ Jazzy `controller_server` hata metnini (`error_msg`) doldurmaz ve `NoValidContro
 | `navigation/config/collision_monitor.yaml` | agv_collision_monitor |
 | `navigation/config/recovery.yaml` | agv_recovery |
 | `navigation/config/motion_health.yaml` | agv_motion_health |
-| `agv_manager/config/manager.yaml` | agv_manager: süreç grupları, görev, poz kaydı, ışık ve siren |
+| `agv_manager/config/manager.yaml` | agv_manager: süreç grupları, görev, poz kaydı, ışık ve siren; `map_id` ve `maps_root` (etkin harita paketi) |
+| `maps/nav/<map_id>/` | yayınlanmış harita paketi (harita, keepout, hız, adresler, geçitler); `docs/HARITA_YAYINLAMA.md` |
 | `description/config/robot.yaml` | gövde ölçüleri ve iz genişliği launch ile monitöre ve recovery'ye verilir |
 
 Lifecycle grupları (`navigation.launch.py`): `lifecycle_manager_localization` (map_server, amcl), `lifecycle_manager_filters` (maske sunucuları), `lifecycle_manager_navigation` (planner, controller, monitör, recovery). Navigasyon yöneticisi manager altında `navigation_autostart:=false` ile açılır.

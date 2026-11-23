@@ -40,7 +40,7 @@ setup(
     entry_points={
         'console_scripts': [
             'resource_monitor = navigation.tools.resource_monitor:main',
-            'make_blank_mask = navigation.tools.make_blank_mask:main',
+            'publish_map = navigation.tools.publish_map:main',
         ],
     },
 )
