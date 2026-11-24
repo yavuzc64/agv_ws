@@ -25,6 +25,8 @@ from dataclasses import dataclass
 import math
 from typing import Optional, Sequence, Tuple
 
+from agv_manager.core.field_mode import is_point_in_polygon
+
 Pose = Tuple[float, float, float]
 
 
@@ -123,3 +125,88 @@ def plan_crossing(start: Tuple[float, float], goal: Tuple[float, float],
             exit_pose=(second[0], second[1], _facing_pose(first, second)[2]),
             is_entering=enters_room)
     return None
+
+
+@dataclass
+class GateExit:
+    """Gecit icinden kontrollu cikis plani.
+
+    Attributes:
+        gate_id: Gecit kimligi.
+        end_name: Cikilacak uc, a ya da b.
+        from_point: Robotun gecit eksenine iz dusumu (x, y).
+        to_point: Cikilacak ucun (x, y) konumu.
+        is_reverse: True ise robot cikisa ters bakiyor ve eksen boyunca geri gider.
+    """
+
+    gate_id: str
+    end_name: str
+    from_point: Tuple[float, float]
+    to_point: Tuple[float, float]
+    is_reverse: bool
+
+
+def gate_containing(point: Tuple[float, float], gates: Sequence):
+    """Noktayi iceren gecit bolgesini dondurur.
+
+    Args:
+        point: (x, y) [m].
+        gates: map_bundle.Gate listesi.
+
+    Returns:
+        Iceren gecit; yoksa None.
+    """
+    for gate in gates:
+        if len(gate.polygon) >= 3 and is_point_in_polygon(point[0], point[1], gate.polygon):
+            return gate
+    return None
+
+
+def _angle_difference(first: float, second: float) -> float:
+    """Iki yon arasindaki en kucuk farkin mutlak degerini verir.
+
+    Args:
+        first: Yon [rad].
+        second: Yon [rad].
+
+    Returns:
+        Fark [rad], 0 ile pi arasi.
+    """
+    return abs(math.atan2(math.sin(first - second), math.cos(first - second)))
+
+
+def plan_exit(robot: Pose, gate, max_heading_error_rad: float = 0.6,
+              reverse_penalty_m: float = 0.5) -> Optional[GateExit]:
+    """Gecit icindeki robot icin cikis ucunu ve yonunu secer (pivot yok).
+
+    Iki uc de aday: robot uca bakiyorsa ileri, ucun tersine bakiyorsa geri gidilir (arkasi lidara
+    kor oldugu icin geri gidis reverse_penalty_m kadar cezalidir). En dusuk maliyet (uca uzaklik +
+    ceza) secilir; boylece robot yakin uca, mumkunse ileri cikar.
+
+    Args:
+        robot: Robotun (x, y, yaw) pozu, map cercevesinde.
+        gate: map_bundle.Gate (end_a, end_b).
+        max_heading_error_rad: Eksen yonune izin verilen en buyuk sapma [rad].
+        reverse_penalty_m: Geri gidisin maliyet cezasi [m].
+
+    Returns:
+        Cikis plani; robot eksenle hizali degilse None.
+    """
+    ax, ay = gate.end_a[0], gate.end_a[1]
+    bx, by = gate.end_b[0], gate.end_b[1]
+    length = math.hypot(bx - ax, by - ay)
+    ux, uy = (bx - ax) / length, (by - ay) / length
+    along = (robot[0] - ax) * ux + (robot[1] - ay) * uy
+    foot = (ax + along * ux, ay + along * uy)
+    best = None
+    for name, direction, target in (('b', (ux, uy), (bx, by)), ('a', (-ux, -uy), (ax, ay))):
+        yaw = math.atan2(direction[1], direction[0])
+        distance = math.hypot(target[0] - foot[0], target[1] - foot[1])
+        for is_reverse, error in ((False, _angle_difference(robot[2], yaw)),
+                                  (True, _angle_difference(robot[2], yaw + math.pi))):
+            if error > max_heading_error_rad:
+                continue
+            cost = distance + (reverse_penalty_m if is_reverse else 0.0)
+            if best is None or cost < best[0]:
+                best = (cost, GateExit(gate.gate_id, name, foot, target, is_reverse))
+    return best[1] if best else None

@@ -18,6 +18,7 @@
 
 #include "gtest/gtest.h"
 
+#include "agv_nav_core/geometry.hpp"
 #include "agv_recovery/gate_pass.hpp"
 
 using agv_nav_core::Point2D;
@@ -224,4 +225,43 @@ TEST(GatePass, SideDistancesAreMeasuredPerpendicularToAxis)
     scanWalls(pose, Walls{}), -0.1, GatePassParams{});
   EXPECT_NEAR(sides.left_m, 0.45, 0.02);
   EXPECT_NEAR(sides.right_m, 0.45, 0.02);
+}
+
+/** Geri gidis: robotun arkasi B'ye bakar; eksen boyunca geri gider, ortalar ve B'ye varir. */
+TEST(GatePass, ReversesAlongAxisAndCenters)
+{
+  GatePass gate(GatePassParams{}, {0.0, 0.0}, {1.5, 0.0}, true);
+  Robot robot{{0.0, 0.05, M_PI - 0.05}};
+  double error = 0.0;
+  const GatePassStep last = run(gate, robot, Walls{}, &error);
+  EXPECT_TRUE(last.succeeded);
+  EXPECT_LT(error, 0.03);
+  EXPECT_NEAR(robot.pose.x_m, 1.5, 0.08);
+  EXPECT_NEAR(std::abs(agv_nav_core::normalizeAngle(robot.pose.yaw_rad - M_PI)), 0.0, 0.15);
+}
+
+/** Geri gidiste komutun dogrusal hizi hep negatiftir; ileri gidiste hep pozitiftir. */
+TEST(GatePass, ReverseCommandsNegativeLinearSpeed)
+{
+  GatePass reverse(GatePassParams{}, {0.0, 0.0}, {1.5, 0.0}, true);
+  GatePass forward(GatePassParams{}, {0.0, 0.0}, {1.5, 0.0}, false);
+  const Pose2D back{0.0, 0.0, M_PI};
+  const Pose2D front{0.0, 0.0, 0.0};
+  GatePassStep a;
+  GatePassStep b;
+  for (int i = 0; i < 20; ++i) {
+    a = reverse.update({back, {}, kDt});
+    b = forward.update({front, {}, kDt});
+  }
+  EXPECT_LT(a.command.linear_mps, 0.0);
+  EXPECT_GT(b.command.linear_mps, 0.0);
+}
+
+/** Geri gidiste ters yone bakan robot (ileri hizalama) yon hatasiyla iptal edilir. */
+TEST(GatePass, ReverseAbortsWhenFacingTheTarget)
+{
+  GatePass gate(GatePassParams{}, {0.0, 0.0}, {1.5, 0.0}, true);
+  const GatePassStep step = gate.update({{0.0, 0.0, 0.0}, {}, kDt});
+  EXPECT_TRUE(step.is_finished);
+  EXPECT_FALSE(step.succeeded);
 }

@@ -18,7 +18,7 @@ Her bölge katmanına özellik olarak `role` verilir; rolsüz katman yayınlanma
 
 ## Noktalar
 - `type: goal` nokta adres olur (`addresses.yaml`). Oda numarası `properties.room` ile verilir (tablet girişi).
-- Geçit uçları: iki `type: via` nokta, `properties.gate: <geçit bölgesinin kimliği>` ve `properties.end: a` ya da `b`. A pozunun yönü B'ye bakmalıdır. Ucu eksik ya da tekrarlı geçit yayını durdurur.
+- Geçit uçları (A ve B geçit **çokgeninin dışında** olmalı; çıkış kurtarması bu uçlara gider ve bölge içinde kalırsa döngüye girer): iki `type: via` nokta, `properties.gate: <geçit bölgesinin kimliği>` ve `properties.end: a` ya da `b`. A pozunun yönü B'ye bakmalıdır. Ucu eksik ya da tekrarlı geçit yayını durdurur.
 
 ## Adımlar
 1. Editörde düzenle, kaydet, etkinleştir.

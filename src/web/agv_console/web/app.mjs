@@ -30,6 +30,7 @@ const RECOVERY = [
   ['relocalize_turn', 'Konumlan: 90° dönüş', true, 'Lidar yeni duvarlar görsün diye yavaş 90° döner.'],
   ['nomotion_update', 'AMCL hareketsiz güncelleme', false, 'Robot durarak AMCL’den yeni poz ister; zaman aşımı içinde poz gelmezse biter.'],
   ['clear_costmaps', 'Costmap’leri temizle', false, 'Global ve local costmap’teki eski engel izlerini siler.'],
+  ['gate_exit', 'Geçitten çık (eksen boyunca)', true, 'Robot bir geçit bölgesindeyse yakın uca pivotsuz, düşük hızda ileri ya da geri çıkar.'],
   ['r1_retry', 'R1 · Yumuşak yeniden deneme', true, 'Kısa, düşük hızlı ileri hamle dener.'],
   ['r2_backtrack', 'R2 · İz üzerinden geri gel', true, 'Son sürülen yolu geri izler (iz yoksa hemen biter).'],
   ['r3_wiggle', 'R3 · Caster hizalama salınımı', true, 'Küçük açılı salınım; tekerlek hizalaması için hazırlık adımıdır.'],

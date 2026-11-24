@@ -192,6 +192,7 @@ private:
   void declareGatePassParameters()
   {
     declareDouble("gate_speed", 0.15, "Gecit ilerleme hizi [m/s] (kullanici)", 0.02, 0.5);
+    declareDouble("gate_exit_speed", 0.10, "Gecit cikis kurtarmasi hizi [m/s]", 0.02, 0.5);
     declareDouble("gate_accel", 0.2, "Gecit hiz degisim siniri [m/s^2]", 0.02, 2.0);
     declareDouble("gate_max_omega", 0.25, "Gecit azami donme hizi [rad/s]", 0.02, 1.0);
     declareDouble("gate_alpha", 0.8, "Gecit donme hizi degisim siniri [rad/s^2]", 0.05, 5.0);
@@ -246,6 +247,7 @@ private:
     p.timeout_s = get_parameter("gate_timeout").as_double();
     gate_params_ = p;
     gate_scan_timeout_s_ = get_parameter("gate_scan_timeout").as_double();
+    gate_exit_speed_mps_ = get_parameter("gate_exit_speed").as_double();
   }
 
   /** Tum parametreleri tanimlar. */
@@ -457,7 +459,9 @@ private:
         goal->classification, ladder_->ladder().size(), breadcrumb_->length());
       return;
     }
-    if (goal->reason == Recover::Goal::REASON_GATE_PASS) {
+    if (goal->reason == Recover::Goal::REASON_GATE_PASS ||
+      goal->reason == Recover::Goal::REASON_GATE_EXIT)
+    {
       startGatePass(*goal);
       return;
     }
@@ -505,17 +509,24 @@ private:
         odom_pose.x_m + std::cos(rotation) * dx - std::sin(rotation) * dy,
         odom_pose.y_m + std::sin(rotation) * dx + std::cos(rotation) * dy};
       };
+    const bool is_exit = goal.reason == Recover::Goal::REASON_GATE_EXIT;
     GatePassParams params = gate_params_;
+    if (is_exit) {
+      params.speed_mps = gate_exit_speed_mps_;
+    }
     if (goal.gate_speed > 0.0F) {
       params.speed_mps = goal.gate_speed;
     }
     gate_pass_ = std::make_unique<GatePass>(
-      params, to_odom(goal.gate_from.x, goal.gate_from.y), to_odom(goal.gate_to.x, goal.gate_to.y));
-    last_primitive_ = Recover::Result::PRIMITIVE_R10_GATE_PASS;
+      params, to_odom(goal.gate_from.x, goal.gate_from.y), to_odom(goal.gate_to.x, goal.gate_to.y),
+      is_exit && goal.gate_reverse);
+    last_primitive_ = is_exit ? Recover::Result::PRIMITIVE_R11_GATE_EXIT :
+      Recover::Result::PRIMITIVE_R10_GATE_PASS;
     last_step_time_ = now();
     RCLCPP_INFO(
-      get_logger(), "gecit manevrasi basladi: (%.2f, %.2f) -> (%.2f, %.2f), hiz %.2f m/s",
-      goal.gate_from.x, goal.gate_from.y, goal.gate_to.x, goal.gate_to.y, params.speed_mps);
+      get_logger(), "gecit %s basladi: (%.2f, %.2f) -> (%.2f, %.2f), hiz %.2f m/s%s",
+      is_exit ? "cikisi" : "manevrasi", goal.gate_from.x, goal.gate_from.y, goal.gate_to.x,
+      goal.gate_to.y, params.speed_mps, (is_exit && goal.gate_reverse) ? ", geri" : "");
   }
 
   /** Gecit manevrasini bir adim ilerletir; tarama bayatsa guvenli tarafta durur. */
@@ -760,6 +771,7 @@ private:
   std::unique_ptr<GatePass> gate_pass_;                      /**< Suren gecit manevrasi. */
   GatePassParams gate_params_;                               /**< Gecit manevrasi ayarlari. */
   double gate_scan_timeout_s_{0.5};                          /**< Gecitte tarama yasi siniri [s]. */
+  double gate_exit_speed_mps_{0.10};                         /**< Gecit cikis hizi [m/s]. */
   std::string map_frame_{"map"};                             /**< Gecit uclarinin cercevesi. */
   bool is_single_primitive_{false};                          /**< Operatorun tek manevrasi mi. */
   std::unique_ptr<agv_nav_core::Breadcrumb> breadcrumb_;     /**< Son gecilen yol (odom). */

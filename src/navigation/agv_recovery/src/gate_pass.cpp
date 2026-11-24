@@ -77,8 +77,9 @@ SideDistances estimateSideDistances(
   return sides;
 }
 
-GatePass::GatePass(const GatePassParams & params, const Point2D & from, const Point2D & to)
-: params_(params), from_(from), to_(to)
+GatePass::GatePass(
+  const GatePassParams & params, const Point2D & from, const Point2D & to, bool is_reverse)
+: params_(params), from_(from), to_(to), is_reverse_(is_reverse)
 {
   length_m_ = std::hypot(to.x_m - from.x_m, to.y_m - from.y_m);
   axis_yaw_rad_ = std::atan2(to.y_m - from.y_m, to.x_m - from.x_m);
@@ -100,8 +101,16 @@ GatePassStep GatePass::finish(bool succeeded, const std::string & message, GateP
  * yone eklenecek aciyi (sinirli) uretir; yon P kontrolu donme hizini bulur. Ilerleme hizi
  * yanal hata buyudukce duser.
  */
-GatePassStep GatePass::update(const GatePassInput & input)
+GatePassStep GatePass::update(const GatePassInput & raw_input)
 {
+  // Geri gidiste robot pi dondurulmus sanal cercevede ileri gider; nokta ve yon ona gore cevrilir.
+  GatePassInput input = raw_input;
+  if (is_reverse_) {
+    input.pose.yaw_rad = agv_nav_core::normalizeAngle(input.pose.yaw_rad + M_PI);
+    for (Point2D & point : input.points) {
+      point = {-point.x_m, -point.y_m};
+    }
+  }
   GatePassStep step;
   elapsed_s_ += input.dt_s;
   const double dx = input.pose.x_m - from_.x_m;
@@ -166,6 +175,9 @@ GatePassStep GatePass::update(const GatePassInput & input)
   step.command.angular_rad_s = rateLimit(
     omega_target, last_command_.angular_rad_s, params_.alpha_rad_s2 * input.dt_s);
   last_command_ = step.command;
+  if (is_reverse_) {
+    step.command.linear_mps = -step.command.linear_mps;
+  }
   return step;
 }
 

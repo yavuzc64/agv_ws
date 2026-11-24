@@ -162,6 +162,19 @@ PLC'ye her yazımdan önce sorulur. Motorlu adımlarda hız ve e-stop hazırlı�
 | 4.5.5 | Manevra ortasında engel koy / e-stop / görev iptali | monitör durdurur ya da manevra iptal olur; iptalde profil NAV'a döner; başarısızlıkta HELP (Faz 22 çıkış kurtarmasına kadar) | |
 | 4.5.6 | Tek yan görünürken (kısa kasa) ve ortalama ayarları (`gate_shift_kp`, `gate_slow_shift`) | A→B doğrusuna geçiş yumuşak; yanal sapma kaydı alınır, kazançlar ayarlanır | |
 
+## v4 Faz 22: Geçitten kontrollü çıkış (SAHA 4.6)
+
+Ön koşul: SAHA 4.5 geçit uçları; A ve B geçit çokgeninin dışında. Hız 0.10 m/s (`gate_exit_speed`), e-stop elde, geçit çevresi boş.
+
+| # | Adım | Beklenen | ✔ |
+|---|---|---|---|
+| 4.6.1 | Geçit manevrası ortasında engel koy (monitör durdurur, 4 s ilerleme olmaz) | GatePass iptal; `GATE_EXIT` kurtarması: robot pivotsuz yakın uca çıkar; sonra yeniden plan; en fazla `max_gate_exits` (2) deneme, sonra HELP | |
+| 4.6.2 | Robot geçit içindeyken gamepad ile durdur, bırak (görev sürsün) | yeniden planlamadan önce "robot geçit bölgesinde: önce çıkış" kararı; çıkıştan sonra plan | |
+| 4.6.3 | Robot A'ya yakın ve B'ye bakarken tetikle | arkası lidara kör: geri çıkış (A'ya) ya da ileri; geri gidişte yavaş ve yanlar ortalanır | |
+| 4.6.4 | Eksene dik duran robot | pivotsuz çıkış yok: kurtarma başarısız, HELP (elle gamepad ile hizala, "Yardımı onayla") | |
+| 4.6.5 | Arayüzden "Geçitten çık" (IDLE, robot bölgede) | eylem karar listesine ve son 3 kurtarmaya (GATE_EXIT) yazılır; bölge dışındayken reddedilir | |
+| 4.6.6 | e-stop basıp bırak geçit içinde | güç gelince devam yerine önce çıkış (4.6.2 ile aynı yol) | |
+
 ## Ölçülecek değerler (testlerden çıkacak)
 
 - Fren mesafesi ve gecikme (2.2) → `collision_monitor.yaml` `decel`, `actuation_delay`; `local_planner.yaml` ivmeler.

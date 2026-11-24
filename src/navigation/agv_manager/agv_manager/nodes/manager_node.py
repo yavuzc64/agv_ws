@@ -28,7 +28,8 @@ from agv_manager.core.detour import is_detour_acceptable, path_length_m, remaini
 from agv_manager.core.field_mode import (
     FieldInputs, FieldMode, FieldModeConfig, FieldModeController, is_in_any_polygon,
     PLC_COMMAND_NAMES)
-from agv_manager.core.gate_route import GateCrossing, plan_crossing
+from agv_manager.core.gate_route import (
+    gate_containing, GateCrossing, plan_crossing, plan_exit)
 from agv_manager.core.motor_power import (
     MotorEvent, MotorInputs, MotorPowerConfig, MotorPowerMonitor)
 from agv_manager.core.nav_startup import NavStartup, StartupAction, StartupConfig, StartupInputs
@@ -152,7 +153,8 @@ class ManagerNode(Node):
             max_relocalize_turns=self._value('max_relocalize_turns'),
             relocalize_timeout_s=self._value('relocalize_timeout_s'),
             dodge_after_s=self._value('dodge_after_s'),
-            max_detours=self._value('max_detours')))
+            max_detours=self._value('max_detours'),
+            max_gate_exits=self._value('max_gate_exits')))
         self.search_window = SearchWindow(
             xy_range_m=self._value('relocalize_xy_range_m'),
             yaw_range_rad=math.radians(self._value('relocalize_yaw_range_deg')))
@@ -182,12 +184,14 @@ class ManagerNode(Node):
         self.plc_field_state = ''
         self.pivot_requested = False
         self.in_fast_zone = False
+        self.gate_polygons = [gate.polygon for gate in self.bundle.gates] if self.bundle else []
         self.fast_polygons = [zone.polygon for zone in self.bundle.fast_zones] \
             if self.bundle else []
         self.last_field_key: Optional[tuple] = None
         self.last_field_publish_s = float('-inf')
         self.goal: Optional[PoseStamped] = None
-        self.final_goal: Optional[PoseStamped] = None   # gecit rotasinda asil hedef
+        self.target_goal: Optional[PoseStamped] = None   # kullanicinin istedigi asil hedef
+        self.in_gate_zone = False
         self.gate_route: Optional[GateCrossing] = None
         self.gate_handle = None
         self.controller_id = self._value('controller_id')
@@ -362,6 +366,7 @@ class ManagerNode(Node):
                       'Son 3 kurtarmanin kalici dosyasi')
         self._declare('manual_recovery_timeout_s', 30.0,
                       'run_recovery eylemlerinin varsayilan zaman asimi [s]')
+        self._declare('max_gate_exits', 2, 'Bir hedefte en fazla gecit cikis kurtarmasi')
         self._declare('gate_route_enabled', True,
                       'Gecit zonlarina gore hedefi giris, gecit manevrasi ve hedef olarak boler')
         self._declare('gate_entry_tolerance_m', 0.25,
@@ -523,6 +528,8 @@ class ManagerNode(Node):
         self.last_amcl_message = message
         position = message.pose.pose.position
         self.in_fast_zone = is_in_any_polygon(position.x, position.y, self.fast_polygons)
+        self.in_gate_zone = is_in_any_polygon(position.x, position.y, self.gate_polygons)
+        self.task.in_gate_zone = self.in_gate_zone
         if self.loc_check is not None:
             self.loc_check[2] = True
         covariance = message.pose.covariance
@@ -637,20 +644,41 @@ class ManagerNode(Node):
             self.get_logger().warning(f'hedef reddedildi: mod {self.system.mode.name}')
             return False
         self.controller_id, self.goal_checker_id = controller_id, goal_checker_id
-        crossing = self._plan_gate_crossing(pose, controller_id)
-        if crossing is None:
-            self.goal, self.final_goal, self.gate_route = pose, None, None
-            self.dispatch(Event.GOAL)
+        self.goal, self.target_goal, self.gate_route = pose, pose, None
+        self.dispatch(Event.GOAL)
+        return True
+
+    def _prepare_segment(self) -> bool:
+        """Her plan isteginden once gecit rotasini gunceller; planlama yapilacaksa True doner.
+
+        Robot bir gecit bolgesindeyse once kontrollu cikis kurtarmasi yapilir (gecit icinde
+        planlama anlamsizdir). Aksi halde asil hedef bir gecidin odasindaysa (ya da robot odadaysa)
+        planlama giris ucuna yapilir, ya da robot zaten giristeyse dogrudan gecit manevrasi baslar.
+        Gecit sonrasi, cikis sonrasi ve her yeniden planda bu karar yeniden verilir.
+
+        Returns:
+            Planlama yapilacaksa True; gorev makinesine baska olay verildiyse False.
+        """
+        target = self.target_goal
+        if target is None or self.controller_id != self._value('controller_id'):
             return True
-        self.final_goal, self.gate_route = pose, crossing
-        self.goal = self._entry_goal(crossing, pose)
+        if self._value('gate_route_enabled') and self.in_gate_zone:
+            self.operator.decide('task', 'robot gecit bolgesinde: once cikis')
+            self.dispatch(Event.GATE_EXIT_NEEDED)
+            return False
+        crossing = self._plan_gate_crossing(target, self.controller_id)
+        self.gate_route = crossing
+        if crossing is None:
+            self.goal = target
+            self.task.gate_pending = False
+            return True
+        self.goal = self._entry_goal(crossing, target)
         direction = 'giris' if crossing.is_entering else 'cikis'
         self.operator.decide('task', f'gecit rotasi: {crossing.name} ({direction})')
         if self._is_at_gate_entry(crossing):
             self.dispatch(Event.GATE_START)
-        else:
-            self.dispatch(Event.GOAL)
-            self.task.gate_pending = True
+            return False
+        self.task.gate_pending = True
         return True
 
     def _plan_gate_crossing(self, pose: PoseStamped, controller_id: str) -> Optional[GateCrossing]:
@@ -754,8 +782,6 @@ class ManagerNode(Node):
         wrapped = future.result()
         self.operator.decide('task', f'gecit manevrasi: {wrapped.result.message}')
         if wrapped.status == GoalStatus.STATUS_SUCCEEDED and wrapped.result.freed:
-            if self.final_goal is not None:
-                self.goal = self.final_goal
             self.gate_route = None
             self.dispatch(Event.GATE_OK)
         else:
@@ -804,10 +830,12 @@ class ManagerNode(Node):
         for action in actions:
             appliers[action]()
         if self.task.state in (TaskState.NONE, TaskState.DONE, TaskState.FAILED):
-            self.gate_route, self.final_goal = None, None
+            self.gate_route, self.target_goal = None, None
 
     def request_plan(self) -> None:
         """planner_server'dan hedefe yol ister; sunucu yoksa plan basarisiz sayilir."""
+        if not self._prepare_segment():
+            return
         if not self.plan_client.server_is_ready():
             self.get_logger().error('compute_path_to_pose sunucusu yok')
             self.dispatch(Event.PLAN_FAILED)
@@ -934,13 +962,44 @@ class ManagerNode(Node):
             return
         sequence = self.sequence
         self.recover_handle = None
+        if int(self.task.recover_reason) == Recover.Goal.REASON_GATE_EXIT:
+            goal = self.gate_exit_goal()
+            if goal is None:
+                self.get_logger().error('gecit cikisi planlanamadi: robot eksene hizali degil')
+                self.dispatch(Event.RECOVER_FAILED)
+                return
+        else:
+            goal = Recover.Goal(
+                reason=int(self.task.recover_reason), classification=self.stuck_class)
         self.operator.record_recovery(
             REASON_NAMES.get(int(self.task.recover_reason), str(int(self.task.recover_reason))),
             'task')
-        self.recover_client.send_goal_async(Recover.Goal(
-            reason=int(self.task.recover_reason),
-            classification=self.stuck_class)).add_done_callback(
-                lambda future: self._on_recover_accepted(future, sequence))
+        self.recover_client.send_goal_async(goal).add_done_callback(
+            lambda future: self._on_recover_accepted(future, sequence))
+
+    def gate_exit_goal(self) -> Optional[Recover.Goal]:
+        """Robotun icinde bulundugu gecitten kontrollu cikis icin Recover hedefini uretir.
+
+        Returns:
+            Hedef; robot bir gecit bolgesinde degilse ya da eksene hizali degilse (pivotsuz cikis
+            yok) None.
+        """
+        amcl = self.last_amcl_message
+        if amcl is None or self.bundle is None:
+            return None
+        pose = amcl.pose.pose
+        position = (pose.position.x, pose.position.y)
+        gate = gate_containing(position, self.bundle.gates)
+        if gate is None:
+            return None
+        plan = plan_exit((position[0], position[1], yaw_of(pose.orientation)), gate)
+        if plan is None:
+            return None
+        goal = Recover.Goal(reason=Recover.Goal.REASON_GATE_EXIT)
+        goal.gate_from.x, goal.gate_from.y = plan.from_point
+        goal.gate_to.x, goal.gate_to.y = plan.to_point
+        goal.gate_reverse = plan.is_reverse
+        return goal
 
     def _on_recover_accepted(self, future: Future, sequence: int) -> None:
         """Kurtarma kabul edildiyse sonucunu bekler.

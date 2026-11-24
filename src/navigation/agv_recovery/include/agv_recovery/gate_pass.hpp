@@ -89,9 +89,15 @@ struct GatePassStep
 class GatePass
 {
 public:
+  /**
+   * from ve to ayni cercevede, yol ekseninin uclaridir. is_reverse true ise robot eksen boyunca
+   * GERI gider (arkasi to'ya bakar): oyuncu cikisinda robot cikisa degil ters yone bakiyorsa.
+   * Geri giderken lidar yalniz yanlari gorur; hesap robotu pi dondurulmus sanal cerceveye alarak
+   * yapilir, boylece ileri gidisle ayni kontrolcu kullanilir.
+   */
   GatePass(
     const GatePassParams & params, const agv_nav_core::Point2D & from,
-    const agv_nav_core::Point2D & to);
+    const agv_nav_core::Point2D & to, bool is_reverse = false);
   GatePassStep update(const GatePassInput & input);
 
 private:
@@ -100,6 +106,7 @@ private:
   GatePassParams params_;
   agv_nav_core::Point2D from_;
   agv_nav_core::Point2D to_;
+  bool is_reverse_{false};
   double length_m_{0.0};
   double axis_yaw_rad_{0.0};
   agv_nav_core::Twist2D last_command_;

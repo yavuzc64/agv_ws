@@ -77,6 +77,7 @@ agv_recovery:
     # ayarlanir. Yan mesafeler yol eksenine gore olculur; tek taraf gorunurse A->B dogrusu izlenir.
     map_frame: "map"
     gate_speed: 0.15               # [m/s] kullanici
+    gate_exit_speed: 0.10          # [m/s] TAHMIN; gecit cikis kurtarmasi (REASON_GATE_EXIT), geri gidis dahil
     gate_accel: 0.2                # [m/s^2]
     gate_max_omega: 0.25           # [rad/s]
     gate_alpha: 0.8                # [rad/s^2]

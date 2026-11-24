@@ -128,6 +128,11 @@ agv_manager:
     # parcaya bolunur: gecit girisine normal surus, agv_recovery GatePass (lidarla ortalayarak duz gecis),
     # cikistan asil hedefe normal surus. Oda bolgesi, oda tarafi ve genislik editorde gecit bolgesinin
     # ozelligidir (room_side, reach_m, lateral_m). Asansor profilinde kullanilmaz.
+    # Gecit bolgesinde sorun (GatePass iptali, takilma, kose kilidi, devam) ya da gecit bolgesindeyken plan
+    # istenirse yerinde donus yerine agv_recovery GATE_EXIT: eksen boyunca ileri ya da geri, pivotsuz, yakin
+    # uca (gate_exit_speed, recovery.yaml). A ve B uclari gecit CIZGISININ DISINDA olmalidir. Hedef basina
+    # max_gate_exits kez; asilirsa HELP.
+    max_gate_exits: 2
     gate_route_enabled: true
     gate_entry_tolerance_m: 0.25      # [m] TAHMIN; robot girise bu kadar yakinsa planlamadan gecer
     gate_entry_heading_rad: 0.35      # [rad] TAHMIN; yon hatasi bundan buyukse once girise surulur (yonelir)

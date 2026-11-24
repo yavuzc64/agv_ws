@@ -9,7 +9,7 @@
 | 19 | Hokuyo alan modları (PLC holding register 0) ve düz yolda hız artışı | kod bitti; sahada denenecek (SAHA 4.3); sürücü tavanı kararı bekliyor |
 | 20 | Manager izleme ve kontrol arayüzü (web, `src/web/agv_console`) | kod bitti; sahada ve tarayıcıda denenecek (SAHA 4.4) |
 | 21 | Geçit manevrası: lidarla ortalayarak düz geçiş (v3 Faz 15'in yerine) | kod bitti (`agv_recovery` GatePass + manager GATE durumu); sahada ve gerçek geçit uçlarıyla denenecek (SAHA 4.5) |
-| 22 | Geçitten kontrollü çıkış kurtarması | yapılmadı |
+| 22 | Geçitten kontrollü çıkış kurtarması | kod bitti (`REASON_GATE_EXIT`); sahada denenecek (SAHA 4.6) |
 | 23 | Kapanış | yapılmadı |
 
 ## Bağlam

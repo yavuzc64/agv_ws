@@ -47,9 +47,12 @@ ACTION_GOALS = {
     'r6_wheel_test': (Recover.Goal.REASON_STUCK, 6),
 }
 HELP_ACTION = 'r7_help'
-ACTIONS = tuple(ACTION_GOALS) + ('nomotion_update', 'clear_costmaps', HELP_ACTION)
+GATE_EXIT_ACTION = 'gate_exit'
+ACTIONS = tuple(ACTION_GOALS) + (
+    GATE_EXIT_ACTION, 'nomotion_update', 'clear_costmaps', HELP_ACTION)
 REASON_NAMES = {Recover.Goal.REASON_STUCK: 'STUCK', Recover.Goal.REASON_BOXED_IN: 'BOXED_IN',
-                Recover.Goal.REASON_RELOCALIZE: 'RELOCALIZE'}
+                Recover.Goal.REASON_RELOCALIZE: 'RELOCALIZE',
+                Recover.Goal.REASON_GATE_EXIT: 'GATE_EXIT'}
 DECISION_QUEUE_DEPTH = 50
 
 
@@ -194,7 +197,11 @@ class OperatorApi:
             self.record_recovery(action, 'operator')
             return True
         if action in ACTION_GOALS:
-            started = self._start_turn(*ACTION_GOALS[action])
+            reason, primitive = ACTION_GOALS[action]
+            started = self._start_turn(Recover.Goal(reason=reason, primitive=primitive))
+        elif action == GATE_EXIT_ACTION:
+            goal = self.node.gate_exit_goal()
+            started = goal is not None and self._start_turn(goal)
         elif action == 'nomotion_update':
             started = self._start_nomotion()
         else:
@@ -206,12 +213,11 @@ class OperatorApi:
         self._timer = self.node.create_timer(timeout_s, self._on_timeout)
         return True
 
-    def _start_turn(self, reason: int, primitive: int) -> bool:
+    def _start_turn(self, goal: Recover.Goal) -> bool:
         """agv_recovery'den manevra ister; monitor kurtarma profiline alinir.
 
         Args:
-            reason: Recover.Goal.REASON_* degeri.
-            primitive: 1-6 tek manevra ya da 255 (merdiven yok).
+            goal: Hazir Recover hedefi.
 
         Returns:
             Istek gonderildiyse True.
@@ -220,9 +226,7 @@ class OperatorApi:
         if not node.recover_client.server_is_ready():
             return False
         node.set_profile(SetMonitorProfile.Request.PROFILE_RECOVERY)
-        node.recover_client.send_goal_async(
-            Recover.Goal(reason=reason, primitive=primitive)).add_done_callback(
-                self._on_turn_accepted)
+        node.recover_client.send_goal_async(goal).add_done_callback(self._on_turn_accepted)
         return True
 
     def _on_turn_accepted(self, future) -> None:
@@ -299,7 +303,7 @@ class OperatorApi:
         if self._handle is not None:
             self._handle.cancel_goal_async()
             self._handle = None
-        if self.action_name in ACTION_GOALS:
+        if self.action_name in ACTION_GOALS or self.action_name == GATE_EXIT_ACTION:
             node.set_profile(SetMonitorProfile.Request.PROFILE_NAV)
         self.decide('recovery', f'{self.action_name}: {message}')
         self.is_busy, self.action_name = False, ''

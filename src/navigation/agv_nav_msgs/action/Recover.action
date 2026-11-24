@@ -4,6 +4,7 @@
 uint8 REASON_STUCK = 0      # agv_motion_health takilma bildirdi; manevra merdiveni classification'a gore
 uint8 REASON_BOXED_IN = 1   # yerel planlayici iki engel arasinda pivot salinimi bildirdi (BOXED_IN)
 uint8 REASON_RELOCALIZE = 2 # lokalizasyon kayboldu: lidar yeni duvarlar gorsun diye yavas donus adimi (90 derece)
+uint8 REASON_GATE_EXIT = 4  # gecit icinde sorun: gate_from (eksene iz dusum) -> gate_to (secilen uc) kontrollu cikis; geri gidebilir
 uint8 REASON_GATE_PASS = 3  # gecit: lidarla sol-sag engelin ortasindan gate_from -> gate_to duz gecis (pivot yok)
 uint8 reason
 uint8 classification        # REASON_STUCK icin MotionHealth.classification
@@ -14,6 +15,7 @@ uint8 primitive 255
 geometry_msgs/Point gate_from
 geometry_msgs/Point gate_to
 float32 gate_speed
+bool gate_reverse           # REASON_GATE_EXIT: robot cikisa ters bakiyor, eksen boyunca geri git
 ---
 # Result
 uint8 PRIMITIVE_NONE = 255
@@ -27,6 +29,7 @@ uint8 PRIMITIVE_R6_WHEEL_TEST = 6 # tek teker cekis testi
 uint8 PRIMITIVE_R7_HELP = 7       # yardim cagir
 uint8 PRIMITIVE_R8_TURN_AROUND = 8  # sekizgen govdeyle yerinde donus: engelden sonra 100 derece, en fazla 180
 uint8 PRIMITIVE_R9_RELOCALIZE_TURN = 9  # yeniden konumlanma donus adimi: sabit aci, engelden bagimsiz
+uint8 PRIMITIVE_R11_GATE_EXIT = 11  # gecit cikis kurtarmasi: eksen boyunca ileri ya da geri, pivot yok
 uint8 PRIMITIVE_R10_GATE_PASS = 10  # gecit manevrasi: lidarla ortalayarak A'dan B'ye duz gecis
 bool freed
 uint8 last_primitive

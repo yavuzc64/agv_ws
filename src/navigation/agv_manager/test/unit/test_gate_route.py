@@ -88,3 +88,45 @@ def test_first_matching_gate_is_chosen() -> None:
     other = FakeGate(gate_id='ikinci', end_a=(20.0, 0.0, 0.0), end_b=(21.0, 0.0, 0.0))
     crossing = plan_crossing((10.0, 0.0), (22.5, 0.0), [FakeGate(), other])
     assert crossing is not None and crossing.gate_id == 'ikinci'
+
+
+def _gate_with_polygon() -> FakeGate:
+    """Uretir: A (0,0) ve B (1,0) arasinda, kapiyi saran 0.4 x 1.2 m bolgeli gecit."""
+    gate = FakeGate()
+    gate.polygon = [[0.3, -0.6], [0.7, -0.6], [0.7, 0.6], [0.3, 0.6]]
+    return gate
+
+
+def test_gate_containing_finds_zone() -> None:
+    """Robot bolgenin icindeyse gecit bulunur, disindaysa None."""
+    from agv_manager.core.gate_route import gate_containing
+    gate = _gate_with_polygon()
+    assert gate_containing((0.5, 0.1), [gate]) is gate
+    assert gate_containing((2.0, 0.1), [gate]) is None
+
+
+def test_exit_goes_forward_to_the_end_robot_faces() -> None:
+    """Kapinin ortasindaki robot, baktigi uca ileri cikar."""
+    from agv_manager.core.gate_route import plan_exit
+    gate = _gate_with_polygon()
+    forward_b = plan_exit((0.5, 0.1, 0.1), gate)
+    assert forward_b.end_name == 'b' and not forward_b.is_reverse
+    assert forward_b.from_point == pytest.approx((0.5, 0.0)) and forward_b.to_point == (1.0, 0.0)
+    forward_a = plan_exit((0.5, -0.1, math.pi - 0.2), gate)
+    assert forward_a.end_name == 'a' and not forward_a.is_reverse
+
+
+def test_exit_reverses_to_the_much_nearer_end() -> None:
+    """A'ya cok yakin ve B'ye bakan robot, geri gidis cezasina ragmen A'ya geri cikar."""
+    from agv_manager.core.gate_route import plan_exit
+    gate = _gate_with_polygon()
+    exit_plan = plan_exit((0.2, 0.0, 0.0), gate)
+    assert exit_plan.end_name == 'a' and exit_plan.is_reverse
+    # B'ye yakinsa ileri B'ye gider
+    assert not plan_exit((0.7, 0.0, 0.0), gate).is_reverse
+
+
+def test_exit_requires_alignment_with_the_axis() -> None:
+    """Eksene dik duran robot icin pivotsuz cikis yoktur: None."""
+    from agv_manager.core.gate_route import plan_exit
+    assert plan_exit((0.5, 0.0, math.pi / 2), _gate_with_polygon()) is None

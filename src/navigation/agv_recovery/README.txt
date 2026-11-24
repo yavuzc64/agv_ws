@@ -28,6 +28,9 @@ MANEVRALAR
   GATE_PASS (R10): iki yan engelin (kapı kasası, duvar) ortasından lidarla ortalayarak A'dan B'ye düz geçiş,
     pivot yok, 0.15 m/s; tek taraf görünürse A→B doğrusu izlenir; ortalama hatası, yön hatası, ilerleme yok ve
     zaman aşımında iptal. Parametreler gate_* (recovery.yaml, TAHMİN). v4 Faz 21; manager GATE durumunda çağırır.
+  GATE_EXIT (R11): geçit bölgesinde sorun olunca eksen boyunca yakın uca kontrollü çıkış (ileri ya da geri, pivot yok,
+    gate_exit_speed 0.10); geri gidişte robot π döndürülmüş sanal çerçevede ileri gider. Çağıran: manager (takılma,
+    köşe kilidi, geçit başarısızlığı, bölgede plan isteği) ya da arayüzden gate_exit.
   BOXED_IN (R8): engelin en son görüldüğü açıdan sonra 100°, en fazla 180° yerinde döner; yönü
     sekizgenle çarpışma süresi uzun olan taraf seçer; kesilirse bir kez ters yöne dener.
   STUCK merdiveni (tasarım 6.4), sınıfa göre:

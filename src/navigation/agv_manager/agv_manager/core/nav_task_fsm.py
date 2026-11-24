@@ -20,7 +20,7 @@ her gecis ROS olmadan denenebilir.
 
 from dataclasses import dataclass
 from enum import Enum, IntEnum
-from typing import List
+from typing import List, Optional
 
 
 class TaskState(IntEnum):
@@ -67,6 +67,7 @@ class Event(Enum):
     GATE_START = 'gate_start'        # robot zaten gecit girisinde: planlamadan gecit manevrasi
     GATE_OK = 'gate_ok'              # gecit manevrasi B'ye vardi (hedef asil hedefe cevrildi)
     GATE_FAILED = 'gate_failed'      # gecit manevrasi basarisiz ya da iptal
+    GATE_EXIT_NEEDED = 'gate_exit_needed'  # robot gecit bolgesinde: plandan once cikis
 
 
 class Action(Enum):
@@ -93,6 +94,7 @@ class RecoverReason(IntEnum):
     STUCK = 0
     BOXED_IN = 1
     RELOCALIZE = 2
+    GATE_EXIT = 4    # gecit icinde sorun: eksen boyunca kontrollu cikis (agv_recovery)
 
 
 ACTIVE_STATES = (TaskState.PLAN, TaskState.FOLLOW, TaskState.BLOCKED, TaskState.RETRY,
@@ -123,6 +125,7 @@ class TaskConfig:
         relocalize_timeout_s: Yeniden konumlanmanin en uzun suresi [s]; dolunca yardim cagrilir.
         dodge_after_s: Engel bu kadar kalkmazsa dolasma yolu istenir [s]; 0 ise dolasma kapali.
         max_detours: Bir hedef icin en fazla dolasma.
+        max_gate_exits: Bir hedef icin en fazla gecit cikis kurtarmasi; asilirsa yardim cagrilir.
     """
 
     blocked_timeout_s: float = 30.0
@@ -138,6 +141,7 @@ class TaskConfig:
     relocalize_timeout_s: float = 120.0
     dodge_after_s: float = 0.0
     max_detours: int = 3
+    max_gate_exits: int = 2
 
 
 class NavTaskFsm:
@@ -170,6 +174,8 @@ class NavTaskFsm:
         self.detour_count = 0
         self.is_detour_requested = False
         self.gate_pending = False
+        self.in_gate_zone = False      # robot bir gecit bolgesinde (dugum her konumda yazar)
+        self.gate_exit_count = 0
         self.message = ''
         self._entered_s = 0.0
 
@@ -257,9 +263,13 @@ class NavTaskFsm:
         self.turnaround_count = 0
         self.relocalize_count = 0
         self.detour_count = 0
+        self.gate_exit_count = 0
 
     def _on_gate_start(self, now_s: float) -> List[Action]:
         """Robot gecit girisindeyken planlamadan dogrudan gecit manevrasini baslatir.
+
+        Sayaclar sifirlanmaz: yeni hedefte GOAL zaten sifirlamistir, cikis kurtarmasindan sonraki
+        yeniden planda ise gecit cikis sayaci korunmalidir (sonsuz deneme olmasin).
 
         Args:
             now_s: Tekduze saat [s].
@@ -268,7 +278,6 @@ class NavTaskFsm:
             Eylemler; sonuncusu gecit manevrasi istegidir.
         """
         actions = self._stop_actions()
-        self._reset_counters()
         self.gate_pending = False
         self._enter(TaskState.GATE, now_s, 'gecit manevrasi')
         return actions + [Action.SET_PROFILE_RECOVERY, Action.START_GATE]
@@ -303,9 +312,34 @@ class NavTaskFsm:
             self._enter(TaskState.PLAN, now_s, 'gecit gecildi, hedefe plan')
             return [Action.SET_PROFILE_NAV, Action.REQUEST_PLAN]
         if event is Event.GATE_FAILED:
+            exit_actions = self._start_gate_exit(now_s, 'gecit manevrasi basarisiz')
+            if exit_actions is not None:
+                return exit_actions
             return [Action.SET_PROFILE_NAV] + self._fail(
                 now_s, 'gecit manevrasi basarisiz', needs_help=True)
         return []
+
+    def _start_gate_exit(self, now_s: float, message: str) -> Optional[List[Action]]:
+        """Robot gecit bolgesindeyse normal kurtarma yerine kontrollu cikis kurtarmasini baslatir.
+
+        Gecit icinde yerinde donus tehlikelidir; robot eksen boyunca ileri ya da geri yakin uca
+        cikar, sonra yeniden planlanir. Hedef basina en fazla max_gate_exits kez denenir.
+
+        Args:
+            now_s: Tekduze saat [s].
+            message: Cikisin nedeni.
+
+        Returns:
+            Eylemler; kosullar uygun degilse (bolgede degil, sinir asildi, kurtarma yok) None.
+        """
+        if (not self.in_gate_zone or not self.config.recovery_available
+                or self.gate_exit_count >= self.config.max_gate_exits):
+            return None
+        self.gate_exit_count += 1
+        self.recover_reason = RecoverReason.GATE_EXIT
+        self._enter(TaskState.RECOVER, now_s,
+                    f'{message}: gecit cikis kurtarmasi {self.gate_exit_count}')
+        return [Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
 
     def _on_cancel(self, now_s: float) -> List[Action]:
         """Suren gorevi iptal eder (kol devraldi, ariza ya da operator).
@@ -413,6 +447,11 @@ class NavTaskFsm:
         if event is Event.PLAN_FAILED:
             # Konum duvara kaymissa planlayici yol bulamaz; RETRY konumu kontrol eder.
             return self._retry(now_s, 'yol planlanamadi')
+        if event is Event.GATE_EXIT_NEEDED:
+            exit_actions = self._start_gate_exit(now_s, 'gecit bolgesinde')
+            if exit_actions is not None:
+                return exit_actions
+            return self._fail(now_s, 'gecitte kalindi: cikis siniri asildi', needs_help=True)
         return []
 
     def _in_follow(self, event: Event, now_s: float) -> List[Action]:
@@ -517,6 +556,9 @@ class NavTaskFsm:
         if not self.config.recovery_available:
             return [Action.CANCEL_FOLLOW] + self._fail(
                 now_s, 'takilma: kurtarma dugumu yok', needs_help=True)
+        exit_actions = self._start_gate_exit(now_s, 'takilma')
+        if exit_actions is not None:
+            return [Action.CANCEL_FOLLOW] + exit_actions
         self.recover_reason = RecoverReason.STUCK
         self._enter(TaskState.RECOVER, now_s, 'takilma: kurtarma manevrasi')
         return [Action.CANCEL_FOLLOW, Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
@@ -536,6 +578,9 @@ class NavTaskFsm:
         if not self.config.recovery_available:
             return [Action.CANCEL_FOLLOW] + self._fail(
                 now_s, 'kose kilidi: kurtarma dugumu yok', needs_help=True)
+        exit_actions = self._start_gate_exit(now_s, 'kose kilidi')
+        if exit_actions is not None:
+            return [Action.CANCEL_FOLLOW] + exit_actions
         if self.turnaround_count >= self.config.max_turnarounds:
             return [Action.CANCEL_FOLLOW] + self._fail(
                 now_s, 'kose kilidi: donus kurtarmasi siniri asildi', needs_help=True)
@@ -618,6 +663,9 @@ class NavTaskFsm:
         Returns:
             Eylemler.
         """
+        if event is Event.RECOVER_OK and self.recover_reason is RecoverReason.GATE_EXIT:
+            self._enter(TaskState.PLAN, now_s, 'gecitten cikildi, yeniden plan')
+            return [Action.SET_PROFILE_NAV, Action.REQUEST_PLAN]
         if event is Event.RECOVER_OK and self.recover_reason is RecoverReason.BOXED_IN:
             # Yerinde donuste teker kaymaz; lokalizasyon bozulmaz, hemen yeniden planlanir.
             self._enter(TaskState.PLAN, now_s, 'donus tamam, yeniden plan')

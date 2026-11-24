@@ -363,3 +363,66 @@ def test_new_goal_clears_pending_gate() -> None:
     fsm.gate_pending = True
     fsm.handle(Event.GOAL, 0.0)
     assert fsm.gate_pending is False
+
+
+def gate_fsm(max_exits: int = 2) -> NavTaskFsm:
+    """Gecit bolgesinde ve kurtarma dugumu olan gorev makinesi uretir."""
+    fsm = NavTaskFsm(TaskConfig(recovery_available=True, max_gate_exits=max_exits))
+    fsm.in_gate_zone = True
+    return fsm
+
+
+def test_gate_failure_inside_zone_starts_gate_exit_then_replans() -> None:
+    """Gecit basarisizsa ve robot bolgedeyse once cikis kurtarmasi, sonra plan istenir."""
+    fsm = gate_fsm()
+    fsm.handle(Event.GATE_START, 0.0)
+    actions = fsm.handle(Event.GATE_FAILED, 1.0)
+    assert fsm.state is TaskState.RECOVER and fsm.recover_reason is RecoverReason.GATE_EXIT
+    assert actions == [Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
+    actions = fsm.handle(Event.RECOVER_OK, 2.0)
+    assert fsm.state is TaskState.PLAN
+    assert actions == [Action.SET_PROFILE_NAV, Action.REQUEST_PLAN]
+
+
+def test_gate_exit_limit_ends_with_help() -> None:
+    """Cikis siniri asilinca yardim cagrilir."""
+    fsm = gate_fsm(max_exits=1)
+    fsm.handle(Event.GATE_START, 0.0)
+    fsm.handle(Event.GATE_FAILED, 1.0)
+    fsm.handle(Event.RECOVER_OK, 2.0)
+    fsm.handle(Event.GATE_START, 3.0)
+    actions = fsm.handle(Event.GATE_FAILED, 4.0)
+    assert fsm.state is TaskState.FAILED and Action.CALL_HELP in actions
+
+
+def test_stuck_and_boxed_in_inside_zone_use_gate_exit_not_turn() -> None:
+    """Gecit bolgesinde takilma ve kose kilidi yerinde donus yerine gecit cikisi yapar."""
+    for event in (Event.STUCK_DETECTED, Event.BOXED_IN):
+        fsm = gate_fsm()
+        fsm.handle(Event.GOAL, 0.0)
+        fsm.handle(Event.PLAN_OK, 1.0)
+        actions = fsm.handle(event, 2.0)
+        assert fsm.recover_reason is RecoverReason.GATE_EXIT
+        assert actions[0] is Action.CANCEL_FOLLOW and Action.START_RECOVERY in actions
+
+
+def test_stuck_outside_zone_keeps_normal_recovery() -> None:
+    """Bolge disinda takilma eski merdivenle (STUCK) kurtarilir."""
+    fsm = gate_fsm()
+    fsm.in_gate_zone = False
+    fsm.handle(Event.GOAL, 0.0)
+    fsm.handle(Event.PLAN_OK, 1.0)
+    fsm.handle(Event.STUCK_DETECTED, 2.0)
+    assert fsm.recover_reason is RecoverReason.STUCK
+
+
+def test_plan_inside_zone_requests_exit_first() -> None:
+    """Gecit bolgesindeyken plan istenirse (devam, gamepad sonrasi) once cikis yapilir."""
+    fsm = gate_fsm()
+    fsm.handle(Event.GOAL, 0.0)
+    actions = fsm.handle(Event.GATE_EXIT_NEEDED, 0.1)
+    assert fsm.state is TaskState.RECOVER and Action.START_RECOVERY in actions
+    exhausted = gate_fsm(max_exits=0)
+    exhausted.handle(Event.GOAL, 0.0)
+    exhausted.handle(Event.GATE_EXIT_NEEDED, 0.1)
+    assert exhausted.state is TaskState.FAILED
