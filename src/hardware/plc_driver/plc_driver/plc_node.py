@@ -12,26 +12,35 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""PLC'nin ana isik, buzzer ve heartbeat cikislarini ROS konularindan suren dugum.
+"""PLC'nin isik, buzzer, heartbeat cikislarini ve Hokuyo alan modunu ROS konularindan suren dugum.
 
 Eski plc_modbus_test.py ile ayni cikis dizilimi: kirmizi, yesil, mavi ve heartbeat bobinleri
 her dongude yeniden yazilir (PLC bekcisi surekli yazim bekler); cikista hepsi sifirlanir.
+Hokuyo alan modu holding register'a (varsayilan 0) yazilir: yalniz degisince yazilir, geri okunur
+ve onaylanmis mod plc/field_mode_state konusuna yayinlanir. Pivot modu (PLC guvenlik alani kapali)
+yenilenmezse kendiliginden normal moda doner.
 """
 
 import time
 from typing import List, Union
 
 from plc_driver.light_logic import Light, parse_light
-from plc_driver.modbus_tcp import ModbusTcpClient
+from plc_driver.modbus_tcp import ModbusError, ModbusTcpClient
 from rcl_interfaces.msg import FloatingPointRange, IntegerRange, ParameterDescriptor
 import rclpy
 from rclpy.exceptions import ParameterException
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, String
 
 LIGHT_OFF = Light(False, False, False)
 MAX_COIL_ADDRESS = 65535
+MAX_REGISTER_VALUE = 65535
+FIELD_MODES = ('pivot', 'normal', 'wide')
+SAFE_FIELD_MODE = 'normal'
+FAULT_PREFIX = 'fault:'
+SWITCHING_STATE = 'switching'
 
 
 class PlcNode(Node):
@@ -70,8 +79,13 @@ class PlcNode(Node):
         self.buzzer = False
         self.client = ModbusTcpClient(host, port, unit_id, timeout_s)
         self.next_connect_s = 0.0
+        self._init_field_mode()
         self.create_subscription(String, 'plc/light', self.on_light, 10)
         self.create_subscription(Bool, 'plc/buzzer', self.on_buzzer, 10)
+        self.create_subscription(String, 'plc/field_mode', self.on_field_mode, 10)
+        self.field_state_pub = self.create_publisher(
+            String, 'plc/field_mode_state',
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_timer(1.0 / rate_hz, self.on_timer)
         self.get_logger().info(f'PLC {host}:{port} (birim {unit_id}), {rate_hz:.0f} Hz')
 
@@ -126,13 +140,101 @@ class PlcNode(Node):
         self.buzzer = message.data
 
     def on_timer(self) -> None:
-        """Baglanti yoksa yeniden dener; varsa tum cikislari bir kez yazar."""
+        """Baglanti yoksa yeniden dener; varsa tum cikislari yazar ve alan modunu esler."""
+        self._watch_pivot_refresh()
         if not self.client.is_connected and not self._try_connect():
+            self._set_field_state(f'{FAULT_PREFIX}PLC baglantisi yok')
             return
         try:
             self._write_outputs(self.light, self.buzzer, heartbeat=True)
         except OSError as error:
             self.get_logger().warning(f'PLC yazimi basarisiz, baglanti kapatildi: {error}')
+            return
+        self._sync_field_mode()
+
+    def _init_field_mode(self) -> None:
+        """Alan modu parametrelerini ve durumunu hazirlar."""
+        self.field_register = self._declare(
+            'field_mode_register', 0, 'Hokuyo alan modu holding register adresi',
+            0, MAX_COIL_ADDRESS)
+        # Degerler sahada denendi (kullanici, 2026-11-23): 1 genis, 2 kapali (pivot), 3 yavas.
+        self.field_values = {
+            mode: self._declare(f'field_mode_value_{mode}', value,
+                                f'{mode} modu icin register degeri', 0, MAX_REGISTER_VALUE)
+            for mode, value in (('pivot', 2), ('normal', 3), ('wide', 1))}
+        self.field_readback = self._declare(
+            'field_mode_readback', True, 'Yazilan modu 03 ile geri oku ve dogrula')
+        # Hokuyo alan degisimi 1 s suruyor (kullanici); onay bu sure dolunca verilir.
+        self.field_switch_s = self._declare(
+            'field_mode_switch_time', 1.0, 'Hokuyo alan gecisinin suresi [s]', 0.0, 30.0)
+        # Pivot modunda PLC guvenlik alani kapali; PLC'nin kendi zaman asimi bilinmiyor, bu yuzden
+        # yenilenmeyen pivot istegi yazilim tarafinda kisa surede normale doner.
+        self.pivot_timeout_s = self._declare(
+            'field_mode_pivot_timeout', 5.0, 'Yenilenmeyen pivot isteginin suresi [s]', 0.5, 600.0)
+        self.field_requested = SAFE_FIELD_MODE
+        self.field_written: Union[str, None] = None
+        self.field_written_at_s = 0.0
+        self.field_state = ''
+        self.last_pivot_request_s = 0.0
+
+    def on_field_mode(self, message: String) -> None:
+        """Istenen alan modunu kaydeder; gecersizse eskisini korur.
+
+        Args:
+            message: pivot, normal ya da wide.
+        """
+        mode = message.data.strip().lower()
+        if mode not in FIELD_MODES:
+            self.get_logger().warning(f'alan modu reddedildi: {message.data!r}')
+            return
+        if mode == 'pivot':
+            self.last_pivot_request_s = time.monotonic()
+        if mode != self.field_requested:
+            self.get_logger().info(f'alan modu istegi: {mode}')
+        self.field_requested = mode
+
+    def _watch_pivot_refresh(self) -> None:
+        """Yenilenmeyen pivot istegini normal moda dondurur."""
+        if (self.field_requested == 'pivot'
+                and time.monotonic() - self.last_pivot_request_s > self.pivot_timeout_s):
+            self.get_logger().warning('pivot istegi yenilenmedi, normal moda donuluyor')
+            self.field_requested = SAFE_FIELD_MODE
+
+    def _sync_field_mode(self) -> None:
+        """Istenen modu yazar; gecis suresi dolunca geri okuyup onayli durumu yayinlar."""
+        requested = self.field_requested
+        try:
+            if self.field_written != requested:
+                self.client.write_register(self.field_register, self.field_values[requested])
+                self.field_written, self.field_written_at_s = requested, time.monotonic()
+                self._set_field_state(SWITCHING_STATE)
+            if time.monotonic() - self.field_written_at_s < self.field_switch_s:
+                return
+            if self.field_readback:
+                actual = self.client.read_holding_register(self.field_register)
+                expected = self.field_values[self.field_written]
+                if actual != expected:
+                    self._set_field_state(
+                        f'{FAULT_PREFIX}geri okuma uymuyor ({actual} != {expected})')
+                    return
+        except (OSError, ModbusError) as error:
+            self.field_written = None
+            self._set_field_state(f'{FAULT_PREFIX}{error}')
+            return
+        self._set_field_state(self.field_written)
+
+    def _set_field_state(self, state: str) -> None:
+        """Onayli alan durumunu degisince yayinlar.
+
+        Args:
+            state: Mod adi ya da fault:<neden>.
+        """
+        if state == self.field_state:
+            return
+        self.field_state = state
+        self.field_state_pub.publish(String(data=state))
+        if state.startswith(FAULT_PREFIX):
+            self.get_logger().warning(f'alan modu: {state}')
 
     def _try_connect(self) -> bool:
         """Yeniden deneme araligi dolduysa PLC'ye baglanir.
@@ -177,6 +279,7 @@ class PlcNode(Node):
         if self.client.is_connected:
             try:
                 self._write_outputs(LIGHT_OFF, False, heartbeat=False)
+                self.client.write_register(self.field_register, self.field_values[SAFE_FIELD_MODE])
             except OSError as error:
                 self.get_logger().warning(f'cikislar sifirlanamadi: {error}')
         self.client.close()

@@ -13,13 +13,28 @@ agv_manager:
     map_id: "deneme_4_temiz"
     maps_root: "~/agv_ws/maps/nav"
 
+    # Hokuyo alan modu (Faz 19): PLC holding register 0 (plc.yaml). Manager tek karar noktasidir.
+    # Pivot istegini monitor bildirir (MonitorState.pivot_requested); pivot modunda PLC guvenlik alani
+    # kapali, tek koruma monitordur. Hizli bolge editorden gelir (role: fast). Pivot modunu PLC
+    # surucusu yenilenmezse kendisi 5 s sonra normale dondurur; manager pivotta 1 s'de bir yeniler.
+    field_mode_enabled: true
+    field_normal_speed: 0.40          # [m/s] kullanici (2026-11-23); local_planner.yaml v_max ile ayni
+    field_wide_speed: 0.60            # [m/s] kullanici (2026-11-23); local_planner.yaml v_max_wide ile ayni
+    field_wide_enabled: true
+    field_pivot_linear_max: 0.05      # [m/s] monitor pivot_linear_threshold ile ayni
+    field_pivot_release_s: 1.0        # [s] TAHMIN; pivot istegi darbeli gelebilir
+    field_pivot_max_s: 30.0           # [s] TAHMIN; pivot modunda kalma siniri (PLC zaman asimi bilinmiyor)
+    field_speed_tolerance: 0.03       # [m/s] TAHMIN
+    field_refresh_s: 1.0              # [s] plc.yaml field_mode_pivot_timeout (5 s) altinda kalmali
+
     # MOTOR: surucu, kol, twist_mux ve PLC. Hiz tavani normal_speed 0.40 m/s (kullanici, 2026-11-18; guvenli
-    # alanda ilk deneme). Surucu teker basina bu hizi asmaz; local_planner.yaml v_max ayni tutulur.
+    # alanda ilk deneme). Gamepad tam kol 0.40 m/s; surucu teker tavani normal_speed x boost_factor =
+    # 0.60 m/s (kullanici, 2026-11-23): genis mod hizi (v_max_wide) ve gamepad L2 boost'u bu tavana kadar.
     drive:
       # gamepad:=true: robot PC'ye bagli PS4 kolu (gamepad_udp_sender) okunur; udp_teleop yalniz
       # 127.0.0.1'den paket kabul eder, laptop gondericisi bu modda calismaz.
       command: ["ros2", "launch", "bringup", "manual_drive.launch.py", "mux:=true", "odom_tf:=false",
-                "normal_speed:=0.40", "boost_factor:=1.0", "gamepad:=true"]
+                "normal_speed:=0.40", "boost_factor:=1.5", "gamepad:=true"]
       required_nodes: ["roboteq_driver", "udp_teleop", "twist_mux", "plc_driver", "gamepad_udp_sender"]
       health_topics: ["/wheel_odom"]
       health_timeout_s: 1.0         # [s] /wheel_odom 50 Hz

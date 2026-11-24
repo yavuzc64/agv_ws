@@ -29,6 +29,7 @@ namespace agv_local_planner
 struct PlannerParams
 {
   double max_linear_mps{0.0};          /**< Azami dogrusal hiz [m/s]. */
+  double max_linear_wide_mps{0.0};     /**< Genis modda izin verilen azami hiz [m/s]. */
   double max_angular_rad_s{0.0};       /**< Izleme sirasinda azami donme hizi [rad/s]. */
   double max_lateral_accel_mps2{0.0};  /**< Azami yanal ivme [m/s^2]. */
   agv_nav_core::MotionLimits limits;   /**< Ivme ve teker sinirlari. */
@@ -49,6 +50,7 @@ struct PlannerParams
   std::string speed_mask_topic;        /**< Hiz maskesi konusu. */
   std::string speed_filter_info_topic; /**< Hiz filtresi bilgi konusu. */
   std::string debug_topic;             /**< PlannerDebug konusu. */
+  std::string field_mode_topic;        /**< agv_manager alan modu konusu (hiz tavani). */
   double collision_sim_time_s{0.0};    /**< Komutun costmap'e karsi denendigi sure [s]. */
   int collision_sim_steps{0};          /**< O suredeki ornek sayisi. */
   double blocked_timeout_s{0.0};       /**< Yol bu kadar tikali kalirsa hata verilir [s]. */

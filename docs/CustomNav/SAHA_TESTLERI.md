@@ -123,6 +123,18 @@ Saha 2026-11-19 (ilk deneme): dolaşma yolu bulundu ama kutu ile duvar arası da
 | 4.2.2 | Engel koyup dolaşmayı tetikle (SAHA 3C) | turuncu yol dolaşma yoluna geçer, görev bitince silinir | |
 | 4.2.3 | `record_route.launch.py` ile 2-3 sürüş kaydet (`/plan`, `/agv_manager/active_path`, `/cmd_vel_nav`, `/agv_local_planner/debug` artık kayıtta) | A* köşeliliği (pivot sayısı, yön hatası, hız düşüşü) bu kayıttan ölçülür; yumuşatıcı kararı ondan sonra | |
 
+## v4 Faz 19: Hokuyo alan modları (SAHA 4.3)
+
+PLC'ye her yazımdan önce sorulur. Motorlu adımlarda hız ve e-stop hazırlığı belirtilir.
+
+| # | Adım | Beklenen | ✔ |
+|---|---|---|---|
+| 4.3.1 | Motor gücü kapalı: `ros2 topic pub --once /plc/field_mode std_msgs/msg/String "{data: wide}"` (sonra normal, pivot) | `/plc/field_mode_state` switching, ~1 s sonra istenen mod; Hokuyo alanı gösterge ile değişir; pivot 5 s sonra kendiliğinden normale döner | |
+| 4.3.2 | Gerçek yığın: hedefe giderken yerinde dönüş gereken bir hedef (0.40 m/s, e-stop elde) | `/agv_manager/field_mode` pivot; dönüş ~1.3 s gecikmeyle başlar; pivot bitince 1 s içinde normal; dönerken ve sonrasında BOXED_IN yok (`pivot_stall_time` 3 s) | |
+| 4.3.3 | Pivot modunda iken ileri komut (örn. hedef iptal sonrası yeni hedef) | monitör ilerlemeyi mod normale dönene kadar tutar | |
+| 4.3.4 | PLC ağ kablosunu çek (motor gücü kapalı) | mod fault, tavan normal, geniş mod yok; pivot yine yapılır (alan normal); takılma yok | |
+| 4.3.5 | Editörde `role: fast` bölge çiz, yayınla, reload; hızlı bölgede duz yol (0.40 → 0.60 m/s, e-stop elde, ilk deneme 0.50) | bölgeye girince önce geniş mod, onaydan sonra tavan 0.60; çıkışta önce tavan 0.40, hız inince normal; fren mesafesi ölçülür | |
+
 ## Ölçülecek değerler (testlerden çıkacak)
 
 - Fren mesafesi ve gecikme (2.2) → `collision_monitor.yaml` `decel`, `actuation_delay`; `local_planner.yaml` ivmeler.

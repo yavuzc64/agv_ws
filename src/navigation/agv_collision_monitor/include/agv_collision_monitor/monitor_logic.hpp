@@ -32,6 +32,15 @@ enum class Profile
   RECOVERY = 1,
 };
 
+/** PLC'nin onayladigi Hokuyo alan modu (agv_nav_msgs/FieldMode ile ayni sira). */
+enum class FieldMode
+{
+  NORMAL = 0,
+  WIDE = 1,
+  PIVOT = 2,
+  FAULT = 3,
+};
+
 /** Bir profilin komut ve pay ayarlari (tasarim 5.8). */
 struct ProfileParams
 {
@@ -60,6 +69,11 @@ struct MonitorParams
   bool pivot_uses_recovery_body{true};
   /** Komut ve olculen dogrusal hiz bunun altindaysa hareket yerinde donus sayilir [m/s]. */
   double pivot_linear_threshold_mps{0.05};
+  /**
+   * true: yerinde donus, PLC alani pivot moduna gecene kadar bekletilir; pivot modundayken
+   * ilerleme komutu mod donene kadar bekletilir. Mod bilgisi hic gelmediyse kapi acik kalir.
+   */
+  bool field_gate_enabled{true};
   agv_nav_core::ArcParams arc;            /**< Carpisma suresi ayarlari. */
   agv_nav_core::GovernorParams governor;  /**< Olcek histerezisi. */
   ProfileParams nav;                      /**< Normal surus profili. */
@@ -76,6 +90,9 @@ struct MonitorInput
   double dt_s{0.0};                            /**< Kontrol periyodu [s]. */
   bool has_fault{false};                       /**< Tarama ya da TF zaman asimi var mi. */
   Profile profile{Profile::NAV};               /**< Gecerli profil. */
+  bool has_field_mode{false};                  /**< Manager'dan alan modu bilgisi geldi mi. */
+  FieldMode field_mode{FieldMode::NORMAL};     /**< PLC'nin onayladigi alan modu. */
+  double field_linear_cap_mps{0.0};            /**< Moda gore dogrusal hiz tavani [m/s]; 0 = yok. */
 };
 
 /** Bir kontrol adiminin sonucu. */
@@ -88,6 +105,7 @@ struct MonitorOutput
   double free_distance_m{0.0};     /**< Komut yayi boyunca serbest mesafe [m]; yoksa NaN. */
   agv_nav_core::Point2D critical_point;  /**< En kritik nokta, base_link'te. */
   bool has_critical_point{false};  /**< critical_point gecerli mi. */
+  bool pivot_requested{false};     /**< Komut yerinde donus istiyor (kapidan bagimsiz). */
 };
 
 /**
@@ -120,6 +138,9 @@ private:
     const std::vector<agv_nav_core::Point2D> & band, const ProfileParams & profile,
     const agv_nav_core::Twist2D & command, const agv_nav_core::Twist2D & measured,
     double reaction_time_s) const;
+  bool isHeldByFieldMode(
+    const MonitorInput & input, const agv_nav_core::Twist2D & command, bool wants_pivot) const;
+  void limitToFieldCap(const MonitorInput & input, agv_nav_core::Twist2D & command) const;
   agv_nav_core::Twist2D applyProfile(
     const agv_nav_core::Twist2D & command, const ProfileParams & profile) const;
   agv_nav_core::Polygon buildFootprint(

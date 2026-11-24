@@ -63,7 +63,16 @@ MonitorOutput MonitorLogic::step(const MonitorInput & input)
   }
   const ProfileParams & profile =
     input.profile == Profile::RECOVERY ? params_.recovery : params_.nav;
-  const Twist2D command = applyProfile(input.command, profile);
+  Twist2D command = applyProfile(input.command, profile);
+  const bool wants_pivot = std::abs(command.linear_mps) < params_.pivot_linear_threshold_mps &&
+    std::abs(command.angular_rad_s) > params_.arc.angular_epsilon_rad_s;
+  output.pivot_requested = wants_pivot;
+  if (isHeldByFieldMode(input, command, wants_pivot)) {
+    output.status = agv_nav_core::MonitorStatus::NOMINAL;
+    output.scale = 1.0;
+    return output;
+  }
+  limitToFieldCap(input, command);
   // Yerinde donuste robot ilerlemez; carpisma yalniz govdenin supurdugu alanda olur. PLC sasinin
   // sekizgenine gore algiladigi icin donus, profil ne olursa olsun sekizgen + PLC seviyesindeki
   // paylarla (recovery govdesi) denetlenir: PLC mesafesinde carpisma yoksa robot doner.
@@ -114,6 +123,40 @@ MonitorOutput MonitorLogic::step(const MonitorInput & input)
     output.has_critical_point = true;
   }
   return output;
+}
+
+/**
+ * Alan modu kapisi: yerinde donus PLC alani pivot moduna gecmeden baslamaz; pivot modundayken
+ * ilerleme komutu, mod normale donene kadar bekler. Pivot modunda PLC guvenlik alani kapali
+ * oldugu icin ilerleme ancak alan geri acildiktan sonra baslamalidir. FAULT'ta gercek mod
+ * bilinmedigi icin kapi acik kalir (PLC alani kapanmamis olabilir; hiz tavani yine uygulanir).
+ */
+bool MonitorLogic::isHeldByFieldMode(
+  const MonitorInput & input, const Twist2D & command, bool wants_pivot) const
+{
+  if (!params_.field_gate_enabled || !input.has_field_mode) {
+    return false;
+  }
+  const bool in_pivot_mode = input.field_mode == FieldMode::PIVOT;
+  const bool in_open_mode =
+    input.field_mode == FieldMode::NORMAL || input.field_mode == FieldMode::WIDE;
+  const bool is_advancing =
+    std::abs(command.linear_mps) >= params_.pivot_linear_threshold_mps;
+  return (wants_pivot && in_open_mode) || (is_advancing && in_pivot_mode);
+}
+
+/** Komutu moda gore dogrusal hiz tavanina indirir; egriligi korumak icin donusu de olcekler. */
+void MonitorLogic::limitToFieldCap(const MonitorInput & input, Twist2D & command) const
+{
+  if (!input.has_field_mode || input.field_linear_cap_mps <= 0.0) {
+    return;
+  }
+  const double speed = std::abs(command.linear_mps);
+  if (speed > input.field_linear_cap_mps) {
+    const double ratio = input.field_linear_cap_mps / speed;
+    command.linear_mps *= ratio;
+    command.angular_rad_s *= ratio;
+  }
 }
 
 /** Noktalari payli govdenin disindakiler ve pay bandinin icindekiler olarak ayirir. */

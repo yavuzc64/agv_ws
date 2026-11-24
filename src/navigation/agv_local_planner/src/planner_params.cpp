@@ -98,6 +98,9 @@ PlannerParams loadPlannerParams(
       5.0);
   params.limits.angular_accel_rad_s2 =
     reader.readDouble("alpha_max", 1.0, "Acisal ivme siniri [rad/s^2]", 0.05, 10.0);
+  params.max_linear_wide_mps = reader.readDouble(
+    "v_max_wide", params.max_linear_mps,
+    "Genis alan modunda izin verilen azami hiz [m/s]; varsayilan v_max (tavan yok)", 0.05, 3.0);
   params.limits.track_width_m =
     reader.readDouble("wheel_track", 0.518, "Etkin iz genisligi [m]; robot.yaml", 0.1, 2.0);
   params.limits.max_wheel_speed_mps =
@@ -154,6 +157,9 @@ PlannerParams loadPlannerParams(
     "speed_filter_info_topic", "/speed_costmap_filter_info", "Hiz filtresi bilgi konusu");
   params.debug_topic = reader.readPlain<std::string>(
     "debug_topic", "/agv_local_planner/debug", "PlannerDebug konusu");
+  params.field_mode_topic = reader.readPlain<std::string>(
+    "field_mode_topic", "/agv_manager/field_mode",
+    "agv_manager alan modu konusu; hiz tavani buradan gelir");
   params.collision_sim_time_s =
     reader.readDouble("collision_sim_time", 1.0, "Komutun costmap'e karsi denendigi sure [s]", 0.1,
       5.0);

@@ -13,6 +13,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/PlannerDebug.msg"
   "msg/ManagerState.msg"
   "msg/Address.msg"
+  "msg/FieldMode.msg"
   "msg/AddressList.msg"
   "srv/SetMonitorProfile.srv"
   "srv/GoToAddress.srv"

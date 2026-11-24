@@ -19,7 +19,8 @@ import threading
 from typing import Dict, Iterator, List, Tuple
 
 from plc_driver.modbus_tcp import (
-    build_write_coil_request, check_write_coil_response, ModbusError, ModbusTcpClient,
+    build_read_register_request, build_write_coil_request, build_write_register_request,
+    check_write_coil_response, ModbusError, ModbusTcpClient, parse_read_register_response,
     receive_exactly)
 import pytest
 
@@ -159,3 +160,96 @@ def test_connect_refused_raises_oserror() -> None:
     client = ModbusTcpClient('127.0.0.1', port, unit_id=1, timeout_s=0.2)
     with pytest.raises(OSError):
         client.connect()
+
+
+class RegisterPlc:
+    """Holding register yazan ve okuyan tek istemcilik sahte sunucu."""
+
+    def __init__(self, exception_code: int = 0) -> None:
+        """Dinlemeyi baslatir.
+
+        Args:
+            exception_code: 0'dan buyukse her istege bu istisna koduyla cevap verir.
+        """
+        self.exception_code = exception_code
+        self.registers: Dict[int, int] = {}
+        self.server = socket.socket()
+        self.server.bind(('127.0.0.1', 0))
+        self.server.listen(1)
+        self.port = self.server.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self) -> None:
+        """Gelen 06 ve 03 isteklerini kapanana kadar cevaplar."""
+        connection, _ = self.server.accept()
+        with connection:
+            while True:
+                try:
+                    request = receive_exactly(connection, REQUEST_SIZE)
+                except OSError:
+                    return
+                function_code = request[7]
+                address = int.from_bytes(request[8:10], 'big')
+                if self.exception_code:
+                    connection.sendall(request[:4] + b'\x00\x03' + request[6:7]
+                                       + bytes([function_code | 0x80, self.exception_code]))
+                elif function_code == 6:
+                    self.registers[address] = int.from_bytes(request[10:12], 'big')
+                    connection.sendall(request)
+                else:
+                    value = self.registers.get(address, 0)
+                    connection.sendall(request[:4] + b'\x00\x05' + request[6:7]
+                                       + bytes([3, 2]) + value.to_bytes(2, 'big'))
+
+    def close(self) -> None:
+        """Sunucu soketini kapatir."""
+        self.server.close()
+
+
+def test_register_request_matches_modbus_spec() -> None:
+    """Register 0'a 2 yazan istek, belgedeki 12 baytlik cerceveyle birebir aynidir."""
+    assert build_write_register_request(1, 1, 0, 2) == bytes.fromhex(
+        '000100000006' '01' '06' '0000' '0002')
+    with pytest.raises(ValueError):
+        build_write_register_request(1, 1, 0, 70000)
+
+
+def test_register_write_then_read_back() -> None:
+    """Yazilan register degeri geri okunur; okunmayan adres 0 verir."""
+    plc = RegisterPlc()
+    client = ModbusTcpClient('127.0.0.1', plc.port, unit_id=1, timeout_s=1.0)
+    client.connect()
+    client.write_register(0, 3)
+    assert client.read_holding_register(0) == 3
+    client.write_register(0, 1)
+    assert client.read_holding_register(0) == 1
+    assert plc.registers == {0: 1}
+    client.close()
+    plc.close()
+
+
+def test_register_exception_raises_and_closes() -> None:
+    """Register yazma ve okumada istisna cevabi ModbusError verir, baglanti kapanir."""
+    plc = RegisterPlc(exception_code=3)
+    client = ModbusTcpClient('127.0.0.1', plc.port, unit_id=1, timeout_s=1.0)
+    client.connect()
+    with pytest.raises(ModbusError, match='istisna kodu 3'):
+        client.write_register(0, 2)
+    assert not client.is_connected
+    plc.close()
+    plc = RegisterPlc(exception_code=2)
+    client = ModbusTcpClient('127.0.0.1', plc.port, unit_id=1, timeout_s=1.0)
+    client.connect()
+    with pytest.raises(ModbusError, match='istisna kodu 2'):
+        client.read_holding_register(0)
+    plc.close()
+
+
+def test_read_response_with_wrong_transaction_is_rejected() -> None:
+    """Islem numarasi uymayan okuma cevabi reddedilir."""
+    request = build_read_register_request(5, 1, 0)
+    good = request[:4] + b'\x00\x05' + request[6:7] + bytes([3, 2, 0, 3])
+    assert parse_read_register_response(request, good) == 3
+    bad = b'\x00\x09' + good[2:]
+    with pytest.raises(ModbusError):
+        parse_read_register_response(request, bad)

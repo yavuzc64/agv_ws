@@ -7,7 +7,8 @@ controller_server:
     # Normal surus. Hiz tavani 0.40 m/s; ivme degerleri TAHMIN (sahada denenmis en yuksek hiz 0.30 m/s,
     # surucu rampasi 1.0 / 2.0 m/s^2, manual_drive). Fren mesafesi olculunce guncellenir.
     FollowPath:
-      v_max: 0.40                   # [m/s] kullanici tavani (2026-11-18); manager.yaml normal_speed ile ayni
+      v_max: 0.40                   # [m/s] normal mod tavani (kullanici, 2026-11-18); manager.yaml field_mode_normal_speed ile ayni
+      v_max_wide: 0.60              # [m/s] genis alan modunda (Hokuyo, duz yol hiz bolgesi) izin verilen tavan (kullanici, 2026-11-23)
       omega_max: 0.8                # [rad/s] TAHMIN
       accel: 0.3                    # [m/s^2] TAHMIN
       decel: 0.5                    # [m/s^2] TAHMIN; surucu rampasinin (2.0) cok altinda, yumusak fren
@@ -18,7 +19,7 @@ controller_server:
       goal_tolerance: 0.15          # [m] general_goal_checker tolerans vermezse
       plugin: "agv_local_planner::AgvController"
       wheel_track: 0.518            # [m] etkin iz genisligi; description/config/robot.yaml track_width ile ayni olmali
-      wheel_speed_max: 0.40            # [m/s] surucunun teker basina tavani (manager.yaml normal_speed)
+      wheel_speed_max: 0.60            # [m/s] surucunun teker basina tavani; genis mod hizina (v_max_wide) esit
       a_lat_max: 0.5                # [m/s^2] rafli aracta yukun kaymamasi icin; yuke gore ayarlanir
       lookahead_time: 1.2           # [s]
       lookahead_min: 0.35           # [m]
@@ -31,7 +32,7 @@ controller_server:
       pivot_exit_angle: 0.15        # [rad]
       settle_time: 0.3              # [s] TAHMIN; pivot sonrasi sarhos tekerlerin oturmasi
       pivot_max_retries: 3
-      pivot_stall_time: 2.0         # [s] pivot donmezse (monitor o yonu kesiyor) diger yonden donulur
+      pivot_stall_time: 3.0         # [s] pivot donmezse (monitor o yonu kesiyor) diger yonden donulur; monitor pivot modu gecisini (~1 s + yazim) bekletir, 2 s tuzak olurdu
       boxed_in_flips: 2             # bu kadar yon degisiminde kose kilidi: agv_manager donus kurtarmasi baslatir
       boxed_in_reset_distance: 0.5  # [m] arada bu kadar ilerlenirse sayac sifirlanir
       envelope_horizon: 4.0         # [m] local costmap penceresinin (4 m) yarisi kadar yol costmap'te gorunur

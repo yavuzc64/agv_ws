@@ -98,6 +98,15 @@ void AgvController::configure(
       *node, params_.speed_mask_topic, params_.speed_filter_info_topic);
   }
   debug_pub_ = node->create_publisher<agv_nav_msgs::msg::PlannerDebug>(params_.debug_topic, 10);
+  field_cap_mps_ = params_.max_linear_mps;
+  field_mode_sub_ = node->create_subscription<agv_nav_msgs::msg::FieldMode>(
+    params_.field_mode_topic, rclcpp::QoS(1).reliable().transient_local(),
+    [this](agv_nav_msgs::msg::FieldMode::ConstSharedPtr message) {
+      // Pivot modunda tavan 0'dir ve dogrusal hiz zaten istenmez; son gecerli tavan korunur.
+      if (message->linear_cap > 0.0F) {
+        field_cap_mps_ = std::min<double>(message->linear_cap, params_.max_linear_wide_mps);
+      }
+    });
   RCLCPP_INFO(
     logger_, "%s: v_max %.2f m/s, pivot %s, geri surus %s", name_.c_str(),
     params_.max_linear_mps, params_.tracking.allow_pivot ? "acik" : "kapali",
@@ -108,6 +117,7 @@ void AgvController::configure(
 void AgvController::cleanup()
 {
   debug_pub_.reset();
+  field_mode_sub_.reset();
   zone_map_.reset();
   fsm_.reset();
 }
@@ -276,7 +286,7 @@ SpeedDecision AgvController::decideTrackSpeed(const StepContext & context) const
   const double curvature_limit_mps = agv_nav_core::computeCurvatureSpeedLimit(
     context.curvature_per_m, params_.max_lateral_accel_mps2, params_.max_angular_rad_s);
   return agv_nav_core::selectLowestSpeed(
-    {{params_.max_linear_mps, LimitSource::MAX_SPEED},
+    {{field_cap_mps_.load(), LimitSource::MAX_SPEED},
       {zone_limit_mps_, LimitSource::SPEED_ZONE},
       {curvature_limit_mps, LimitSource::CURVATURE},
       envelope});

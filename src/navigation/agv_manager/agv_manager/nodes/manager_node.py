@@ -25,6 +25,9 @@ from typing import Dict, List, Optional
 
 from action_msgs.msg import GoalStatus
 from agv_manager.core.detour import is_detour_acceptable, path_length_m, remaining_length_m
+from agv_manager.core.field_mode import (
+    FieldInputs, FieldMode, FieldModeConfig, FieldModeController, is_in_any_polygon,
+    PLC_COMMAND_NAMES)
 from agv_manager.core.motor_power import (
     MotorEvent, MotorInputs, MotorPowerConfig, MotorPowerMonitor)
 from agv_manager.core.nav_startup import NavStartup, StartupAction, StartupConfig, StartupInputs
@@ -39,7 +42,8 @@ from agv_manager.core.system_fsm import (
 from agv_manager.nodes.detour_client import DetourClient
 from agv_manager.nodes.process_runner import SubprocessRunner
 from agv_nav_msgs.action import Recover
-from agv_nav_msgs.msg import Address, AddressList, ManagerState, MonitorState, MotionHealth
+from agv_nav_msgs.msg import (
+    Address, AddressList, FieldMode as FieldModeMsg, ManagerState, MonitorState, MotionHealth)
 from agv_nav_msgs.srv import GoToAddress, SetMonitorProfile
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
@@ -165,6 +169,21 @@ class ManagerNode(Node):
         self.peripherals = PeripheralTable(
             {mode.name.lower(): self._value(f'light_{mode.name.lower()}') for mode in Mode},
             {mode.name.lower(): self._value(f'buzzer_{mode.name.lower()}') for mode in Mode})
+        self.field = FieldModeController(FieldModeConfig(
+            normal_speed_mps=self._value('field_normal_speed'),
+            wide_speed_mps=self._value('field_wide_speed'),
+            wide_enabled=self._value('field_wide_enabled'),
+            pivot_linear_max_mps=self._value('field_pivot_linear_max'),
+            pivot_release_s=self._value('field_pivot_release_s'),
+            pivot_max_s=self._value('field_pivot_max_s'),
+            speed_tolerance_mps=self._value('field_speed_tolerance')))
+        self.plc_field_state = ''
+        self.pivot_requested = False
+        self.in_fast_zone = False
+        self.fast_polygons = [zone.polygon for zone in self.bundle.fast_zones] \
+            if self.bundle else []
+        self.last_field_key: Optional[tuple] = None
+        self.last_field_publish_s = float('-inf')
         self.goal: Optional[PoseStamped] = None
         self.controller_id = self._value('controller_id')
         self.goal_checker_id = self._value('goal_checker_id')
@@ -332,6 +351,23 @@ class ManagerNode(Node):
         self._declare('amcl_pose_topic', '/amcl_pose', 'AMCL pozu')
         self._declare('state_topic', '/agv_manager/state', 'ManagerState (transient_local)')
         self._declare('light_topic', '/plc/light', 'plc_driver isik konusu')
+        self._declare('field_mode_enabled', True,
+                      'Hokuyo alan modunu yonet; false ise PLC modu hic yazilmaz (normal kalir)')
+        self._declare('field_mode_topic', '/agv_manager/field_mode', 'Alan modu ve hiz tavani')
+        self._declare('plc_field_mode_topic', '/plc/field_mode', 'plc_driver alan modu istegi')
+        self._declare('plc_field_state_topic', '/plc/field_mode_state',
+                      'plc_driver onayli alan modu durumu')
+        self._declare('field_normal_speed', 0.40, 'Normal mod dogrusal hiz tavani [m/s]')
+        self._declare('field_wide_speed', 0.60, 'Genis mod dogrusal hiz tavani [m/s]')
+        self._declare('field_wide_enabled', True, 'Hizli bolgede genis mod kullanilsin mi')
+        self._declare('field_pivot_linear_max', 0.05,
+                      'Pivot modu bu dogrusal hizin altinda acilir [m/s]')
+        self._declare('field_pivot_release_s', 1.0,
+                      'Pivot istegi bitince pivot modu bu kadar korunur [s]')
+        self._declare('field_pivot_max_s', 30.0, 'Pivot modunun en uzun suresi [s]')
+        self._declare('field_speed_tolerance', 0.03,
+                      'Alan kuculmeden once hizin normal tavan ustundeki payi [m/s]')
+        self._declare('field_refresh_s', 1.0, 'Pivot istegini PLC surucusune yenileme araligi [s]')
         self._declare('buzzer_topic', '/plc/buzzer', 'plc_driver siren konusu')
         for mode in Mode:
             key = mode.name.lower()
@@ -377,6 +413,11 @@ class ManagerNode(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.state_pub = self.create_publisher(ManagerState, self._value('state_topic'), latched)
         self.light_pub = self.create_publisher(String, self._value('light_topic'), 10)
+        self.field_pub = self.create_publisher(
+            FieldModeMsg, self._value('field_mode_topic'), latched)
+        self.plc_field_pub = self.create_publisher(String, self._value('plc_field_mode_topic'), 10)
+        self.create_subscription(
+            String, self._value('plc_field_state_topic'), self.on_plc_field_state, latched)
         self.buzzer_pub = self.create_publisher(Bool, self._value('buzzer_topic'), 10)
         self.create_subscription(PoseStamped, self._value('goal_topic'), self.on_goal_pose, 10)
         self.create_subscription(
@@ -435,7 +476,16 @@ class ManagerNode(Node):
             message: Monitor durumu.
         """
         self.monitor_state = message.state
+        self.pivot_requested = message.pivot_requested
         self.monitor_seen_s = time.monotonic()
+
+    def on_plc_field_state(self, message: String) -> None:
+        """plc_driver'in onayli alan modu durumunu saklar.
+
+        Args:
+            message: normal, wide, pivot, switching ya da fault:<neden>.
+        """
+        self.plc_field_state = message.data
 
     def on_motion_health(self, message: MotionHealth) -> None:
         """Takilma sinifini saklar.
@@ -454,6 +504,8 @@ class ManagerNode(Node):
         """
         self.amcl_pose_seen = True
         self.last_amcl_message = message
+        position = message.pose.pose.position
+        self.in_fast_zone = is_in_any_polygon(position.x, position.y, self.fast_polygons)
         if self.loc_check is not None:
             self.loc_check[2] = True
         covariance = message.pose.covariance
@@ -1388,7 +1440,44 @@ class ManagerNode(Node):
         self._apply_mode_to_task(mode, now_s)
         self._finish_navigate_goal()
         self._publish_peripherals(mode, now_s)
+        self._step_field_mode(mode, now_s)
         self._publish_state(mode)
+
+    def _step_field_mode(self, mode: Mode, now_s: float) -> None:
+        """Hokuyo alan modunu secer; yalniz degisince (pivotta 1 Hz yenileyerek) yayinlar.
+
+        Args:
+            mode: Bu adimin sistem modu.
+            now_s: Tekduze saat [s].
+        """
+        if not self._value('field_mode_enabled'):
+            return
+        wants_wide = (self.in_fast_zone and self.task.state is TaskState.FOLLOW
+                      and self.controller_id == self._value('controller_id'))
+        decision = self.field.step(now_s, FieldInputs(
+            plc_state=self.plc_field_state,
+            pivot_requested=self.pivot_requested,
+            wants_wide=wants_wide,
+            linear_speed_mps=abs(self.wheel_twist[0]),
+            is_navigating=mode in (Mode.NAVIGATING, Mode.RECOVERING)))
+        key = (decision.requested, decision.confirmed, round(decision.linear_cap_mps, 3),
+               decision.reason)
+        is_pivot = decision.requested is FieldMode.PIVOT
+        refresh_due = is_pivot and now_s - self.last_field_publish_s >= self._value(
+            'field_refresh_s')
+        if key == self.last_field_key and not refresh_due:
+            return
+        if key != self.last_field_key:
+            self.get_logger().info(
+                f'alan modu: istenen {decision.requested.name}, onayli {decision.confirmed.name}, '
+                f'tavan {decision.linear_cap_mps:.2f} m/s ({decision.reason})')
+        self.last_field_key, self.last_field_publish_s = key, now_s
+        self.plc_field_pub.publish(String(data=PLC_COMMAND_NAMES[decision.requested]))
+        message = FieldModeMsg(
+            requested=int(decision.requested), confirmed=int(decision.confirmed),
+            linear_cap=float(decision.linear_cap_mps), reason=decision.reason)
+        message.header.stamp = self.get_clock().now().to_msg()
+        self.field_pub.publish(message)
 
     def _step_motor_power(self, now_s: float, nodes: set) -> None:
         """Motor gucunun kesilip geldigini izler; pozu kaydeder, gruplari uyutur ve uyandirir.

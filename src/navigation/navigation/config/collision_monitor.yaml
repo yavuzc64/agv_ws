@@ -50,5 +50,10 @@ agv_collision_monitor:
     # hiz pivot_linear_threshold altinda) her profilde sekizgen + recovery_margin_* ile denetlenir.
     pivot_uses_recovery_body: true
     pivot_linear_threshold: 0.05  # [m/s] yerel planlayici pivottan once 0.02 m/s altina yavaslar
+    # Hokuyo alan modu kapisi (Faz 19): yerinde donus PLC alani pivot moduna gecene kadar, ilerleme
+    # pivot modu bitene kadar bekler; hiz tavani agv_manager'in /agv_manager/field_mode mesajindan gelir.
+    # Mod bilgisi hic gelmezse ya da FAULT ise kapi acik kalir (PLC alani en kisitlayici durumda).
+    field_gate_enabled: true
+    field_mode_topic: "/agv_manager/field_mode"
     recovery_margin_rear: 0.03    # [m] TAHMIN
     recovery_margin_side: 0.03    # [m] TAHMIN

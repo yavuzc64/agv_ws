@@ -20,6 +20,7 @@
 #include "agv_collision_monitor/monitor_logic.hpp"
 #include "agv_nav_core/geometry.hpp"
 
+using agv_collision_monitor::FieldMode;
 using agv_collision_monitor::MonitorInput;
 using agv_collision_monitor::MonitorLogic;
 using agv_collision_monitor::MonitorOutput;
@@ -249,4 +250,77 @@ TEST(MonitorLogic, EscapePivotStillChecksRealBody)
   input.command = {0.0, 0.5};
   input.dt_s = 0.05;
   EXPECT_EQ(runSteps(logic, input, 40).status, MonitorStatus::STOPPED);
+}
+
+namespace
+{
+
+/** Alan modu bilgisi olan, engelsiz bir girdi uretir. */
+MonitorInput makeFieldInput(FieldMode mode, double linear_mps, double angular_rad_s, double cap_mps)
+{
+  MonitorInput input;
+  input.command = {linear_mps, angular_rad_s};
+  input.dt_s = 0.05;
+  input.has_field_mode = true;
+  input.field_mode = mode;
+  input.field_linear_cap_mps = cap_mps;
+  return input;
+}
+
+}  // namespace
+
+/** Normal modda yerinde donus bekletilir ve pivot istegi bildirilir. */
+TEST(MonitorLogic, PivotIsHeldUntilPivotModeConfirmed)
+{
+  MonitorLogic logic(makeParams());
+  const MonitorOutput held = runSteps(logic, makeFieldInput(FieldMode::NORMAL, 0.0, 0.5, 0.4), 3);
+  EXPECT_TRUE(held.pivot_requested);
+  EXPECT_DOUBLE_EQ(held.command.angular_rad_s, 0.0);
+  EXPECT_EQ(held.status, agv_nav_core::MonitorStatus::NOMINAL);
+  const MonitorOutput allowed = runSteps(logic, makeFieldInput(FieldMode::PIVOT, 0.0, 0.5, 0.0), 3);
+  EXPECT_TRUE(allowed.pivot_requested);
+  EXPECT_NEAR(allowed.command.angular_rad_s, 0.5, 1e-6);
+}
+
+/** Pivot modundayken ilerleme komutu alan geri acilana kadar bekler. */
+TEST(MonitorLogic, AdvanceIsHeldInPivotMode)
+{
+  MonitorLogic logic(makeParams());
+  const MonitorOutput held = runSteps(logic, makeFieldInput(FieldMode::PIVOT, 0.3, 0.0, 0.0), 3);
+  EXPECT_FALSE(held.pivot_requested);
+  EXPECT_DOUBLE_EQ(held.command.linear_mps, 0.0);
+  const MonitorOutput moving = runSteps(logic, makeFieldInput(FieldMode::NORMAL, 0.3, 0.0, 0.4), 3);
+  EXPECT_NEAR(moving.command.linear_mps, 0.3, 1e-6);
+}
+
+/** Hata modunda kapi acik kalir; mod bilgisi hic gelmediyse de. */
+TEST(MonitorLogic, FaultAndMissingFieldModeDoNotGatePivot)
+{
+  MonitorLogic logic(makeParams());
+  const MonitorOutput fault = runSteps(logic, makeFieldInput(FieldMode::FAULT, 0.0, 0.5, 0.4), 3);
+  EXPECT_NEAR(fault.command.angular_rad_s, 0.5, 1e-6);
+  MonitorInput none = makeFieldInput(FieldMode::NORMAL, 0.0, 0.5, 0.4);
+  none.has_field_mode = false;
+  EXPECT_NEAR(runSteps(logic, none, 3).command.angular_rad_s, 0.5, 1e-6);
+}
+
+/** Moda gore tavan dogrusal hizi keser ve egriligi korumak icin donusu ayni oranda keser. */
+TEST(MonitorLogic, FieldCapLimitsSpeedKeepingCurvature)
+{
+  MonitorLogic logic(makeParams());
+  const MonitorOutput capped = runSteps(logic, makeFieldInput(FieldMode::NORMAL, 0.8, 0.4, 0.4), 3);
+  EXPECT_NEAR(capped.command.linear_mps, 0.4, 1e-6);
+  EXPECT_NEAR(capped.command.angular_rad_s, 0.2, 1e-6);
+  const MonitorOutput wide = runSteps(logic, makeFieldInput(FieldMode::WIDE, 0.5, 0.0, 0.6), 3);
+  EXPECT_NEAR(wide.command.linear_mps, 0.5, 1e-6);
+}
+
+/** Kapi kapatilinca (field_gate_enabled false) yerinde donus beklemez. */
+TEST(MonitorLogic, GateCanBeDisabled)
+{
+  MonitorParams params = makeParams();
+  params.field_gate_enabled = false;
+  MonitorLogic logic(params);
+  const MonitorOutput output = runSteps(logic, makeFieldInput(FieldMode::NORMAL, 0.0, 0.5, 0.4), 3);
+  EXPECT_NEAR(output.command.angular_rad_s, 0.5, 1e-6);
 }

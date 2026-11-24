@@ -17,3 +17,4 @@ float32 time_to_collision   # [s] en kritik noktaya carpma suresi sigma_c; engel
 float32 free_distance       # [m] mevcut komut yayi boyunca serbest mesafe; bilinmiyorsa NaN
 geometry_msgs/Point critical_point   # base_link'te en kritik lidar noktasi; yoksa NaN
 string fault_reason         # STATE_FAULT iken nedeni, aksi halde bos
+bool pivot_requested        # komut yerinde donus istiyor; Hokuyo pivot modu onaylanana kadar cikis sifirdir

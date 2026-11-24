@@ -125,6 +125,12 @@ void CollisionMonitorNode::declareParameters()
     *this, "pivot_linear_threshold", 0.05,
       "Bunun altindaki dogrusal hiz yerinde donus sayilir [m/s]",
     0.0, 0.5);
+  declarePlain<bool>(
+    *this, "field_gate_enabled", true,
+    "Yerinde donus Hokuyo pivot modu onaylanana kadar, ilerleme pivot modu bitene kadar bekler");
+  declarePlain<std::string>(
+    *this, "field_mode_topic", "/agv_manager/field_mode",
+    "agv_manager alan modu konusu (agv_nav_msgs/FieldMode)");
   declareDouble(
     *this, "escape_margin", 0.03, "Pay bandindan kacarken gecerli sert pay [m]", 0.0, 0.5);
   declareDouble(
@@ -153,6 +159,7 @@ MonitorParams CollisionMonitorNode::readMonitorParams()
   params.escape_margin_m = get_parameter("escape_margin").as_double();
   params.pivot_uses_recovery_body = get_parameter("pivot_uses_recovery_body").as_bool();
   params.pivot_linear_threshold_mps = get_parameter("pivot_linear_threshold").as_double();
+  params.field_gate_enabled = get_parameter("field_gate_enabled").as_bool();
   params.escape_approach_tolerance_mps = get_parameter("escape_approach_tolerance").as_double();
   params.arc.horizon_s = get_parameter("sigma_horizon").as_double();
   params.governor = {
@@ -220,6 +227,14 @@ void CollisionMonitorNode::createInterfaces()
     [this](geometry_msgs::msg::Twist::ConstSharedPtr message) {
       recovery_command_ = {toTwist2D(*message), now(), true};
     });
+  field_mode_sub_ = create_subscription<agv_nav_msgs::msg::FieldMode>(
+    get_parameter("field_mode_topic").as_string(),
+    rclcpp::QoS(1).reliable().transient_local(),
+    [this](agv_nav_msgs::msg::FieldMode::ConstSharedPtr message) {
+      field_mode_ = static_cast<FieldMode>(message->confirmed);
+      field_linear_cap_mps_ = message->linear_cap;
+      has_field_mode_ = true;
+    });
   odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
     get_parameter("odom_topic").as_string(), rclcpp::QoS(5),
     [this](nav_msgs::msg::Odometry::ConstSharedPtr message) {
@@ -269,6 +284,7 @@ CallbackReturn CollisionMonitorNode::on_cleanup(const rclcpp_lifecycle::State &)
   nav_cmd_sub_.reset();
   recovery_cmd_sub_.reset();
   odom_sub_.reset();
+  field_mode_sub_.reset();
   cmd_pub_.reset();
   state_pub_.reset();
   polygon_pub_.reset();
@@ -303,6 +319,9 @@ void CollisionMonitorNode::onTimer()
   input.dt_s = control_period_s_;
   input.has_fault = !reading.fault_reason.empty();
   input.profile = profile_;
+  input.has_field_mode = has_field_mode_;
+  input.field_mode = field_mode_;
+  input.field_linear_cap_mps = field_linear_cap_mps_;
   publishOutputs(logic_->step(input), reading.fault_reason, current);
   publishFootprint(current);
 }
@@ -339,6 +358,7 @@ void CollisionMonitorNode::publishOutputs(
   state.critical_point.y = output.has_critical_point ? output.critical_point.y_m : nan;
   state.critical_point.z = output.has_critical_point ? 0.0 : nan;
   state.fault_reason = fault_reason;
+  state.pivot_requested = output.pivot_requested;
   state_pub_->publish(state);
 }
 

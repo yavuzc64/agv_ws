@@ -17,6 +17,7 @@
 
 #include <memory>
 #include <mutex>
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,7 @@
 #include "agv_nav_core/speed_envelope.hpp"
 #include "agv_nav_core/tracking_fsm.hpp"
 #include "agv_nav_core/types.hpp"
+#include "agv_nav_msgs/msg/field_mode.hpp"
 #include "agv_nav_msgs/msg/planner_debug.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
@@ -114,6 +116,9 @@ private:
   std::string plan_frame_;                          /**< Yolun cercevesi (map). */
   agv_nav_core::Twist2D last_command_;              /**< Son yayinlanan komut. */
   double zone_limit_mps_{0.0};                      /**< setSpeedLimit'ten gelen sinir [m/s]. */
+  /** Alan moduna gore hiz tavani [m/s]; manager mesajiyla guncellenir, baslangicta v_max. */
+  std::atomic<double> field_cap_mps_{0.0};
+  rclcpp::Subscription<agv_nav_msgs::msg::FieldMode>::SharedPtr field_mode_sub_;  /**< Alan modu. */
   double control_period_s_{0.05};                   /**< Kontrol periyodu [s]. */
   double blocked_elapsed_s_{0.0};                   /**< Yolun tikali kaldigi sure [s]. */
   bool needs_reset_{true};                          /**< Yeni yolda durum sifirlanacak. */

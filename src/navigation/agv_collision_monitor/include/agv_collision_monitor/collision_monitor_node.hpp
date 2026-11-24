@@ -20,6 +20,7 @@
 
 #include "agv_collision_monitor/monitor_logic.hpp"
 #include "agv_collision_monitor/point_source.hpp"
+#include "agv_nav_msgs/msg/field_mode.hpp"
 #include "agv_nav_msgs/msg/monitor_state.hpp"
 #include "agv_nav_msgs/srv/set_monitor_profile.hpp"
 #include "geometry_msgs/msg/polygon_stamped.hpp"
@@ -80,6 +81,7 @@ private:
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr nav_cmd_sub_;       /**< nav. */
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr recovery_cmd_sub_;  /**< recovery. */
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;  /**< Olculen hiz. */
+  rclcpp::Subscription<agv_nav_msgs::msg::FieldMode>::SharedPtr field_mode_sub_;  /**< Alan modu. */
   rclcpp_lifecycle::LifecyclePublisher<geometry_msgs::msg::Twist>::SharedPtr cmd_pub_;
   rclcpp_lifecycle::LifecyclePublisher<agv_nav_msgs::msg::MonitorState>::SharedPtr state_pub_;
   rclcpp_lifecycle::LifecyclePublisher<geometry_msgs::msg::PolygonStamped>::SharedPtr
@@ -90,6 +92,9 @@ private:
   StampedTwist recovery_command_;                    /**< Son /cmd_vel_recovery. */
   agv_nav_core::Twist2D measured_twist_;             /**< Son olculen hiz. */
   Profile profile_{Profile::NAV};                    /**< Gecerli profil. */
+  FieldMode field_mode_{FieldMode::NORMAL};          /**< PLC'nin onayladigi alan modu. */
+  double field_linear_cap_mps_{0.0};                 /**< Moda gore hiz tavani [m/s]. */
+  bool has_field_mode_{false};                       /**< Alan modu bilgisi geldi mi. */
   std::string base_frame_;                           /**< Govde cercevesi. */
   double control_period_s_{0.05};                    /**< Kontrol periyodu [s]. */
   double cmd_timeout_s_{0.5};                        /**< Komut zaman asimi [s]. */
