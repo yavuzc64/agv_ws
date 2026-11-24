@@ -14,7 +14,7 @@ Her bölge katmanına özellik olarak `role` verilir; rolsüz katman yayınlanma
 | `keepout` | yasak ve girilmez alan | aynı roldeki katmanlar en büyük değerle `keepout.pgm/.yaml` olur |
 | `speed` | yavaşlama (değer = yüzde sınır) | `speed.pgm/.yaml` |
 | `fast` | geniş mod, hız artışı bölgesi | `zones.yaml` |
-| `gate` | geçit bölgesi (kapı) | `gates.yaml`; `properties.width_m` isteğe bağlı |
+| `gate` | geçit bölgesi (kapı) | `gates.yaml`; isteğe bağlı özellikler: `width_m` (kapı genişliği), `room_side` (`a` ya da `b`, varsayılan `b`: hedefin "oda" sayıldığı taraf), `reach_m` (oda bölgesinin eksen boyu, varsayılan 3), `lateral_m` (iki yana yarım genişlik, varsayılan 2) |
 
 ## Noktalar
 - `type: goal` nokta adres olur (`addresses.yaml`). Oda numarası `properties.room` ile verilir (tablet girişi).

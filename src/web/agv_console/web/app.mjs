@@ -17,6 +17,7 @@ const TASK_VIEW = {
   BLOCKED: ['Engel var, bekleniyor', 'warn'], RETRY: ['Yeniden deneniyor', 'warn'], STUCK: ['Takıldı', 'err'],
   RECOVER: ['Kurtarma sürüyor', 'warn'], SETTLE: ['Konum oturuyor', 'neutral'], DONE: ['Tamamlandı', 'ok'],
   FAILED: ['Başarısız', 'err'], SUSPENDED: ['Askıda', 'warn'], RELOCALIZE: ['Yeniden konumlanıyor', 'warn'],
+  GATE: ['Geçitten geçiliyor', 'ok'],
 };
 const MODE_LEVEL = { IDLE: 'neutral', NAVIGATING: 'ok', MANUAL: 'warn', RECOVERING: 'warn', BOOT: 'neutral', HELP: 'err', FAULT: 'err' };
 const GROUP_LEVEL = { RUNNING: 'ok', STARTING: 'warn', RESTARTING: 'warn', SLEEPING: 'warn', UNHEALTHY: 'err', FAILED: 'err', STOPPED: 'neutral' };

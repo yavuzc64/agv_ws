@@ -24,6 +24,7 @@
 #include "agv_nav_core/scan_conversion.hpp"
 #include "agv_nav_msgs/action/recover.hpp"
 #include "agv_nav_msgs/msg/motion_health.hpp"
+#include "agv_recovery/gate_pass.hpp"
 #include "agv_recovery/stuck_ladder.hpp"
 #include "agv_recovery/turn_around.hpp"
 #include "geometry_msgs/msg/twist.hpp"
@@ -91,6 +92,8 @@ protected:
     body_length_m_ = length_m;
     body_width_m_ = width_m;
     base_frame_ = get_parameter("base_frame").as_string();
+    map_frame_ = get_parameter("map_frame").as_string();
+    readGatePassParams();
     period_s_ = 1.0 / get_parameter("control_rate").as_double();
     tf_buffer_ = std::make_shared<tf2_ros::Buffer>(get_clock());
     tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
@@ -185,10 +188,72 @@ private:
     declare_parameter(name, default_value, descriptor);
   }
 
+  /** Gecit manevrasi parametrelerini tanimlar (degerler TAHMIN, sahada ayarlanir). */
+  void declareGatePassParameters()
+  {
+    declareDouble("gate_speed", 0.15, "Gecit ilerleme hizi [m/s] (kullanici)", 0.02, 0.5);
+    declareDouble("gate_accel", 0.2, "Gecit hiz degisim siniri [m/s^2]", 0.02, 2.0);
+    declareDouble("gate_max_omega", 0.25, "Gecit azami donme hizi [rad/s]", 0.02, 1.0);
+    declareDouble("gate_alpha", 0.8, "Gecit donme hizi degisim siniri [rad/s^2]", 0.05, 5.0);
+    declareDouble("gate_heading_gain", 1.5, "Yon hatasi kazanci [1/s]", 0.1, 10.0);
+    declareDouble("gate_shift_kp", 3.0, "Yanal hata -> yon farki kazanci [rad/m]", 0.0, 20.0);
+    declareDouble("gate_shift_kd", 0.5, "Yanal hata turevi kazanci [rad/(m/s)]", 0.0, 20.0);
+    declareDouble("gate_max_heading_offset", 0.3, "Yanal duzeltmenin yone ekledigi aci [rad]",
+      0.0, 1.0);
+    declareDouble("gate_slow_shift", 0.07, "Ortalama hatasi bu kadarken hiz asgariye iner [m]",
+      0.01, 0.5);
+    declareDouble("gate_min_speed_fraction", 0.3, "Hizin asgari orani", 0.05, 1.0);
+    declareDouble("gate_window_back", 0.3, "Yan duvar penceresi arka siniri [m]", 0.0, 2.0);
+    declareDouble("gate_window_front", 0.8, "Yan duvar penceresi on siniri [m]", 0.1, 3.0);
+    declareDouble("gate_window_side", 1.0, "Bundan uzak yan noktalar yok sayilir [m]", 0.3, 3.0);
+    declare_parameter("gate_min_points", 4);
+    declare_parameter("gate_nearest_rank", 3);
+    declareDouble("gate_blend_time", 0.4, "Lidar ile yol takibi gecis suresi [s]", 0.05, 5.0);
+    declareDouble("gate_finish_tolerance", 0.05, "B'ye bu kadar kalinca biter [m]", 0.01, 0.5);
+    declareDouble("gate_abort_shift", 0.25, "Ortalama hatasi bunu asarsa iptal [m]", 0.05, 1.0);
+    declareDouble("gate_abort_heading", 0.6, "Yon hatasi bunu asarsa iptal [rad]", 0.1, 1.5);
+    declareDouble("gate_stall_time", 4.0, "Bu surede ilerleme olmazsa iptal [s]", 1.0, 30.0);
+    declareDouble("gate_stall_progress", 0.02, "Stall suresinde gereken ilerleme [m]", 0.0, 0.5);
+    declareDouble("gate_timeout", 40.0, "Gecit manevrasinin en uzun suresi [s]", 5.0, 300.0);
+    declareDouble("gate_scan_timeout", 0.5, "Gecitte tarama en fazla yasi [s]", 0.1, 5.0);
+  }
+
+  /** Gecit manevrasi parametrelerini okur. */
+  void readGatePassParams()
+  {
+    GatePassParams p;
+    p.speed_mps = get_parameter("gate_speed").as_double();
+    p.accel_mps2 = get_parameter("gate_accel").as_double();
+    p.max_omega_rad_s = get_parameter("gate_max_omega").as_double();
+    p.alpha_rad_s2 = get_parameter("gate_alpha").as_double();
+    p.heading_gain = get_parameter("gate_heading_gain").as_double();
+    p.shift_kp = get_parameter("gate_shift_kp").as_double();
+    p.shift_kd = get_parameter("gate_shift_kd").as_double();
+    p.max_heading_offset_rad = get_parameter("gate_max_heading_offset").as_double();
+    p.slow_shift_m = get_parameter("gate_slow_shift").as_double();
+    p.min_speed_fraction = get_parameter("gate_min_speed_fraction").as_double();
+    p.window_back_m = get_parameter("gate_window_back").as_double();
+    p.window_front_m = get_parameter("gate_window_front").as_double();
+    p.window_side_m = get_parameter("gate_window_side").as_double();
+    p.min_points = static_cast<int>(get_parameter("gate_min_points").as_int());
+    p.nearest_rank = static_cast<int>(get_parameter("gate_nearest_rank").as_int());
+    p.blend_time_s = get_parameter("gate_blend_time").as_double();
+    p.finish_tolerance_m = get_parameter("gate_finish_tolerance").as_double();
+    p.abort_shift_m = get_parameter("gate_abort_shift").as_double();
+    p.abort_heading_rad = get_parameter("gate_abort_heading").as_double();
+    p.stall_time_s = get_parameter("gate_stall_time").as_double();
+    p.stall_progress_m = get_parameter("gate_stall_progress").as_double();
+    p.timeout_s = get_parameter("gate_timeout").as_double();
+    gate_params_ = p;
+    gate_scan_timeout_s_ = get_parameter("gate_scan_timeout").as_double();
+  }
+
   /** Tum parametreleri tanimlar. */
   void declareParameters()
   {
     declareText("base_frame", "base_link", "Govde cercevesi");
+    declareText("map_frame", "map", "Gecit uclarinin cercevesi");
+    declareGatePassParameters();
     declareText("odom_topic", "/odometry/filtered", "Yaw ve donme hizi kaynagi (EKF)");
     declareText("scan_topic", "/scan", "LaserScan konusu");
     declareText("cmd_vel_out_topic", "/cmd_vel_recovery",
@@ -392,6 +457,10 @@ private:
         goal->classification, ladder_->ladder().size(), breadcrumb_->length());
       return;
     }
+    if (goal->reason == Recover::Goal::REASON_GATE_PASS) {
+      startGatePass(*goal);
+      return;
+    }
     const bool is_relocalize = goal->reason == Recover::Goal::REASON_RELOCALIZE;
     if (goal->reason != Recover::Goal::REASON_BOXED_IN && !is_relocalize) {
       finishGoal(false, "bilinmeyen kurtarma nedeni", false);
@@ -408,6 +477,69 @@ private:
     RCLCPP_INFO(
       get_logger(), "donus kurtarmasi basladi: %s, %zu tarama noktasi",
       direction > 0.0 ? "sola" : "saga", points.size());
+  }
+
+  /**
+   * Gecit manevrasini kurar: gecidin iki ucu map cercevesinde gelir; odometri cercevesine bir kez
+   * cevrilir (kisa mesafede odometri kaymasi onemsiz, lokalizasyon ziplamalarindan etkilenmez).
+   */
+  void startGatePass(const Recover::Goal & goal)
+  {
+    agv_nav_core::Pose2D map_pose;
+    try {
+      const auto stamped = tf_buffer_->lookupTransform(map_frame_, base_frame_, tf2::TimePointZero);
+      const auto & r = stamped.transform.rotation;
+      map_pose = {
+        stamped.transform.translation.x, stamped.transform.translation.y,
+        std::atan2(2.0 * (r.w * r.z + r.x * r.y), 1.0 - 2.0 * (r.y * r.y + r.z * r.z))};
+    } catch (const tf2::TransformException &) {
+      finishGoal(false, "map -> base_link TF yok: gecit uclari cevrilemedi", false);
+      return;
+    }
+    const agv_nav_core::Pose2D odom_pose = readPose();
+    const double rotation = odom_pose.yaw_rad - map_pose.yaw_rad;
+    const auto to_odom = [&](double x_m, double y_m) {
+        const double dx = x_m - map_pose.x_m;
+        const double dy = y_m - map_pose.y_m;
+        return agv_nav_core::Point2D{
+        odom_pose.x_m + std::cos(rotation) * dx - std::sin(rotation) * dy,
+        odom_pose.y_m + std::sin(rotation) * dx + std::cos(rotation) * dy};
+      };
+    GatePassParams params = gate_params_;
+    if (goal.gate_speed > 0.0F) {
+      params.speed_mps = goal.gate_speed;
+    }
+    gate_pass_ = std::make_unique<GatePass>(
+      params, to_odom(goal.gate_from.x, goal.gate_from.y), to_odom(goal.gate_to.x, goal.gate_to.y));
+    last_primitive_ = Recover::Result::PRIMITIVE_R10_GATE_PASS;
+    last_step_time_ = now();
+    RCLCPP_INFO(
+      get_logger(), "gecit manevrasi basladi: (%.2f, %.2f) -> (%.2f, %.2f), hiz %.2f m/s",
+      goal.gate_from.x, goal.gate_from.y, goal.gate_to.x, goal.gate_to.y, params.speed_mps);
+  }
+
+  /** Gecit manevrasini bir adim ilerletir; tarama bayatsa guvenli tarafta durur. */
+  void stepGate()
+  {
+    const rclcpp::Time stamp = now();
+    const double dt_s = std::clamp((stamp - last_step_time_).seconds(), 0.0, 0.5);
+    last_step_time_ = stamp;
+    const bool is_scan_fresh = last_scan_ &&
+      (stamp - rclcpp::Time(last_scan_->header.stamp)).seconds() < gate_scan_timeout_s_;
+    if (!is_scan_fresh) {
+      finishGoal(false, "tarama yok ya da yasli: gecit manevrasi durduruldu", false);
+      return;
+    }
+    const GatePassStep step = gate_pass_->update({readPose(), readPoints(), dt_s});
+    publishCommand(step.command);
+    auto feedback = std::make_shared<Recover::Feedback>();
+    feedback->primitive = last_primitive_;
+    feedback->distance_m = static_cast<float>(step.progress_m);
+    feedback->turned_rad = static_cast<float>(step.shift_m);
+    active_goal_->publish_feedback(feedback);
+    if (step.is_finished) {
+      finishGoal(step.succeeded, step.message, false);
+    }
   }
 
   /**
@@ -441,11 +573,15 @@ private:
     if (pending_goal_ && !active_goal_) {
       startPendingGoal();
     }
-    if (!active_goal_ || (!turn_around_ && !ladder_)) {
+    if (!active_goal_ || (!turn_around_ && !ladder_ && !gate_pass_)) {
       return;
     }
     if (active_goal_->is_canceling()) {
       finishGoal(false, "iptal edildi", false, true);
+      return;
+    }
+    if (gate_pass_) {
+      stepGate();
       return;
     }
     if (ladder_) {
@@ -544,6 +680,7 @@ private:
     active_goal_.reset();
     turn_around_.reset();
     ladder_.reset();
+    gate_pass_.reset();
     is_single_primitive_ = false;
   }
 
@@ -620,6 +757,10 @@ private:
   std::shared_ptr<GoalHandle> active_goal_;                  /**< Suren hedef. */
   std::unique_ptr<TurnAround> turn_around_;                  /**< Suren donus manevrasi. */
   std::unique_ptr<StuckLadder> ladder_;                      /**< Suren takilma merdiveni. */
+  std::unique_ptr<GatePass> gate_pass_;                      /**< Suren gecit manevrasi. */
+  GatePassParams gate_params_;                               /**< Gecit manevrasi ayarlari. */
+  double gate_scan_timeout_s_{0.5};                          /**< Gecitte tarama yasi siniri [s]. */
+  std::string map_frame_{"map"};                             /**< Gecit uclarinin cercevesi. */
   bool is_single_primitive_{false};                          /**< Operatorun tek manevrasi mi. */
   std::unique_ptr<agv_nav_core::Breadcrumb> breadcrumb_;     /**< Son gecilen yol (odom). */
   rclcpp::Subscription<agv_nav_msgs::msg::MotionHealth>::SharedPtr health_sub_;  /**< Takilma. */

@@ -23,6 +23,7 @@ uint8 TASK_DONE = 8
 uint8 TASK_FAILED = 9
 uint8 TASK_SUSPENDED = 10  # kol devraldi ya da grup arizasi: hedef korunur, mod kalkinca surer
 uint8 TASK_RELOCALIZE = 11  # robot dururken konum kontrolu basarisiz: yerel arama, gerekirse donus adimlari
+uint8 TASK_GATE = 12         # gecit manevrasi: lidarla ortalayarak A'dan B'ye duz gecis (agv_recovery)
 
 # Surec grubunun durumu (group_states elemanlari).
 uint8 GROUP_STOPPED = 0

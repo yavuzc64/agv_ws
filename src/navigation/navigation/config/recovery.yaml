@@ -71,3 +71,31 @@ agv_recovery:
     wheel_test_speed: 0.1         # [m/s] R6
     wheel_test_pulse: 0.8         # [s] R6
     wheel_test_drive: 1.5         # [s] R6
+
+    # Gecit manevrasi (REASON_GATE_PASS, v4 Faz 21): iki yan engelin (kapi kasasi, duvar) ortasindan
+    # A'dan B'ye duz gecis, pivot yok. Hiz kullanici (2026-11-24); kazanc ve esikler TAHMIN, sahada
+    # ayarlanir. Yan mesafeler yol eksenine gore olculur; tek taraf gorunurse A->B dogrusu izlenir.
+    map_frame: "map"
+    gate_speed: 0.15               # [m/s] kullanici
+    gate_accel: 0.2                # [m/s^2]
+    gate_max_omega: 0.25           # [rad/s]
+    gate_alpha: 0.8                # [rad/s^2]
+    gate_heading_gain: 1.5         # [1/s]
+    gate_shift_kp: 3.0             # [rad/m] yanal hata -> yon farki
+    gate_shift_kd: 0.5             # [rad/(m/s)]
+    gate_max_heading_offset: 0.3   # [rad] yanal duzeltmenin ekledigi en buyuk aci
+    gate_slow_shift: 0.07          # [m] bu hatada hiz asgariye iner; kapida yan bosluk ~12.5 cm (0.90 - 0.65)
+    gate_min_speed_fraction: 0.3
+    gate_window_back: 0.3          # [m] yan duvar penceresi, robotun arkasi
+    gate_window_front: 0.8         # [m] yan duvar penceresi, robotun onu
+    gate_window_side: 1.0          # [m]
+    gate_min_points: 4             # bir taraf icin en az nokta
+    gate_nearest_rank: 3           # tarafin mesafesi: en yakin 3. nokta (tek aykiri nokta bozmaz)
+    gate_blend_time: 0.4           # [s] lidar <-> yol takibi gecisi
+    gate_finish_tolerance: 0.05    # [m]
+    gate_abort_shift: 0.25         # [m] ortalama hatasi bunu asarsa iptal
+    gate_abort_heading: 0.6        # [rad] yon hatasi bunu asarsa iptal (pivot yok)
+    gate_stall_time: 4.0           # [s]
+    gate_stall_progress: 0.02      # [m]
+    gate_timeout: 40.0             # [s]
+    gate_scan_timeout: 0.5         # [s] tarama bundan yasliysa durur

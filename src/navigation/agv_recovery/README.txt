@@ -18,12 +18,16 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
   İzleme: ros2 action list -t; manager günlüğünde "basamak: ..." satırları.
 
 ARAYÜZ
-  /agv_recovery/recover   agv_nav_msgs/action/Recover; reason BOXED_IN ya da STUCK (+ classification)
+  /agv_recovery/recover   agv_nav_msgs/action/Recover; reason BOXED_IN, STUCK (+ classification, ya da tek manevra primitive 1-6),
+                          RELOCALIZE ya da GATE_PASS (gate_from, gate_to: geçidin iki ucu, map çerçevesi)
   /cmd_vel_recovery       Twist, çıkış -> agv_collision_monitor (recovery profili)
   /scan, /odometry/filtered, /motion_health   girdiler
   parametreler navigation/config/recovery.yaml; gövde ve track_width launch'ta robot.yaml'dan
 
 MANEVRALAR
+  GATE_PASS (R10): iki yan engelin (kapı kasası, duvar) ortasından lidarla ortalayarak A'dan B'ye düz geçiş,
+    pivot yok, 0.15 m/s; tek taraf görünürse A→B doğrusu izlenir; ortalama hatası, yön hatası, ilerleme yok ve
+    zaman aşımında iptal. Parametreler gate_* (recovery.yaml, TAHMİN). v4 Faz 21; manager GATE durumunda çağırır.
   BOXED_IN (R8): engelin en son görüldüğü açıdan sonra 100°, en fazla 180° yerinde döner; yönü
     sekizgenle çarpışma süresi uzun olan taraf seçer; kesilirse bir kez ters yöne dener.
   STUCK merdiveni (tasarım 6.4), sınıfa göre:

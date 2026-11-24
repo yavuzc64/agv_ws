@@ -22,7 +22,7 @@ find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 
 # ROS'suz cekirdek: donus manevrasi ve yon secimi.
-add_library(${PROJECT_NAME}_core src/turn_around.cpp src/stuck_ladder.cpp)
+add_library(${PROJECT_NAME}_core src/turn_around.cpp src/stuck_ladder.cpp src/gate_pass.cpp)
 target_include_directories(${PROJECT_NAME}_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
@@ -49,6 +49,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_turn_around ${PROJECT_NAME}_core)
   ament_add_gtest(test_stuck_ladder test/unit/test_stuck_ladder.cpp)
   target_link_libraries(test_stuck_ladder ${PROJECT_NAME}_core)
+  ament_add_gtest(test_gate_pass test/unit/test_gate_pass.cpp)
+  target_link_libraries(test_gate_pass ${PROJECT_NAME}_core)
 endif()
 
 ament_package()

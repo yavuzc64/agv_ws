@@ -124,6 +124,14 @@ agv_manager:
     pose_restore_xy_std: 0.2                   # [m] geri yuklenen pozun belirsizligi
     pose_restore_yaw_std: 0.15                 # [rad]
 
+    # Gecit rotasi (v4 Faz 21): hedef bir gecidin "oda" bolgesindeyse (ya da robot odadaysa) gorev uc
+    # parcaya bolunur: gecit girisine normal surus, agv_recovery GatePass (lidarla ortalayarak duz gecis),
+    # cikistan asil hedefe normal surus. Oda bolgesi, oda tarafi ve genislik editorde gecit bolgesinin
+    # ozelligidir (room_side, reach_m, lateral_m). Asansor profilinde kullanilmaz.
+    gate_route_enabled: true
+    gate_entry_tolerance_m: 0.25      # [m] TAHMIN; robot girise bu kadar yakinsa planlamadan gecer
+    gate_entry_heading_rad: 0.35      # [rad] TAHMIN; yon hatasi bundan buyukse once girise surulur (yonelir)
+
     # Navigasyon gorevi (tasarim 3.5).
     planner_id: "GridBased"                    # nav2_params.yaml planner_plugins
     controller_id: "FollowPath"                # /goal_pose ve navigate_to_pose icin profil

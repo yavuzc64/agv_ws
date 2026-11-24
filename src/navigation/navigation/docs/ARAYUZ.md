@@ -60,7 +60,7 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | `navigate_to_pose` | nav2_msgs/NavigateToPose | agv_manager | dış sistemler |
 | `compute_path_to_pose` | nav2_msgs/ComputePathToPose | planner_server | agv_manager |
 | `follow_path` | nav2_msgs/FollowPath | controller_server | agv_manager (`controller_id`: FollowPath / ElevatorApproach) |
-| `/agv_recovery/recover` | agv_nav_msgs/Recover | agv_recovery | agv_manager; nedenler STUCK, BOXED_IN, RELOCALIZE (yavaş 90° dönüş adımı; manager durunca konumu yeniden ölçer); `primitive` 1-6 ile STUCK nedeninde yalnız o manevra çalışır (operatör), 255 = sınıfa göre merdiven |
+| `/agv_recovery/recover` | agv_nav_msgs/Recover | agv_recovery | agv_manager; `REASON_GATE_PASS` (gate_from → gate_to, map çerçevesi, `gate_speed`): lidarla iki yan engelin ortasından düz geçiş, pivot yok (GATE görev durumu); nedenler STUCK, BOXED_IN, RELOCALIZE (yavaş 90° dönüş adımı; manager durunca konumu yeniden ölçer); `primitive` 1-6 ile STUCK nedeninde yalnız o manevra çalışır (operatör), 255 = sınıfa göre merdiven |
 | `/request_nomotion_update` | std_srvs/Empty | AMCL | agv_manager: yeniden konumlanma başında |
 | `/detour/compute_path_to_pose` | nav2_msgs/ComputePathToPose | detour_planner (`detour.launch.py`) | agv_manager: engelden dolaşma yolu |
 | `/detour/detour_planner/change_state`, `/detour/global_costmap/clear_entirely_global_costmap` | lifecycle, temizleme | detour_planner | agv_manager: dolaşma için etkinleştir, temizle, kapat (lifecycle yöneticisi yok) |

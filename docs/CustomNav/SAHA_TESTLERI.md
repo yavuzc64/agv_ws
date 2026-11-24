@@ -149,6 +149,19 @@ PLC'ye her yazımdan önce sorulur. Motorlu adımlarda hız ve e-stop hazırlı�
 | 4.4.6b | Haritada "2D Pose Estimate" ya da "Hedef ver" seç, sağ tık / Esc | seçim iptal olur, araç "Kaydır"a döner; bir poz ya da hedef verilince araç otomatik "Kaydır"a döner | |
 | 4.4.7 | Cincoze'de `resource_monitor` ile CPU (arayüz açık/kapalı, tarayıcı bağlı) | arayüzün robot CPU maliyeti ölçülür (hedef: birkaç %) | |
 
+## v4 Faz 21: Geçit manevrası (SAHA 4.5)
+
+Ön koşul: editörde geçit bölgesi (`role: gate`, isteğe bağlı `room_side`) ve iki `via` ucu (`properties.gate`, `properties.end: a|b`) işaretlenip yayınlanmış olmalı. Hız 0.15 m/s, e-stop elde, kapı çevresi boş.
+
+| # | Adım | Beklenen | ✔ |
+|---|---|---|---|
+| 4.5.1 | Hedefi ön odaya ver (arayüzde adres ya da "Hedef ver") | görev girişe sürer, "gecit rotasi" kararı; girişte yön B'ye döner; manevra `GATE` durumunda | |
+| 4.5.2 | Manevra sırasında `/agv_recovery` günlüğü ve geri bildirim | `progress` artar, `shift` ±3 cm altında; iki yan duvar görülür; monitör durdurmaz | |
+| 4.5.3 | Çıkış sonrası | `GATE → PLAN → FOLLOW`; robot odadaki hedefe gider (3 m² odada plan bulunur mu) | |
+| 4.5.4 | Odadan dışarıdaki hedefe geri dönüş (B→A) | yön A'ya bakar; manevra aynı şekilde çalışır | |
+| 4.5.5 | Manevra ortasında engel koy / e-stop / görev iptali | monitör durdurur ya da manevra iptal olur; iptalde profil NAV'a döner; başarısızlıkta HELP (Faz 22 çıkış kurtarmasına kadar) | |
+| 4.5.6 | Tek yan görünürken (kısa kasa) ve ortalama ayarları (`gate_shift_kp`, `gate_slow_shift`) | A→B doğrusuna geçiş yumuşak; yanal sapma kaydı alınır, kazançlar ayarlanır | |
+
 ## Ölçülecek değerler (testlerden çıkacak)
 
 - Fren mesafesi ve gecikme (2.2) → `collision_monitor.yaml` `decel`, `actuation_delay`; `local_planner.yaml` ivmeler.

@@ -227,3 +227,30 @@ def test_find_address_by_id_global_id_and_room(tmp_path: Path) -> None:
     assert find_address(addresses, 'kat0/oda_204').address_id == 'oda_204'
     assert find_address(addresses, '204').address_id == 'oda_204'
     assert find_address(addresses, '999') is None
+
+
+def test_gate_room_properties_are_published_and_validated(tmp_path: Path) -> None:
+    """Gecit oda ozellikleri yayinlanir; gecersiz oda tarafi reddedilir."""
+    waypoints = [_waypoint('a', 'via', _pose(0, 0, 0), {'gate': 'kapi', 'end': 'a'}),
+                 _waypoint('b', 'via', _pose(1, 0, 0), {'gate': 'kapi', 'end': 'b'})]
+    properties = {'room_side': 'A', 'reach_m': 2.5, 'lateral_m': 1.5}
+    editor = make_editor_map(
+        tmp_path, [_layer('g', 'gate', [_zone('kapi', properties)])], waypoints, {})
+    publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
+    gate = load_bundle(str(tmp_path / 'nav'), 'kat0').gates[0]
+    assert (gate.room_side, gate.reach_m, gate.lateral_m) == ('a', 2.5, 1.5)
+    bad = make_editor_map(
+        tmp_path / 'bad', [_layer('g', 'gate', [_zone('kapi', {'room_side': 'x'})])],
+        waypoints, {})
+    with pytest.raises(BundleError):
+        publish_bundle(bad, 'kat0', '0', tmp_path / 'nav2')
+
+
+def test_gate_defaults_when_room_properties_missing(tmp_path: Path) -> None:
+    """Ozellik verilmezse oda tarafi b, bolge 3 m x 2 m yarim genislik olur."""
+    waypoints = [_waypoint('a', 'via', _pose(0, 0, 0), {'gate': 'kapi', 'end': 'a'}),
+                 _waypoint('b', 'via', _pose(1, 0, 0), {'gate': 'kapi', 'end': 'b'})]
+    editor = make_editor_map(tmp_path, [_layer('g', 'gate', [_zone('kapi')])], waypoints, {})
+    publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
+    gate = load_bundle(str(tmp_path / 'nav'), 'kat0').gates[0]
+    assert (gate.room_side, gate.reach_m, gate.lateral_m) == ('b', 3.0, 2.0)

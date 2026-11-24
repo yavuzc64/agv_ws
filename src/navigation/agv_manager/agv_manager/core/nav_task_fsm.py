@@ -38,6 +38,7 @@ class TaskState(IntEnum):
     FAILED = 9
     SUSPENDED = 10
     RELOCALIZE = 11
+    GATE = 12
 
 
 class Event(Enum):
@@ -63,6 +64,9 @@ class Event(Enum):
     LOC_OK = 'loc_ok'          # durgun konum kontrolu: oturuyor (ya da olculemedi)
     DETOUR_OK = 'detour_ok'          # dolasma yolu bulundu ve kabul edildi (dugum yolu sakladi)
     DETOUR_FAILED = 'detour_failed'  # yol yok, cok uzun ya da dolasma yapilamaz
+    GATE_START = 'gate_start'        # robot zaten gecit girisinde: planlamadan gecit manevrasi
+    GATE_OK = 'gate_ok'              # gecit manevrasi B'ye vardi (hedef asil hedefe cevrildi)
+    GATE_FAILED = 'gate_failed'      # gecit manevrasi basarisiz ya da iptal
 
 
 class Action(Enum):
@@ -79,6 +83,8 @@ class Action(Enum):
     CHECK_LOCALIZATION = 'check_localization'   # robot durunca bir kez olc
     RELOCALIZE_SEARCH = 'relocalize_search'     # olc; oturmuyorsa yerel ara, bulunursa yeniden olc
     REQUEST_DETOUR = 'request_detour'           # dolasma planlayicisindan yol iste
+    START_GATE = 'start_gate'                   # agv_recovery'den gecit manevrasi iste
+    CANCEL_GATE = 'cancel_gate'                 # suren gecit manevrasini iptal et
 
 
 class RecoverReason(IntEnum):
@@ -91,7 +97,7 @@ class RecoverReason(IntEnum):
 
 ACTIVE_STATES = (TaskState.PLAN, TaskState.FOLLOW, TaskState.BLOCKED, TaskState.RETRY,
                  TaskState.STUCK, TaskState.RECOVER, TaskState.SETTLE, TaskState.SUSPENDED,
-                 TaskState.RELOCALIZE)
+                 TaskState.RELOCALIZE, TaskState.GATE)
 """Gorevin surdugu durumlar; DONE, FAILED ve NONE disindakiler. Askidaki gorev de suruyor
 sayilir: hedef ve navigate_to_pose istemcisi korunur."""
 
@@ -163,6 +169,7 @@ class NavTaskFsm:
         self.is_localization_checked = False
         self.detour_count = 0
         self.is_detour_requested = False
+        self.gate_pending = False
         self.message = ''
         self._entered_s = 0.0
 
@@ -183,6 +190,8 @@ class NavTaskFsm:
         """
         if event is Event.GOAL:
             return self._on_goal(now_s)
+        if event is Event.GATE_START:
+            return self._on_gate_start(now_s)
         if event is Event.CANCEL:
             return self._on_cancel(now_s)
         if event is Event.SUSPEND:
@@ -196,6 +205,7 @@ class NavTaskFsm:
             TaskState.SETTLE: self._in_settle,
             TaskState.SUSPENDED: self._in_suspended,
             TaskState.RELOCALIZE: self._in_relocalize,
+            TaskState.GATE: self._in_gate,
         }.get(self.state)
         return handler(event, now_s) if handler else []
 
@@ -219,6 +229,8 @@ class NavTaskFsm:
         """
         if self.state in FOLLOWING_STATES:
             return [Action.CANCEL_FOLLOW]
+        if self.state is TaskState.GATE:
+            return [Action.CANCEL_GATE, Action.SET_PROFILE_NAV]
         is_turning = self.state is TaskState.RELOCALIZE and self.is_relocalize_turning
         if self.state is TaskState.RECOVER or is_turning:
             return [Action.CANCEL_RECOVERY, Action.SET_PROFILE_NAV]
@@ -234,12 +246,66 @@ class NavTaskFsm:
             Eylemler; sonuncusu plan istegidir.
         """
         actions = self._stop_actions()
+        self._reset_counters()
+        self.gate_pending = False
+        self._enter(TaskState.PLAN, now_s, 'yeni hedef')
+        return actions + [Action.REQUEST_PLAN]
+
+    def _reset_counters(self) -> None:
+        """Yeni hedef icin sayaclari sifirlar."""
         self.retry_count = 0
         self.turnaround_count = 0
         self.relocalize_count = 0
         self.detour_count = 0
-        self._enter(TaskState.PLAN, now_s, 'yeni hedef')
-        return actions + [Action.REQUEST_PLAN]
+
+    def _on_gate_start(self, now_s: float) -> List[Action]:
+        """Robot gecit girisindeyken planlamadan dogrudan gecit manevrasini baslatir.
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler; sonuncusu gecit manevrasi istegidir.
+        """
+        actions = self._stop_actions()
+        self._reset_counters()
+        self.gate_pending = False
+        self._enter(TaskState.GATE, now_s, 'gecit manevrasi')
+        return actions + [Action.SET_PROFILE_RECOVERY, Action.START_GATE]
+
+    def _on_follow_done(self, now_s: float) -> List[Action]:
+        """Hedefe (ya da gecit girisine) ulasilinca gorevi bitirir ya da gecit manevrasina gecer.
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        if self.gate_pending:
+            self.gate_pending = False
+            self._enter(TaskState.GATE, now_s, 'gecit girisine ulasildi, gecit manevrasi')
+            return [Action.SET_PROFILE_RECOVERY, Action.START_GATE]
+        self._enter(TaskState.DONE, now_s, 'hedefe ulasildi')
+        return []
+
+    def _in_gate(self, event: Event, now_s: float) -> List[Action]:
+        """GATE durumu: manevra bitince asil hedefe planlar, basarisizsa yardim ister.
+
+        Args:
+            event: Gelen olay.
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        if event is Event.GATE_OK:
+            self._enter(TaskState.PLAN, now_s, 'gecit gecildi, hedefe plan')
+            return [Action.SET_PROFILE_NAV, Action.REQUEST_PLAN]
+        if event is Event.GATE_FAILED:
+            return [Action.SET_PROFILE_NAV] + self._fail(
+                now_s, 'gecit manevrasi basarisiz', needs_help=True)
+        return []
 
     def _on_cancel(self, now_s: float) -> List[Action]:
         """Suren gorevi iptal eder (kol devraldi, ariza ya da operator).
@@ -360,8 +426,7 @@ class NavTaskFsm:
             Eylemler.
         """
         if event is Event.FOLLOW_DONE:
-            self._enter(TaskState.DONE, now_s, 'hedefe ulasildi')
-            return []
+            return self._on_follow_done(now_s)
         if event is Event.FOLLOW_FAILED:
             return self._retry(now_s, 'controller hata verdi')
         if event is Event.MONITOR_STOPPED:
@@ -494,8 +559,7 @@ class NavTaskFsm:
             self._enter(TaskState.FOLLOW, now_s, 'engel kalkti, devam')
             return []
         if event is Event.FOLLOW_DONE:
-            self._enter(TaskState.DONE, now_s, 'hedefe ulasildi')
-            return []
+            return self._on_follow_done(now_s)
         if event is Event.FOLLOW_FAILED:
             return self._retry(now_s, 'controller hata verdi')
         if event is Event.BOXED_IN:

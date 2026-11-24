@@ -51,6 +51,8 @@ ZONE_ROLES = ('fast', 'gate')
 ROLES = MASK_ROLES + ZONE_ROLES
 RAW_REVISION = 'raw'
 GATE_END_NAMES = ('a', 'b')
+DEFAULT_GATE_REACH_M = 3.0
+DEFAULT_GATE_LATERAL_M = 2.0
 MAX_SUPPORTED_MAXVAL = 255
 # Editorun sabit dosya adlari (src/web/map_editor core/store.py); navigasyon editor koduna
 # bagimli olmasin diye burada yinelenir ve testte gercek editor ciktisiyla denetlenir.
@@ -106,6 +108,10 @@ class Gate:
         end_a: A ucu (x, y, yaw).
         end_b: B ucu (x, y, yaw).
         width_m: Kapi genisligi [m]; bilinmiyorsa 0.
+        room_side: Hedefin odada sayildigi taraf, a ya da b (hedef bu tarafin bolgesindeyse
+            gecitten girilir).
+        reach_m: Oda bolgesinin gecit ekseni boyunca uzunlugu [m].
+        lateral_m: Oda bolgesinin eksenin iki yanina uzanan yarim genisligi [m].
     """
 
     gate_id: str
@@ -114,6 +120,9 @@ class Gate:
     end_a: Tuple[float, float, float]
     end_b: Tuple[float, float, float]
     width_m: float
+    room_side: str = 'b'
+    reach_m: float = 3.0
+    lateral_m: float = 2.0
 
 
 @dataclass
@@ -474,9 +483,16 @@ def _build_gates(gate_layers: List[dict], waypoints: List[dict]) -> List[dict]:
     gates = []
     for zone in zones:
         pair = ends[zone['id']]
+        properties = zone.get('properties') or {}
+        room_side = str(properties.get('room_side', 'b')).lower()
+        if room_side not in GATE_END_NAMES:
+            raise BundleError(f"gecit '{zone['id']}' room_side a ya da b olmali: {room_side!r}")
         record = {'id': zone['id'], 'name': zone.get('name') or zone['id'],
                   'polygon': _polygon_list(zone['polygon']),
-                  'width_m': float((zone.get('properties') or {}).get('width_m', 0.0))}
+                  'width_m': float(properties.get('width_m', 0.0)),
+                  'room_side': room_side,
+                  'reach_m': float(properties.get('reach_m', DEFAULT_GATE_REACH_M)),
+                  'lateral_m': float(properties.get('lateral_m', DEFAULT_GATE_LATERAL_M))}
         for end in GATE_END_NAMES:
             position = pair[end]['pose']['position']
             record[end] = {'x': float(position['x']), 'y': float(position['y']),
@@ -663,7 +679,9 @@ def load_bundle(maps_root: str, map_id: str, verify: bool = True) -> MapBundle:
             gate_id=item['id'], name=item['name'], polygon=item['polygon'],
             end_a=(item['a']['x'], item['a']['y'], item['a']['yaw']),
             end_b=(item['b']['x'], item['b']['y'], item['b']['yaw']),
-            width_m=item.get('width_m', 0.0)) for item in gates],
+            width_m=item.get('width_m', 0.0), room_side=item.get('room_side', 'b'),
+            reach_m=item.get('reach_m', DEFAULT_GATE_REACH_M),
+            lateral_m=item.get('lateral_m', DEFAULT_GATE_LATERAL_M)) for item in gates],
         fast_zones=[FastZone(zone_id=item['id'], name=item['name'], polygon=item['polygon'],
                              properties=item.get('properties', {})) for item in fast])
 

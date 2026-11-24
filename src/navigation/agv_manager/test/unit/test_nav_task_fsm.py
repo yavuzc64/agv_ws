@@ -321,3 +321,45 @@ def test_dodge_disabled_and_limit() -> None:
     fsm.handle(Event.DETOUR_OK, 9.0)
     fsm.handle(Event.MONITOR_STOPPED, 10.0)
     assert fsm.handle(Event.TICK, 20.0) == []
+
+
+def test_gate_pending_follow_done_starts_gate_pass() -> None:
+    """Giris ucuna ulasilinca (gate_pending) gorev DONE olmaz, GATE'e gecer ve manevra ister."""
+    fsm = NavTaskFsm(TaskConfig())
+    fsm.handle(Event.GOAL, 0.0)
+    fsm.gate_pending = True
+    fsm.handle(Event.PLAN_OK, 1.0)
+    actions = fsm.handle(Event.FOLLOW_DONE, 2.0)
+    assert fsm.state is TaskState.GATE and fsm.is_active
+    assert actions == [Action.SET_PROFILE_RECOVERY, Action.START_GATE]
+    assert fsm.gate_pending is False
+
+
+def test_gate_ok_plans_to_final_goal_and_gate_failed_calls_help() -> None:
+    """Gecit basarisinda hedefe plan istenir; basarisizlikta yardim cagrilir."""
+    fsm = NavTaskFsm(TaskConfig())
+    fsm.handle(Event.GATE_START, 0.0)
+    assert fsm.state is TaskState.GATE
+    assert fsm.handle(Event.GATE_OK, 1.0) == [Action.SET_PROFILE_NAV, Action.REQUEST_PLAN]
+    assert fsm.state is TaskState.PLAN
+    fsm.handle(Event.GATE_START, 2.0)
+    actions = fsm.handle(Event.GATE_FAILED, 3.0)
+    assert fsm.state is TaskState.FAILED
+    assert actions == [Action.SET_PROFILE_NAV, Action.CALL_HELP]
+
+
+def test_cancel_during_gate_cancels_maneuver() -> None:
+    """Gecit sirasinda iptal manevrayi iptal eder ve monitor profilini NAV'a dondurur."""
+    fsm = NavTaskFsm(TaskConfig())
+    fsm.handle(Event.GATE_START, 0.0)
+    actions = fsm.handle(Event.CANCEL, 1.0)
+    assert actions == [Action.CANCEL_GATE, Action.SET_PROFILE_NAV]
+    assert fsm.state is TaskState.NONE
+
+
+def test_new_goal_clears_pending_gate() -> None:
+    """Yeni hedef bekleyen gecit isaretini temizler."""
+    fsm = NavTaskFsm(TaskConfig())
+    fsm.gate_pending = True
+    fsm.handle(Event.GOAL, 0.0)
+    assert fsm.gate_pending is False
