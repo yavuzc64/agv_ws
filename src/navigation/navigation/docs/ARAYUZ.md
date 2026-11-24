@@ -28,6 +28,8 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | `/agv_manager/active_path` | nav_msgs/Path | agv_manager | transient_local; controller'a verilen yol, kaynağı ne olursa olsun (global plan, dolaşma); iş bitince boş yol; RViz bunu gösterir |
 | `/agv_manager/field_mode` | agv_nav_msgs/FieldMode | agv_manager | transient_local; istenen ve PLC'nin onayladığı Hokuyo alan modu (normal, geniş, pivot, fault), doğrusal hız tavanı, neden; monitör ve local planner tavanı buradan alır |
 | `/plc/field_mode`, `/plc/field_mode_state` | String | agv_manager → plc_driver; plc_driver → agv_manager | istek: pivot, normal, wide (pivotta 1 s'de bir yenilenir); durum: normal, wide, pivot, switching, fault:<neden> (transient_local) |
+| `/agv_manager/decisions` | agv_nav_msgs/Decision | agv_manager | transient_local, derinlik 50; mod, görev, grup, alan modu, kurtarma ve harita kararları (neden dahil), yalnız karar anında |
+| `/agv_manager/recovery_history` | agv_nav_msgs/RecoveryHistory | agv_manager | transient_local; son 3 kurtarma (neden, saat, harita, kat, konum); `~/.ros/agv_manager/recovery_history.json`'da kalıcı |
 | `/agv_manager/addresses` | agv_nav_msgs/AddressList | agv_manager | transient_local; etkin haritanın adres tablosu, `reload_map` sonrası yenilenir |
 | `/agv_collision_monitor/state` | agv_nav_msgs/MonitorState | monitör | her döngüde; `pivot_requested`: komut yerinde dönüş istiyor, pivot modu onaylanana kadar çıkış sıfır |
 | `/agv_collision_monitor/debug_polygon` | PolygonStamped | monitör | paylı gövde |
@@ -58,7 +60,7 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | `navigate_to_pose` | nav2_msgs/NavigateToPose | agv_manager | dış sistemler |
 | `compute_path_to_pose` | nav2_msgs/ComputePathToPose | planner_server | agv_manager |
 | `follow_path` | nav2_msgs/FollowPath | controller_server | agv_manager (`controller_id`: FollowPath / ElevatorApproach) |
-| `/agv_recovery/recover` | agv_nav_msgs/Recover | agv_recovery | agv_manager; nedenler STUCK, BOXED_IN, RELOCALIZE (yavaş 90° dönüş adımı; manager durunca konumu yeniden ölçer) |
+| `/agv_recovery/recover` | agv_nav_msgs/Recover | agv_recovery | agv_manager; nedenler STUCK, BOXED_IN, RELOCALIZE (yavaş 90° dönüş adımı; manager durunca konumu yeniden ölçer); `primitive` 1-6 ile STUCK nedeninde yalnız o manevra çalışır (operatör), 255 = sınıfa göre merdiven |
 | `/request_nomotion_update` | std_srvs/Empty | AMCL | agv_manager: yeniden konumlanma başında |
 | `/detour/compute_path_to_pose` | nav2_msgs/ComputePathToPose | detour_planner (`detour.launch.py`) | agv_manager: engelden dolaşma yolu |
 | `/detour/detour_planner/change_state`, `/detour/global_costmap/clear_entirely_global_costmap` | lifecycle, temizleme | detour_planner | agv_manager: dolaşma için etkinleştir, temizle, kapat (lifecycle yöneticisi yok) |
@@ -66,6 +68,7 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | `/agv_manager/acknowledge` | std_srvs/Trigger | agv_manager | operatör: yardım çağrısını kapatır, FAILED grupları yeniden dener |
 | `/agv_manager/cancel` | std_srvs/Trigger | agv_manager | operatör: süren ya da askıdaki görevi bırakır (navigate_to_pose istemcisi abort alır) |
 | `/agv_manager/go_to_address` | agv_nav_msgs/GoToAddress | agv_manager | arayüz, tablet: adrese git (kimlik, `<map_id>/<kimlik>` ya da oda numarası); FollowPath profili |
+| `/agv_manager/run_recovery` | agv_nav_msgs/RunRecovery | agv_manager | arayüz: turn_around, relocalize_turn, r1_retry, r2_backtrack, r3_wiggle, r4_rock, r5_burst, r6_wheel_test, nomotion_update, clear_costmaps, r7_help (HELP çağrısı); yalnız IDLE ve görev yokken, tek eylem, zaman aşımıyla biter; r5_burst `burst_enabled` false iken agv_recovery'de reddedilir |
 | `/agv_manager/reload_map` | std_srvs/Trigger | agv_manager | operatör: yayınlanmış harita paketini yeniden okur; yalnız IDLE; özet değiştiyse navigasyon ve dolaşma grupları yeniden açılır |
 | `/lifecycle_manager_navigation/manage_nodes` | nav2_msgs/ManageLifecycleNodes | lifecycle_manager | agv_manager (AMCL pozu gelince STARTUP, sonra RESUME) |
 | `/lifecycle_manager_*/is_active` | std_srvs/Trigger | lifecycle_manager | agv_manager (grup sağlığı) |

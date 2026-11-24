@@ -43,3 +43,6 @@ string[] group_names        # manager.yaml'daki sirayla
 uint8[] group_states        # group_names ile ayni uzunlukta
 uint32[] group_restarts     # grubun acilistan beri yeniden baslatilma sayisi
 string message
+string map_id               # etkin harita paketi (maps/nav/<map_id>)
+string floor                # etkin haritanin kati
+string last_transition_reason   # son mod ya da gorev degisikliginin nedeni

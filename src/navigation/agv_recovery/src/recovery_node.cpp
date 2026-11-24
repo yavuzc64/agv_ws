@@ -51,6 +51,7 @@ using nav2_util::CallbackReturn;
 namespace
 {
 constexpr double kDegreesToRad = M_PI / 180.0;
+constexpr uint8_t kLadderPrimitive = 255;  /**< Recover.Goal.primitive: merdiven (varsayilan). */
 }  // namespace
 
 /**
@@ -376,9 +377,14 @@ private:
       return;
     }
     if (goal->reason == Recover::Goal::REASON_STUCK) {
-      ladder_ = std::make_unique<StuckLadder>(
-        ladder_params_, goal->classification,
-        breadcrumb_->buildReversedTrail(ladder_params_.backup_distance_m));
+      if (goal->primitive != kLadderPrimitive && !startSinglePrimitive(goal->primitive)) {
+        return;
+      }
+      if (!ladder_) {
+        ladder_ = std::make_unique<StuckLadder>(
+          ladder_params_, goal->classification,
+          breadcrumb_->buildReversedTrail(ladder_params_.backup_distance_m));
+      }
       last_primitive_ = Recover::Result::PRIMITIVE_R0_STOP;
       last_step_time_ = now();
       RCLCPP_INFO(
@@ -402,6 +408,31 @@ private:
     RCLCPP_INFO(
       get_logger(), "donus kurtarmasi basladi: %s, %zu tarama noktasi",
       direction > 0.0 ? "sola" : "saga", points.size());
+  }
+
+  /**
+   * Operatorun istedigi tek manevrayi (R1-R6) kurar. R5 (darbe) fren mesafesi olculene kadar
+   * bilerek kapalidir; burst_enabled false iken istek reddedilir. Gecersiz istek hedefi bitirir.
+   */
+  bool startSinglePrimitive(uint8_t requested)
+  {
+    const bool is_valid = requested >= static_cast<uint8_t>(agv_nav_core::Primitive::R1_RETRY) &&
+      requested <= static_cast<uint8_t>(agv_nav_core::Primitive::R6_WHEEL_TEST);
+    if (!is_valid) {
+      finishGoal(false, "gecersiz manevra (1-6 olmali)", false);
+      return false;
+    }
+    const auto primitive = static_cast<agv_nav_core::Primitive>(requested);
+    if (primitive == agv_nav_core::Primitive::R5_BURST && !ladder_params_.burst_enabled) {
+      finishGoal(false, "R5 darbe kapali (burst_enabled false)", false);
+      return false;
+    }
+    ladder_ = std::make_unique<StuckLadder>(
+      ladder_params_,
+      std::vector<agv_nav_core::Primitive>{primitive, agv_nav_core::Primitive::R7_HELP},
+      breadcrumb_->buildReversedTrail(ladder_params_.backup_distance_m));
+    is_single_primitive_ = true;
+    return true;
   }
 
   /** Kontrol dongusu: bekleyen hedefi baslatir, suren manevrayi bir adim ilerletir. */
@@ -471,7 +502,9 @@ private:
     if (step.is_finished) {
       // Geri gelme ve sallama sonrasi iz artik gecilen yolu anlatmaz.
       breadcrumb_->clear();
-      finishGoal(step.freed, step.message, false);
+      const bool is_plain_end = is_single_primitive_ && !step.freed;
+      finishGoal(step.freed, is_plain_end ? "manevra bitti (kurtulma olculmedi)" : step.message,
+        false);
     }
   }
 
@@ -511,6 +544,7 @@ private:
     active_goal_.reset();
     turn_around_.reset();
     ladder_.reset();
+    is_single_primitive_ = false;
   }
 
   /** Twist komutu yayinlar. */
@@ -586,6 +620,7 @@ private:
   std::shared_ptr<GoalHandle> active_goal_;                  /**< Suren hedef. */
   std::unique_ptr<TurnAround> turn_around_;                  /**< Suren donus manevrasi. */
   std::unique_ptr<StuckLadder> ladder_;                      /**< Suren takilma merdiveni. */
+  bool is_single_primitive_{false};                          /**< Operatorun tek manevrasi mi. */
   std::unique_ptr<agv_nav_core::Breadcrumb> breadcrumb_;     /**< Son gecilen yol (odom). */
   rclcpp::Subscription<agv_nav_msgs::msg::MotionHealth>::SharedPtr health_sub_;  /**< Takilma. */
   agv_nav_msgs::msg::MotionHealth::ConstSharedPtr last_health_;  /**< Son takilma bilgisi. */

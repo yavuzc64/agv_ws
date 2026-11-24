@@ -40,6 +40,7 @@ from agv_manager.core.supervisor import GroupConfig, GroupHealth, GroupState, Su
 from agv_manager.core.system_fsm import (
     BLOCKING_MODES, Mode, SystemFsm, SystemInputs, TaskPolicy)
 from agv_manager.nodes.detour_client import DetourClient
+from agv_manager.nodes.operator_api import OperatorApi, REASON_NAMES
 from agv_manager.nodes.process_runner import SubprocessRunner
 from agv_nav_msgs.action import Recover
 from agv_nav_msgs.msg import (
@@ -217,6 +218,8 @@ class ManagerNode(Node):
         self.lidar_mount = read_lidar_mount()
         self.last_pose_note = ''
         self._create_interfaces()
+        self.operator = OperatorApi(self)
+        self.last_mode: Optional[Mode] = None
         self.detour: Optional[DetourClient] = None
         self.detour_sequence = -1
         # Son kabul edilen dolasmanin baslangic noktasi (map); ilerleme olcumu icin.
@@ -351,6 +354,10 @@ class ManagerNode(Node):
         self._declare('amcl_pose_topic', '/amcl_pose', 'AMCL pozu')
         self._declare('state_topic', '/agv_manager/state', 'ManagerState (transient_local)')
         self._declare('light_topic', '/plc/light', 'plc_driver isik konusu')
+        self._declare('recovery_history_file', '~/.ros/agv_manager/recovery_history.json',
+                      'Son 3 kurtarmanin kalici dosyasi')
+        self._declare('manual_recovery_timeout_s', 30.0,
+                      'run_recovery eylemlerinin varsayilan zaman asimi [s]')
         self._declare('field_mode_enabled', True,
                       'Hokuyo alan modunu yonet; false ise PLC modu hic yazilmaz (normal kalir)')
         self._declare('field_mode_topic', '/agv_manager/field_mode', 'Alan modu ve hiz tavani')
@@ -634,6 +641,8 @@ class ManagerNode(Node):
         if self.task.state is not before:
             self.get_logger().info(
                 f'gorev: {before.name} -> {self.task.state.name} ({self.task.message})')
+            self.operator.decide(
+                'task', f'{before.name} -> {self.task.state.name}: {self.task.message}')
         if event in (Event.GOAL, Event.CANCEL, Event.SUSPEND):
             self.sequence += 1
             self.loc_check = None
@@ -784,6 +793,9 @@ class ManagerNode(Node):
             return
         sequence = self.sequence
         self.recover_handle = None
+        self.operator.record_recovery(
+            REASON_NAMES.get(int(self.task.recover_reason), str(int(self.task.recover_reason))),
+            'task')
         self.recover_client.send_goal_async(Recover.Goal(
             reason=int(self.task.recover_reason),
             classification=self.stuck_class)).add_done_callback(
@@ -1007,6 +1019,7 @@ class ManagerNode(Node):
             response.message = f'harita ayni ({self.map_key}); adres tablosu yenilendi'
         else:
             self._restart_navigation_groups()
+            self.operator.decide('map', f'harita yuklendi: {self.map_key}')
             response.message = f'harita yuklendi: {self.map_key}; navigasyon yeniden aciliyor'
         return response
 
@@ -1428,6 +1441,7 @@ class ManagerNode(Node):
         health = {name: self._group_health(name, now_s, nodes) for name in self.supervisor.names}
         for message in self.supervisor.tick(now_s, health):
             self.get_logger().warning(message)
+            self.operator.decide('group', message)
         self._step_navigation_startup(now_s)
         self._feed_task_events(now_s)
         mode = self.system.update(SystemInputs(
@@ -1437,6 +1451,11 @@ class ManagerNode(Node):
             task_state=self.task.state,
             motor_power_lost=self.motor.is_lost,
             waking_up=self.motor.is_waking))
+        if mode is not self.last_mode:
+            self.operator.decide(
+                'mode', f"{self.last_mode.name if self.last_mode else '-'} -> {mode.name}"
+                f"{': ' + self.system.help_reason if self.system.help_reason else ''}")
+            self.last_mode = mode
         self._apply_mode_to_task(mode, now_s)
         self._finish_navigate_goal()
         self._publish_peripherals(mode, now_s)
@@ -1459,7 +1478,8 @@ class ManagerNode(Node):
             pivot_requested=self.pivot_requested,
             wants_wide=wants_wide,
             linear_speed_mps=abs(self.wheel_twist[0]),
-            is_navigating=mode in (Mode.NAVIGATING, Mode.RECOVERING)))
+            is_navigating=(mode in (Mode.NAVIGATING, Mode.RECOVERING)
+                           or self.operator.is_busy)))
         key = (decision.requested, decision.confirmed, round(decision.linear_cap_mps, 3),
                decision.reason)
         is_pivot = decision.requested is FieldMode.PIVOT
@@ -1468,9 +1488,11 @@ class ManagerNode(Node):
         if key == self.last_field_key and not refresh_due:
             return
         if key != self.last_field_key:
-            self.get_logger().info(
-                f'alan modu: istenen {decision.requested.name}, onayli {decision.confirmed.name}, '
-                f'tavan {decision.linear_cap_mps:.2f} m/s ({decision.reason})')
+            text = (f'alan modu: istenen {decision.requested.name}, onayli '
+                    f'{decision.confirmed.name}, tavan {decision.linear_cap_mps:.2f} m/s '
+                    f'({decision.reason})')
+            self.get_logger().info(text)
+            self.operator.decide('field_mode', text)
         self.last_field_key, self.last_field_publish_s = key, now_s
         self.plc_field_pub.publish(String(data=PLC_COMMAND_NAMES[decision.requested]))
         message = FieldModeMsg(
@@ -1617,6 +1639,9 @@ class ManagerNode(Node):
                          or self.task.message)
         if self.was_stuck:
             state.message += f' [motion_health sinifi {self.stuck_class}]'
+        state.map_id = self.bundle.map_id if self.bundle else ''
+        state.floor = self.floor
+        state.last_transition_reason = self.operator.last_reason
         self.state_pub.publish(state)
 
     def shut_down(self) -> None:

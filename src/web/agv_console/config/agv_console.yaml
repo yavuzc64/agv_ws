@@ -1,0 +1,14 @@
+# agv_console: robot izleme ve kontrol arayuzu (yalniz gelistiriciler). Robot PC'de calisir,
+# tarayici agdaki herhangi bir makineden http://<robot-ip>:8090/ adresine baglanir.
+agv_console:
+  ros__parameters:
+    bind_address: "0.0.0.0"      # agdaki her makineye acik; kimlik dogrulama yok, yalniz guvenilir agda kullanin
+    port: 8090
+    web_root: ""                 # bos ise kurulu paketin web klasoru
+    maps_root: "~/agv_ws/maps/nav"   # manager.yaml maps_root ile ayni
+    map_id: "deneme_4_temiz"     # manager durumu gelene kadar kullanilir
+    events_period_s: 0.5         # [s] durum akisi (2 Hz)
+    path_max_points: 300
+    motor_silent_s: 1.5          # [s] manager motor_loss_detect_s (1 s) uzerinde
+    initial_pose_xy_std: 0.25    # [m] manager pose_restore_xy_std (0.2) civari
+    initial_pose_yaw_std: 0.07   # [rad]

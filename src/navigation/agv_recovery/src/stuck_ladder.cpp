@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace agv_recovery
@@ -62,8 +63,17 @@ std::string primitiveName(Primitive primitive)
 /** Merdiveni siniftan kurar; R2 icin ters izi backup_distance ile kirpar. */
 StuckLadder::StuckLadder(
   const LadderParams & params, uint8_t classification, const std::vector<Pose2D> & reversed_trail)
+: StuckLadder(
+    params, agv_nav_core::selectLadder(classification, params.burst_enabled), reversed_trail)
+{
+}
+
+/** Verilen basamak sirasiyla kurar; R2 icin ters izi backup_distance ile kirpar. */
+StuckLadder::StuckLadder(
+  const LadderParams & params, std::vector<Primitive> ladder,
+  const std::vector<Pose2D> & reversed_trail)
 : params_(params),
-  ladder_(agv_nav_core::selectLadder(classification, params.burst_enabled))
+  ladder_(std::move(ladder))
 {
   double distance_m = 0.0;
   for (const Pose2D & pose : reversed_trail) {

@@ -135,6 +135,20 @@ PLC'ye her yazımdan önce sorulur. Motorlu adımlarda hız ve e-stop hazırlı�
 | 4.3.4 | PLC ağ kablosunu çek (motor gücü kapalı) | mod fault, tavan normal, geniş mod yok; pivot yine yapılır (alan normal); takılma yok | |
 | 4.3.5 | Editörde `role: fast` bölge çiz, yayınla, reload; hızlı bölgede duz yol (0.40 → 0.60 m/s, e-stop elde, ilk deneme 0.50) | bölgeye girince önce geniş mod, onaydan sonra tavan 0.60; çıkışta önce tavan 0.40, hız inince normal; fren mesafesi ölçülür | |
 
+## v4 Faz 20: Web konsolu (SAHA 4.4)
+
+| # | Adım | Beklenen | ✔ |
+|---|---|---|---|
+| 4.4.1 | `ros2 launch agv_console agv_console.launch.py`; laptoptan `http://<robot-ip>:8090/` | harita, mod, alan, bağlantı rozetleri; robot konumu haritada | |
+| 4.4.2 | "2D Pose Estimate" ile ilk poz ver | AMCL pozu sayfadaki konumla uyuşur (konum belirsizliği düşer) | |
+| 4.4.3 | Adres listesinden "Adrese git" (0.40 m/s, e-stop elde); serbest "Hedef ver" | turuncu izlenen yol, robot gider; görev geçmişine sonuç düşer; karar listesi akar | |
+| 4.4.4 | Engel koy, dolaşmayı tetikle | izlenen yol dolaşma yoluna geçer (4.2.2 ile birlikte) | |
+| 4.4.5 | IDLE iken "yerinde dön", "AMCL hareketsiz güncelleme", "costmap temizle" (zaman aşımı 10 s) | eylem karar listesine yazılır; son 3 kurtarmada neden, saat, harita ve konum; görev varken reddedilir | |
+| 4.4.5b | IDLE iken "R1 yeniden deneme", "R2 izden geri", "R3 salınım", "R4 sallama", "R6 tek teker testi" (zaman aşımı 10 s, 0.40 m/s altı, e-stop elde); "R5 darbe" ve "R7 yardım çağır" | her eylem karar listesine ve son 3 kurtarmaya yazılır; R5 `burst_enabled` kapalıyken "kapalı" diye reddedilir; R7 HELP, ışık ve sirene girer | |
+| 4.4.6 | E-stop'a bas | "Motor gücü KESİK" ve mod HELP görünür; bırakınca geri gelir | |
+| 4.4.6b | Haritada "2D Pose Estimate" ya da "Hedef ver" seç, sağ tık / Esc | seçim iptal olur, araç "Kaydır"a döner; bir poz ya da hedef verilince araç otomatik "Kaydır"a döner | |
+| 4.4.7 | Cincoze'de `resource_monitor` ile CPU (arayüz açık/kapalı, tarayıcı bağlı) | arayüzün robot CPU maliyeti ölçülür (hedef: birkaç %) | |
+
 ## Ölçülecek değerler (testlerden çıkacak)
 
 - Fren mesafesi ve gecikme (2.2) → `collision_monitor.yaml` `decel`, `actuation_delay`; `local_planner.yaml` ivmeler.

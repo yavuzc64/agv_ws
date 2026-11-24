@@ -79,6 +79,10 @@ public:
   StuckLadder(
     const LadderParams & params, uint8_t classification,
     const std::vector<agv_nav_core::Pose2D> & reversed_trail);
+  /** Verilen basamak sirasini yurutur (operatorun tek manevra istegi). */
+  StuckLadder(
+    const LadderParams & params, std::vector<agv_nav_core::Primitive> ladder,
+    const std::vector<agv_nav_core::Pose2D> & reversed_trail);
   LadderStep update(const LadderInput & input);
   const std::vector<agv_nav_core::Primitive> & ladder() const;
 

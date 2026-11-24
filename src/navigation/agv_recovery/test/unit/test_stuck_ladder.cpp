@@ -210,3 +210,27 @@ TEST(StuckLadder, WheelTestDrivesWithTheWheelThatTurnsTheBody)
   EXPECT_TRUE(last.freed);
   EXPECT_EQ(last.primitive, Primitive::R6_WHEEL_TEST);
 }
+
+/** Operatorun tek manevrasi (R1) yalniz o basamagi calistirir ve kurtulursa basarili biter. */
+TEST(StuckLadder, SinglePrimitiveRunsOnlyThatStep)
+{
+  StuckLadder ladder(
+    makeParams(), std::vector<Primitive>{Primitive::R1_RETRY, Primitive::R7_HELP}, {});
+  FakeRobot robot;
+  std::vector<Primitive> started;
+  const LadderStep last = run(ladder, robot, started);
+  EXPECT_EQ(started, std::vector<Primitive>{Primitive::R1_RETRY});
+  EXPECT_TRUE(last.freed);
+}
+
+/** Tek manevra kurtulma olcmezse (R3 hazirlik) merdiven R7'ye gelip kurtulmamis biter. */
+TEST(StuckLadder, SinglePreparationPrimitiveEndsWithoutRelease)
+{
+  StuckLadder ladder(
+    makeParams(), std::vector<Primitive>{Primitive::R3_WIGGLE, Primitive::R7_HELP}, {});
+  FakeRobot robot;
+  std::vector<Primitive> started;
+  const LadderStep last = run(ladder, robot, started);
+  EXPECT_EQ(started, std::vector<Primitive>{Primitive::R3_WIGGLE});
+  EXPECT_FALSE(last.freed);
+}
