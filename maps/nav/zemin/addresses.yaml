@@ -1,1 +1,41 @@
-addresses: []
+addresses:
+- id: db27
+  name: elektronik lab 1
+  room: ''
+  x: 40.36
+  y: 15.174
+  yaw: 2.258456909428838
+  map_id: zemin
+  floor: '0'
+- id: db07
+  name: db07
+  room: ''
+  x: 40.724
+  y: 10.166
+  yaw: -0.8953548801087672
+  map_id: zemin
+  floor: '0'
+- id: db06
+  name: Şarj istasyonu
+  room: ''
+  x: 52.946
+  y: 6.887
+  yaw: 0.3385929350269959
+  map_id: zemin
+  floor: '0'
+- id: db26
+  name: bilgisayar lab
+  room: ''
+  x: 31.936
+  y: 12.478
+  yaw: 2.7157320837955345
+  map_id: zemin
+  floor: '0'
+- id: hedef_1
+  name: lab kapı önü
+  room: ''
+  x: 50.483
+  y: 11.299
+  yaw: 1.979202299748641
+  map_id: zemin
+  floor: '0'
