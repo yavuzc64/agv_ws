@@ -78,6 +78,39 @@ private:
   agv_nav_core::Twist2D last_command_; /**< Son komut. */
 };
 
+/** Donusten sonraki kisa duz cikisin ayarlari. */
+struct ForwardExitParams
+{
+  double distance_m{0.0};   /**< Gidilecek yol; 0 = cikis yok [m]. */
+  double speed_mps{0.0};    /**< Ileri hiz [m/s]. */
+  double clearance_m{0.0};  /**< Yol bittiginde onde kalmasi gereken bosluk [m]. */
+  double timeout_s{0.0};    /**< Alan modu beklemesi dahil en uzun sure [s]. */
+};
+
+/** Duz cikisin bir adimi. */
+struct ForwardExitStep
+{
+  agv_nav_core::Twist2D command;  /**< Gonderilecek komut. */
+  double travelled_m{0.0};        /**< Baslangictan uzaklik [m]. */
+  bool is_finished{false};        /**< Cikis bitti (yol tamam, on dolu ya da sure doldu). */
+};
+
+/**
+ * Yerinde donusten sonra onu bossa robotu kisa bir mesafe duz ilerletir; boylece yeni plan engelin
+ * dibinden baslamaz. Onde kalan yol + clearance kadar bosluk yoksa hic baslamaz ya da durur.
+ */
+class ForwardExit
+{
+public:
+  ForwardExit(const ForwardExitParams & params, const agv_nav_core::Pose2D & start);
+  ForwardExitStep update(const agv_nav_core::Pose2D & pose, double front_free_m, double dt_s);
+
+private:
+  ForwardExitParams params_;      /**< Ayarlar. */
+  agv_nav_core::Pose2D start_;    /**< Baslangic pozu (odom). */
+  double elapsed_s_{0.0};         /**< Gecen sure [s]. */
+};
+
 double chooseTurnDirection(
   const std::vector<agv_nav_core::Point2D> & points, const agv_nav_core::Polygon & footprint,
   const agv_nav_core::ArcParams & arc, std::size_t min_points, double rate_rad_s);

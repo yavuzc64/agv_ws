@@ -26,7 +26,7 @@ const RESULT_VIEW = { DONE: ['Tamamlandı', 'ok'], FAILED: ['Başarısız', 'err
 
 // Kurtarma eylemleri: ad, aciklama, robotu surer mi (surerse onay istenir).
 const RECOVERY = [
-  ['turn_around', 'Yerinde dön (kurtarma)', true, 'Sekizgen gövdeyle yerinde döner; engelden sonra 100°, en fazla 180°.'],
+  ['turn_around', 'Yerinde dön (kurtarma)', true, 'Sekizgen gövdeyle yerinde döner; engelden sonra 100°, en fazla 180°. Sonra önü boşsa 30 cm düz gider (0,4 m/s).'],
   ['relocalize_turn', 'Konumlan: 90° dönüş', true, 'Lidar yeni duvarlar görsün diye yavaş 90° döner.'],
   ['nomotion_update', 'AMCL hareketsiz güncelleme', false, 'Robot durarak AMCL’den yeni poz ister; zaman aşımı içinde poz gelmezse biter.'],
   ['clear_costmaps', 'Costmap’leri temizle', false, 'Global ve local costmap’teki eski engel izlerini siler.'],

@@ -132,3 +132,28 @@ TEST(TurnAround, RelocalizeTurnsFullCircleWithoutObstacle)
   ASSERT_TRUE(step.is_finished);
   EXPECT_NEAR(yaw_rad, -2.0 * M_PI, 0.08);
 }
+
+/** Onu bos robot istenen yolu gidince cikis biter. */
+TEST(ForwardExit, DrivesRequestedDistanceWhenFrontIsClear)
+{
+  agv_recovery::ForwardExit exit({0.30, 0.4, 0.35, 8.0}, {0.0, 0.0, M_PI / 2.0});
+  auto step = exit.update({0.0, 0.1, M_PI / 2.0}, 2.0, 0.05);
+  EXPECT_FALSE(step.is_finished);
+  EXPECT_DOUBLE_EQ(step.command.linear_mps, 0.4);
+  EXPECT_DOUBLE_EQ(step.command.angular_rad_s, 0.0);
+  step = exit.update({0.0, 0.31, M_PI / 2.0}, 2.0, 0.05);
+  EXPECT_TRUE(step.is_finished);
+  EXPECT_DOUBLE_EQ(step.command.linear_mps, 0.0);
+}
+
+/** Onde kalan yol + bosluk kadar yer yoksa ilerlemez; sure dolunca da biter. */
+TEST(ForwardExit, StaysPutWhenBlockedAndStopsOnTimeout)
+{
+  agv_recovery::ForwardExit blocked({0.30, 0.4, 0.35, 8.0}, {0.0, 0.0, 0.0});
+  const auto step = blocked.update({0.0, 0.0, 0.0}, 0.6, 0.05);
+  EXPECT_TRUE(step.is_finished);
+  EXPECT_DOUBLE_EQ(step.command.linear_mps, 0.0);
+  agv_recovery::ForwardExit held({0.30, 0.4, 0.35, 1.0}, {0.0, 0.0, 0.0});
+  EXPECT_FALSE(held.update({0.0, 0.0, 0.0}, 2.0, 0.5).is_finished);
+  EXPECT_TRUE(held.update({0.0, 0.0, 0.0}, 2.0, 0.5).is_finished);
+}

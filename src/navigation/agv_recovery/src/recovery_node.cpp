@@ -153,6 +153,7 @@ protected:
     tf_listener_.reset();
     tf_buffer_.reset();
     turn_around_.reset();
+    forward_exit_.reset();
     ladder_.reset();
     breadcrumb_.reset();
     return CallbackReturn::SUCCESS;
@@ -286,6 +287,10 @@ private:
     declareDouble("stall_time", 3.0, "Komuta ragmen donulmezse yon degisir [s]", 0.5, 30.0);
     declareDouble("stopped_rate", 0.03, "Durmus sayilan donme hizi [rad/s]", 0.001, 0.5);
     declareDouble("timeout", 40.0, "Manevranin en uzun suresi [s]", 5.0, 300.0);
+    declareDouble("turn_exit_distance", 0.30, "Donusten sonra duz cikis [m]; 0 = yok", 0.0, 1.0);
+    declareDouble("turn_exit_speed", 0.40, "Duz cikis hizi [m/s]", 0.05, 0.5);
+    declareDouble("turn_exit_clearance", 0.35, "Cikis sonunda onde kalacak bosluk [m]", 0.05, 2.0);
+    declareDouble("turn_exit_timeout", 8.0, "Duz cikisin en uzun suresi [s]", 1.0, 30.0);
     declareDouble(
       "relocalize_turn_deg", 90.0, "Yeniden konumlanma donus adimi [derece]", 10.0, 360.0);
     declareDouble("relocalize_rate_max", 0.3, "Yeniden konumlanma donus hizi [rad/s]", 0.05, 2.0);
@@ -419,6 +424,12 @@ private:
       static_cast<int>(get_parameter("max_direction_changes").as_int());
     params.timeout_s = get_parameter("timeout").as_double();
     turn_params_ = params;
+    exit_params_ = {
+      get_parameter("turn_exit_distance").as_double(),
+      get_parameter("turn_exit_speed").as_double(),
+      get_parameter("turn_exit_clearance").as_double(),
+      get_parameter("turn_exit_timeout").as_double()};
+    side_margin_m_ = get_parameter("clearance_margin_side").as_double();
     relocalize_params_ = makeRelocalizeParams(
       params, get_parameter("relocalize_turn_deg").as_double() * kDegreesToRad,
       get_parameter("relocalize_rate_max").as_double(),
@@ -596,7 +607,7 @@ private:
     if (pending_goal_ && !active_goal_) {
       startPendingGoal();
     }
-    if (!active_goal_ || (!turn_around_ && !ladder_ && !gate_pass_)) {
+    if (!active_goal_ || (!turn_around_ && !ladder_ && !gate_pass_ && !forward_exit_)) {
       return;
     }
     if (active_goal_->is_canceling()) {
@@ -609,6 +620,10 @@ private:
     }
     if (ladder_) {
       stepLadder();
+      return;
+    }
+    if (forward_exit_) {
+      stepForwardExit();
       return;
     }
     // Yeniden konumlanma donusu sabit acidir; engel donus acisini uzatmaz.
@@ -625,10 +640,42 @@ private:
     feedback->primitive = last_primitive_;
     feedback->turned_rad = static_cast<float>(step.turned_rad);
     active_goal_->publish_feedback(feedback);
-    if (step.is_finished) {
+    if (step.is_finished && !is_relocalize && exit_params_.distance_m > 0.0) {
+      turn_around_.reset();
+      forward_exit_ = std::make_unique<ForwardExit>(exit_params_, readPose());
+      last_step_time_ = now();
+      publishCommand({});
+    } else if (step.is_finished) {
       finishGoal(true, "donus tamamlandi", false);
     } else if (step.has_failed) {
       finishGoal(false, "iki yonde de donulemedi ya da sure doldu", false);
+    }
+  }
+
+  /** Donus sonrasi duz cikisi bir adim ilerletir; tarama bayatsa ilerlemeden bitirir. */
+  void stepForwardExit()
+  {
+    const rclcpp::Time stamp = now();
+    const double dt_s = std::clamp((stamp - last_step_time_).seconds(), 0.0, 0.5);
+    last_step_time_ = stamp;
+    const bool is_scan_fresh = last_scan_ &&
+      (stamp - rclcpp::Time(last_scan_->header.stamp)).seconds() < gate_scan_timeout_s_;
+    // Donus basarilidir; cikis yapilamasa da sonuc basarili kalir.
+    if (!is_scan_fresh) {
+      finishGoal(true, "donus tamamlandi; tarama yok, ilerlenmedi", false);
+      return;
+    }
+    const ForwardExitStep step =
+      forward_exit_->update(readPose(), readFrontFreeDistance(side_margin_m_), dt_s);
+    publishCommand(step.command);
+    auto feedback = std::make_shared<Recover::Feedback>();
+    feedback->primitive = last_primitive_;
+    feedback->distance_m = static_cast<float>(step.travelled_m);
+    active_goal_->publish_feedback(feedback);
+    if (step.is_finished) {
+      const int travelled_cm = static_cast<int>(std::lround(step.travelled_m * 100.0));
+      finishGoal(
+        true, "donus tamamlandi; duz cikis " + std::to_string(travelled_cm) + " cm", false);
     }
   }
 
@@ -673,12 +720,13 @@ private:
     }
   }
 
-  /** Onde govde koridorunda en yakin noktaya serbest mesafeyi dondurur [m] (R5 izni). */
-  double readFrontFreeDistance()
+  /** Onde govde koridorunda (yanlardan pay kadar genis) en yakin noktaya mesafe [m]. */
+  double readFrontFreeDistance(double side_margin_m = 0.0)
   {
+    const double half_width_m = body_width_m_ / 2.0 + side_margin_m;
     double free_m = range_max_m_ - body_length_m_ / 2.0;
     for (const auto & point : readPoints()) {
-      if (point.x_m > body_length_m_ / 2.0 && std::abs(point.y_m) <= body_width_m_ / 2.0) {
+      if (point.x_m > body_length_m_ / 2.0 && std::abs(point.y_m) <= half_width_m) {
         free_m = std::min(free_m, point.x_m - body_length_m_ / 2.0);
       }
     }
@@ -710,6 +758,7 @@ private:
     turn_around_.reset();
     ladder_.reset();
     gate_pass_.reset();
+    forward_exit_.reset();
     is_single_primitive_ = false;
     used_backtrack_ = false;
   }
@@ -788,6 +837,9 @@ private:
   std::unique_ptr<TurnAround> turn_around_;                  /**< Suren donus manevrasi. */
   std::unique_ptr<StuckLadder> ladder_;                      /**< Suren takilma merdiveni. */
   std::unique_ptr<GatePass> gate_pass_;                      /**< Suren gecit manevrasi. */
+  std::unique_ptr<ForwardExit> forward_exit_;                /**< Donus sonrasi duz cikis. */
+  ForwardExitParams exit_params_;                            /**< Duz cikis ayarlari. */
+  double side_margin_m_{0.05};                               /**< Cikis koridoru yan payi [m]. */
   GatePassParams gate_params_;                               /**< Gecit manevrasi ayarlari. */
   double gate_scan_timeout_s_{0.5};                          /**< Gecitte tarama yasi siniri [s]. */
   double gate_exit_speed_mps_{0.10};                         /**< Gecit cikis hizi [m/s]. */

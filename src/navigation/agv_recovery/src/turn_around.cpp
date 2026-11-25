@@ -159,6 +159,30 @@ TurnAroundParams makeRelocalizeParams(
   return params;
 }
 
+/** Cikisi verilen baslangic pozundan kurar. */
+ForwardExit::ForwardExit(const ForwardExitParams & params, const agv_nav_core::Pose2D & start)
+: params_(params), start_(start)
+{
+}
+
+/** Bir adim: yol tamamlandiysa, on doluysa ya da sure dolduysa biter; yoksa duz ilerler. */
+ForwardExitStep ForwardExit::update(
+  const agv_nav_core::Pose2D & pose, double front_free_m, double dt_s)
+{
+  elapsed_s_ += dt_s;
+  ForwardExitStep step;
+  step.travelled_m = std::hypot(pose.x_m - start_.x_m, pose.y_m - start_.y_m);
+  const double remaining_m = params_.distance_m - step.travelled_m;
+  if (remaining_m <= 0.0 || elapsed_s_ >= params_.timeout_s ||
+    front_free_m < remaining_m + params_.clearance_m)
+  {
+    step.is_finished = true;
+    return step;
+  }
+  step.command = {params_.speed_mps, 0.0};
+  return step;
+}
+
 /** Cokgenin icine dusen nokta sayisini dondurur. */
 std::size_t countPointsInside(
   const std::vector<Point2D> & points, const agv_nav_core::Polygon & polygon)
