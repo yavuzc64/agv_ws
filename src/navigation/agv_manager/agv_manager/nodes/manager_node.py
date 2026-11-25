@@ -945,6 +945,8 @@ class ManagerNode(Node):
                 lambda: self.set_profile(SetMonitorProfile.Request.PROFILE_RECOVERY),
             Action.CALL_HELP: lambda: self.system.request_help(self.task.message),
             Action.CHECK_LOCALIZATION: lambda: self.start_localization_check(search=False),
+            Action.REFINE_LOCALIZATION: lambda: self.start_localization_check(
+                search=True, refine=True),
             Action.RELOCALIZE_SEARCH: lambda: self.start_localization_check(search=True),
             Action.REQUEST_DETOUR: self.request_detour,
             Action.START_GATE: self.start_gate,
@@ -1158,7 +1160,10 @@ class ManagerNode(Node):
         if not freed:
             self.get_logger().warning(
                 f'kurtarma basarisiz: {wrapped.result.message}; {self.describe_monitor()}')
+        is_turn_step = self.task.state is TaskState.RELOCALIZE
         self.dispatch(Event.RECOVER_OK if freed else Event.RECOVER_FAILED)
+        if not freed and not is_turn_step:
+            self.schedule_post_recovery_check()
 
     def describe_monitor(self) -> str:
         """Kurtarma basarisizliginin nedenini okumak icin monitorun son durumunu yazar.
@@ -1623,15 +1628,16 @@ class ManagerNode(Node):
         position = self.last_amcl_message.pose.pose.position
         return remaining_length_m(points, position.x, position.y)
 
-    def start_localization_check(self, search: bool) -> None:
+    def start_localization_check(self, search: bool, refine: bool = False) -> None:
         """Durgun konum kontrolunu baslatir: AMCL'den hareketsiz guncelleme istenir.
 
         Olcum robot durunca, AMCL yeni poz yayinlayinca ve yeni tarama gelince on_tick'te yapilir.
 
         Args:
             search: Tarama oturmuyorsa yerel izgara aramasi yapilsin mi.
+            refine: Uyum yeterliyken de yakinda daha iyi poz aransin mi (manevra sonrasi).
         """
-        self.loc_check = [time.monotonic(), search, False]
+        self.loc_check = [time.monotonic(), search, False, refine and search]
         if self.nomotion_client.service_is_ready():
             self.nomotion_client.call_async(Empty.Request())
 
@@ -1643,7 +1649,7 @@ class ManagerNode(Node):
         """
         if self.loc_check is None:
             return
-        started_s, search, is_amcl_updated = self.loc_check
+        started_s, search, is_amcl_updated, refine = self.loc_check
         linear, angular = self.wheel_twist
         is_stationary = (abs(linear) < self._value('loc_stationary_linear')
                          and abs(angular) < self._value('loc_stationary_angular'))
@@ -1660,7 +1666,11 @@ class ManagerNode(Node):
             return
         ratio = measurement[0]
         if ratio >= self._value('loc_min_match'):
+            if refine and self._search_and_publish(measurement):
+                self.start_localization_check(search=False)
+                return
             self.get_logger().info(f'konum kontrolu: uyum %{ratio * 100:.0f}, dogru')
+            self.operator.decide('recovery', f'konum kontrolu: uyum %{ratio * 100:.0f}, dogru')
             self.dispatch(Event.LOC_OK)
         elif search and self._search_and_publish(measurement):
             self.start_localization_check(search=False)
@@ -1710,6 +1720,8 @@ class ManagerNode(Node):
             f'dyaw={math.degrees(best.yaw_rad - yaw_rad):+.0f} derece)'
             + ('; poz verildi' if is_better else '; yetersiz'))
         if is_better:
+            change = f'%{ratio * 100:.0f} -> %{best.ratio * 100:.0f}'
+            self.operator.decide('recovery', f'konum duzeltildi: uyum {change}')
             self._publish_initial_pose(best.x_m, best.y_m, best.yaw_rad,
                                        self._value('relocalize_xy_std'),
                                        self._value('relocalize_yaw_std'))
@@ -2009,10 +2021,9 @@ class ManagerNode(Node):
             self.odom_hold_pub.publish(Bool(data=True))
 
     def schedule_post_recovery_check(self) -> None:
-        """Gorev disi (operator) kurtarmadan sonra konum kontrolunu zamanlar."""
-        delay_s = self._value('post_recovery_check_s')
-        if delay_s > 0.0 and self._value('relocalize_enabled'):
-            self.post_check_due_s = time.monotonic() + delay_s
+        """Operator ya da basarisiz gorev manevrasindan hemen sonra konum duzeltmesi ister."""
+        if self._value('relocalize_enabled'):
+            self.post_check_due_s = time.monotonic()
 
     def _step_stationary_checks(self, now_s: float) -> None:
         """Robot dururken yapilan ek konum kontrolleri: operator kurtarmasi sonrasi ve engel.
@@ -2024,8 +2035,9 @@ class ManagerNode(Node):
         """
         if self.post_check_due_s is not None and now_s >= self.post_check_due_s:
             self.post_check_due_s = None
-            if not self.task.is_active and not self.operator.is_busy:
-                self.start_localization_check(search=True)
+            is_idle = not self.task.is_active or self.task.is_held
+            if is_idle and not self.operator.is_busy:
+                self.start_localization_check(search=True, refine=True)
         if self.task.state is not TaskState.BLOCKED:
             self.blocked_since_s, self.is_blocked_checked = None, False
             return

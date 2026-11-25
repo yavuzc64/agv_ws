@@ -84,6 +84,7 @@ class Action(Enum):
     SET_PROFILE_NAV = 'set_profile_nav'
     SET_PROFILE_RECOVERY = 'set_profile_recovery'
     CALL_HELP = 'call_help'
+    REFINE_LOCALIZATION = 'refine_localization'  # manevra sonrasi: iyi uyumda da daha iyisi aranir
     CHECK_LOCALIZATION = 'check_localization'   # robot durunca bir kez olc
     RELOCALIZE_SEARCH = 'relocalize_search'     # olc; oturmuyorsa yerel ara, bulunursa yeniden olc
     REQUEST_DETOUR = 'request_detour'           # dolasma planlayicisindan yol iste
@@ -468,7 +469,8 @@ class NavTaskFsm:
                 self._entered_s = now_s
             return []
         if event is Event.RESUME_CHECK and self.config.check_localization:
-            return self._pause_for_check(now_s, 'gorev surduruluyor: once konum kontrolu')
+            return self._pause_for_check(
+                now_s, 'gorev surduruluyor: once konum kontrolu', Action.REFINE_LOCALIZATION)
         if event in (Event.RESUME, Event.RESUME_CHECK):
             self._enter(TaskState.PLAN, now_s, 'gorev surduruluyor, yeniden plan')
             return [Action.REQUEST_PLAN]
@@ -510,12 +512,14 @@ class NavTaskFsm:
             self.is_check_pending = False
         return [] if self.is_localization_checked else [Action.CHECK_LOCALIZATION]
 
-    def _pause_for_check(self, now_s: float, message: str) -> List[Action]:
+    def _pause_for_check(self, now_s: float, message: str,
+                         action: Action = Action.CHECK_LOCALIZATION) -> List[Action]:
         """Robotu durdurup konumu kontrol eder, sonra yeniden planlar; deneme sayilmaz.
 
         Args:
             now_s: Tekduze saat [s].
             message: Duraklamanin nedeni.
+            action: Istenen kontrol turu.
 
         Returns:
             Konum kontrolu istegi.
@@ -523,7 +527,7 @@ class NavTaskFsm:
         self.is_check_pending = False
         self._enter(TaskState.RETRY, now_s, message)
         self.is_localization_checked = False
-        return [Action.CHECK_LOCALIZATION]
+        return [action]
 
     def _is_post_check_due(self, now_s: float) -> bool:
         """Kurtarmadan sonra normal surus yeterince surdu mu.
@@ -776,7 +780,7 @@ class NavTaskFsm:
         return []
 
     def _in_recover(self, event: Event, now_s: float) -> List[Action]:
-        """RECOVER durumu: manevra bitince lokalizasyonun oturmasi beklenir.
+        """RECOVER durumu: manevra bitince konum duzeltilir, sonra yeniden planlanir.
 
         Args:
             event: Gelen olay.
@@ -785,9 +789,11 @@ class NavTaskFsm:
         Returns:
             Eylemler.
         """
-        if event is Event.RECOVER_OK:
-            self.is_check_pending = (self.config.check_localization
-                                     and self.config.post_recovery_check_s > 0.0)
+        if event is Event.RECOVER_OK and self.config.check_localization:
+            actions = self._pause_for_check(
+                now_s, 'manevra bitti: konum duzeltiliyor', Action.REFINE_LOCALIZATION)
+            self.is_check_pending = self.config.post_recovery_check_s > 0.0
+            return [Action.SET_PROFILE_NAV] + actions
         if event is Event.RECOVER_OK and self.recover_reason is RecoverReason.GATE_EXIT:
             self._enter(TaskState.PLAN, now_s, 'gecitten cikildi, yeniden plan')
             return [Action.SET_PROFILE_NAV, Action.REQUEST_PLAN]

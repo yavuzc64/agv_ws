@@ -431,7 +431,7 @@ def test_plan_inside_zone_requests_exit_first() -> None:
 def _checking(**overrides) -> NavTaskFsm:
     """Konum kontrolu ve kurtarma sonrasi kontrol acik, FOLLOW durumunda makine."""
     options = {'recovery_available': True, 'check_localization': True,
-               'post_recovery_check_s': 5.0, 'stuck_window_s': 30.0}
+               'post_recovery_check_s': 5.0, 'stuck_window_s': 30.0, 'retry_delay_s': 0.0}
     options.update(overrides)
     return _following(TaskConfig(**options))
 
@@ -440,6 +440,8 @@ def _recovered(fsm: NavTaskFsm, now_s: float) -> None:
     """Kose kilidi kurtarmasini basariyla bitirip izlemeye doner."""
     fsm.handle(Event.BOXED_IN, now_s)
     fsm.handle(Event.RECOVER_OK, now_s + 1.0)
+    fsm.handle(Event.LOC_OK, now_s + 1.1)
+    fsm.handle(Event.TICK, now_s + 1.2)
     fsm.handle(Event.PLAN_OK, now_s + 2.0)
 
 
@@ -509,7 +511,7 @@ def test_resume_after_manual_checks_before_planning() -> None:
     """Kol sonrasi devam konum kontroluyle baslar."""
     fsm = _checking()
     fsm.handle(Event.SUSPEND, 5.0)
-    assert fsm.handle(Event.RESUME_CHECK, 9.0) == [Action.CHECK_LOCALIZATION]
+    assert fsm.handle(Event.RESUME_CHECK, 9.0) == [Action.REFINE_LOCALIZATION]
     assert fsm.state is TaskState.RETRY
 
 
@@ -543,3 +545,22 @@ def test_new_goal_and_cancel_drop_hold() -> None:
     fsm.handle(Event.CANCEL, 4.0)
     assert not fsm.is_held
     assert fsm.handle(Event.HOLD, 5.0) == [] and not fsm.is_held
+
+
+def test_every_successful_maneuver_refines_localization_first() -> None:
+    """Basarili manevradan sonra nedeni ne olursa olsun once konum duzeltilir."""
+    for event in (Event.STUCK_DETECTED, Event.BOXED_IN):
+        fsm = _following(TaskConfig(recovery_available=True, check_localization=True,
+                                    stuck_window_s=30.0, retry_delay_s=0.0))
+        if event is Event.STUCK_DETECTED:
+            fsm.handle(event, 1.0)
+            fsm.handle(Event.LOC_OK, 1.1)
+            fsm.handle(Event.TICK, 1.2)
+            fsm.handle(Event.PLAN_OK, 1.3)
+        fsm.handle(event, 2.0)
+        assert fsm.state is TaskState.RECOVER
+        assert fsm.handle(Event.RECOVER_OK, 5.0) == [
+            Action.SET_PROFILE_NAV, Action.REFINE_LOCALIZATION]
+        assert fsm.handle(Event.TICK, 6.0) == []
+        fsm.handle(Event.LOC_OK, 6.5)
+        assert fsm.handle(Event.TICK, 7.0) == [Action.REQUEST_PLAN]

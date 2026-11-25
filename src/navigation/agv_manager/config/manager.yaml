@@ -179,6 +179,8 @@ agv_manager:
     # Teker artigi bu esikleri asarsa odom_fusion EKF'ye sifir ileri hiz verir (patinaj odometriyi
     # surukleyemesin; donme jiroskoptan gelir): iki teker patinaji her modda, digerleri kurtarmada.
     odom_hold_topic: "/odom_hold"
+    # Her manevradan hemen sonra (gorev ya da operator) robot dururken konum duzeltilir: uyum yeterli
+    # olsa da yakinda relocalize_min_gain kadar daha iyi poz varsa AMCL'ye verilir. Ek olarak:
     # Kurtarmadan sonra normal surus bu kadar surer ve yeni kurtarma gerekmezse robot kisa durup konumu
     # kontrol eder (hedefe daha once varilirsa varista). 0 = kapali.
     post_recovery_check_s: 5.0                 # [s] TAHMIN
