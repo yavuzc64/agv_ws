@@ -41,14 +41,14 @@ Saha testlerinin sade ve adım adım anlatımı: `SAHA_TESTLERI_V4.md` (fazları
 **17b. Harita paketi biçimi (`maps/nav/<map_id>/`):**
 - **`manifest.yaml`:** `version`, `map_id`, `floor`, `source` (editör haritası, revizyon, yayın zamanı), her dosyanın sha256'sı ve katman rol eşlemesi.
 - **`map.yaml` ve `map.pgm`.**
-- **`keepout.yaml/.pgm`:** `role: keepout` olan katmanlar en büyük değerle birleştirilir. Editördeki "keepout" ve "yasak" katmanları aynı rolü taşır. Katman yoksa dosya yoktur ve filtre kapanır (`stack_layout.py` bunu zaten yapıyor).
-- **`speed.yaml/.pgm`:** `role: speed` katmanları. Değer = yavaşlama yüzdesi (Nav2 hız filtresi `100 - piksel` %).
+- **`keepout.yaml/.pgm`:** `purpose: keepout` olan katmanlar en büyük değerle birleştirilir. Editördeki "keepout" ve "yasak" katmanları aynı rolü taşır. Katman yoksa dosya yoktur ve filtre kapanır (`stack_layout.py` bunu zaten yapıyor).
+- **`speed.yaml/.pgm`:** `purpose: speed_limit` katmanları. Değer = yavaşlama yüzdesi (Nav2 hız filtresi `100 - piksel` %).
 - **`zones.yaml`:** Maskeye dönüşmeyen çokgenler:
-  - `role: fast`: geniş mod ve hız artışı bölgeleri (Faz 19),
-  - `role: gate`: geçit bölgeleri (Faz 21).
+  - `purpose: safe`: geniş mod ve hız artışı bölgeleri (Faz 19),
+  - `purpose: gate`: geçit bölgeleri (Faz 21).
 - **`addresses.yaml`:** Editördeki `type: goal` noktaları. Alanlar: `id`, `name`, `room` (`properties.room`, tablet girişi için), poz, `map_id`, `floor`. Genel kimlik `<map_id>/<id>`.
-- **`gates.yaml`:** Her geçit `role: gate` katmanında bir çokgen (kapı bölgesi). Uç pozlar, aynı geçidi gösteren iki `type: via` noktasıdır: `properties.gate: <çokgen id>`, `properties.end: a|b`. İki yönlüdür. İsteğe bağlı parametreler (`width_m`, hız) çokgenin `properties` alanında tutulur.
-- **Rol eşlemesi:** Editör katmanının `properties.role` alanından okunur. Rolü olmayan katman yayınlanmaz ve uyarı verilir.
+- **`gates.yaml`:** Her geçit `purpose: gate` katmanında bir çokgen (kapı bölgesi). Uç pozlar, aynı geçidi gösteren iki `type: via` noktasıdır: `properties.gate: <çokgen id>`, `properties.end: a|b`. İki yönlüdür. İsteğe bağlı parametreler (`width_m`, hız) çokgenin `properties` alanında tutulur.
+- **Etiket (kullanıcı, 2026-11-25):** Editör ve navigasyon ortak `properties.purpose` etiketini kullanır (`keepout`, `speed_limit`, `safe`, `gate`). Etiketsiz katman yayınlanmaz ve uyarı verilir.
 
 **17c. Yayın aracı:**
 - **Çekirdek:** `navigation/core/map_bundle.py`. ROS'suz, saf: editör revizyonunu okur, doğrular, rolleri birleştirir, paketi yazar ve paketi okur.
@@ -145,7 +145,7 @@ Dosya izleme yoktur (olay tetiklemeli).
 - **Çekirdek:** saf `agv_manager/core/field_mode.py` durum makinesi.
 - **Girdiler:**
   - görev durumu,
-  - robotun `role: fast` bölgesinde olup olmadığı (AMCL pozu geldikçe denetlenir),
+  - robotun `purpose: safe` bölgesinde olup olmadığı (AMCL pozu geldikçe denetlenir),
   - pivot isteği,
   - PLC onayı,
   - ölçülen hız (`/odometry/filtered`).

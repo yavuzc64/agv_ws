@@ -15,7 +15,7 @@ agv_manager:
 
     # Hokuyo alan modu (Faz 19): PLC holding register 0 (plc.yaml). Manager tek karar noktasidir.
     # Pivot istegini monitor bildirir (MonitorState.pivot_requested); pivot modunda PLC guvenlik alani
-    # kapali, tek koruma monitordur. Hizli bolge editorden gelir (role: fast). Pivot modunu PLC
+    # kapali, tek koruma monitordur. Hizli bolge editorden gelir (purpose: safe). Pivot modunu PLC
     # surucusu yenilenmezse kendisi 5 s sonra normale dondurur; manager pivotta 1 s'de bir yeniler.
     field_mode_enabled: true
     field_normal_speed: 0.40          # [m/s] kullanici (2026-11-23); local_planner.yaml v_max ile ayni

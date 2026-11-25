@@ -113,7 +113,7 @@ Saha 2026-11-19 (ilk deneme): dolaşma yolu bulundu ama kutu ile duvar arası da
 | 4.1.1 | `git pull`, `ros2 launch bringup autonomy.launch.py`, `manager.yaml` `map_id: deneme_4_temiz` | günlükte `harita paketi: deneme_4_temiz@...`; RViz'de harita; eski poz geçersizse RViz'den ilk poz | |
 | 4.1.2 | Editörde adres (`type: goal`, `properties.room`) ekle, `publish_map`, `reload_map` | `/agv_manager/addresses` yeni adresi listeler; navigasyon yeniden açılır, poz beklenir | |
 | 4.1.3 | `go_to_address` ile adres kimliği ve oda numarasıyla hedef (motor sürer: 0.40 m/s, e-stop elde) | robot adrese gider, yanlış adreste `accepted: false` | |
-| 4.1.4 | Editörde keepout ve hız katmanı (`role`) çiz, yayınla, `reload_map` | RViz'de maskeler görünür; keepout'a plan girmez, hız bölgesinde yavaşlar | |
+| 4.1.4 | Editörde keepout ve hız katmanı (`purpose`) çiz, yayınla, `reload_map` | RViz'de maskeler görünür; keepout'a plan girmez, hız bölgesinde yavaşlar | |
 
 ## v4 Faz 18: İzlenen yol ve A* ölçümü (SAHA 4.2)
 
@@ -133,7 +133,7 @@ PLC'ye her yazımdan önce sorulur. Motorlu adımlarda hız ve e-stop hazırlı�
 | 4.3.2 | Gerçek yığın: hedefe giderken yerinde dönüş gereken bir hedef (0.40 m/s, e-stop elde) | `/agv_manager/field_mode` pivot; dönüş ~1.3 s gecikmeyle başlar; pivot bitince 1 s içinde normal; dönerken ve sonrasında BOXED_IN yok (`pivot_stall_time` 3 s) | |
 | 4.3.3 | Pivot modunda iken ileri komut (örn. hedef iptal sonrası yeni hedef) | monitör ilerlemeyi mod normale dönene kadar tutar | |
 | 4.3.4 | PLC ağ kablosunu çek (motor gücü kapalı) | mod fault, tavan normal, geniş mod yok; pivot yine yapılır (alan normal); takılma yok | |
-| 4.3.5 | Editörde `role: fast` bölge çiz, yayınla, reload; hızlı bölgede duz yol (0.40 → 0.60 m/s, e-stop elde, ilk deneme 0.50) | yalnız bölgede, hız ≥ 0.30, dönüş ≤ 0.10 rad/s ve 1 s sonra geniş mod; onaydan sonra tavan 0.60; yavaşlayınca, dönünce ya da çıkınca önce tavan 0.40, hız inince normal; fren mesafesi ölçülür | |
+| 4.3.5 | Editörde `purpose: safe` bölge çiz, yayınla, reload; hızlı bölgede duz yol (0.40 → 0.60 m/s, e-stop elde, ilk deneme 0.50) | yalnız bölgede, hız ≥ 0.30, dönüş ≤ 0.10 rad/s ve 1 s sonra geniş mod; onaydan sonra tavan 0.60; yavaşlayınca, dönünce ya da çıkınca önce tavan 0.40, hız inince normal; fren mesafesi ölçülür | |
 
 ## v4 Faz 20: Web konsolu (SAHA 4.4)
 
@@ -151,7 +151,7 @@ PLC'ye her yazımdan önce sorulur. Motorlu adımlarda hız ve e-stop hazırlı�
 
 ## v4 Faz 21: Geçit manevrası (SAHA 4.5)
 
-Ön koşul: editörde geçit bölgesi (`role: gate`, isteğe bağlı `room_side`) ve iki `via` ucu (`properties.gate`, `properties.end: a|b`) işaretlenip yayınlanmış olmalı. Hız 0.15 m/s, e-stop elde, kapı çevresi boş.
+Ön koşul: editörde geçit bölgesi (`purpose: gate`, isteğe bağlı `room_side`) ve iki `via` ucu (`properties.gate`, `properties.end: a|b`) işaretlenip yayınlanmış olmalı. Hız 0.15 m/s, e-stop elde, kapı çevresi boş.
 
 | # | Adım | Beklenen | ✔ |
 |---|---|---|---|

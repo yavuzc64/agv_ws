@@ -40,8 +40,9 @@ def _waypoint(waypoint_id: str, kind: str, pose: dict, properties=None) -> dict:
 
 
 def _layer(layer_id: str, role, zones=None) -> dict:
-    """Editor katmani uretir."""
-    properties = {'role': role} if role else {}
+    """Editor katmani uretir; rol editorun purpose etiketiyle yazilir."""
+    purposes = {'speed': 'speed_limit', 'fast': 'safe'}
+    properties = {'purpose': purposes.get(role, role)} if role else {}
     return {'id': layer_id, 'name': layer_id, 'mask_value': 100, 'properties': properties,
             'zones': zones or []}
 
@@ -118,7 +119,7 @@ def test_publish_and_load_full_bundle(tmp_path: Path) -> None:
              'hizli': _mask(3, 0), 'gecitler': _mask(4, 0), 'notlar': _mask(5, 0)}
     editor = make_editor_map(tmp_path, layers, waypoints, masks)
     result = publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
-    assert result.warnings == ["katman 'notlar' rolsuz, yayinlanmadi"]
+    assert result.warnings == ["katman 'notlar' purpose etiketi yok, yayinlanmadi"]
 
     bundle = load_bundle(str(tmp_path / 'nav'), 'kat0')
     assert bundle.floor == '0' and bundle.bundle_sha == result.bundle_sha
@@ -254,3 +255,32 @@ def test_gate_defaults_when_room_properties_missing(tmp_path: Path) -> None:
     publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
     gate = load_bundle(str(tmp_path / 'nav'), 'kat0').gates[0]
     assert (gate.room_side, gate.reach_m, gate.lateral_m) == ('b', 3.0, 2.0)
+
+
+def test_editor_presets_are_published_by_purpose(tmp_path: Path) -> None:
+    """Editor sablonlarinin yazdigi purpose degerleri ek bir etiket olmadan yayinlanir."""
+    layers = [
+        {'id': 'girilmez', 'name': 'g', 'mask_value': 100, 'zones': [_zone('z1')],
+         'properties': {'purpose': 'keepout'}},
+        {'id': 'yavas', 'name': 'y', 'mask_value': 50, 'zones': [_zone('z2')],
+         'properties': {'purpose': 'speed_limit', 'speed_percent': 50}},
+        {'id': 'guvenli', 'name': 's', 'mask_value': 100, 'zones': [_zone('z3')],
+         'properties': {'purpose': 'safe'}},
+    ]
+    masks = {'girilmez': _mask(0, 0), 'yavas': _mask(1, 127), 'guvenli': _mask(2, 0)}
+    editor = make_editor_map(tmp_path, layers, [], masks)
+    result = publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
+    bundle = load_bundle(str(tmp_path / 'nav'), 'kat0')
+    assert result.warnings == []
+    assert bundle.keepout_yaml and bundle.speed_yaml
+    assert [zone.zone_id for zone in bundle.fast_zones] == ['z3']
+
+
+def test_old_role_property_alone_is_not_published(tmp_path: Path) -> None:
+    """Yalniz eski role ozelligi tasiyan katman yayinlanmaz ve uyari verilir."""
+    layers = [{'id': 'eski', 'name': 'e', 'mask_value': 100, 'zones': [],
+               'properties': {'role': 'keepout'}}]
+    editor = make_editor_map(tmp_path, layers, [], {})
+    result = publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
+    assert len(result.warnings) == 1
+    assert load_bundle(str(tmp_path / 'nav'), 'kat0').keepout_yaml == ''

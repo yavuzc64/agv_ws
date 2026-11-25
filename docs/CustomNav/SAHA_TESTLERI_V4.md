@@ -74,7 +74,7 @@ Amaç: Navigasyon haritayı editörden değil, yayınlanmış paketten okur. Adr
 | 17.9 | Görev sürerken `reload_map` çağır. | Reddedilir ("harita yuklenemez: mod ..."). | |
 
 ### Maske ve bölge katmanları
-Editörde katmanlara `role` ver: `keepout`, `speed`, `fast` veya `gate`. Yayınla ve `reload_map` çağır.
+Editörde katmanları şablondan aç. Etiket (`purpose`) kendiliğinden yazılır: `keepout` (Girilmez), `speed_limit` (Yavaş), `safe` (Güvenli, hızlı bölge). Geçit için `purpose: gate` elle yazılır. Yayınla ve `reload_map` çağır.
 
 | # | Ne yap | Ne görmelisin | ✔ |
 |---|---|---|---|
@@ -142,7 +142,7 @@ Mod değerleri (PLC register 0):
 
 ### Bölüm C: Geniş mod ve hız artışı
 
-Ön koşul: Editörde `role: fast` bir bölge çizip yayınla. Bölge uzun ve düz bir koridorda olsun.
+Ön koşul: Editörde "Güvenli bölge" şablonuyla (`purpose: safe`) bir bölge çizip yayınla. Bölge uzun ve düz bir koridorda olsun.
 
 Geniş mod yalnız şu dört koşul birlikte sağlanınca açılır:
 - robot hızlı bölgede,
@@ -216,7 +216,7 @@ Robot IDLE olsun. Zaman aşımını 10 sn yap. **Çevre boş ve e-stop elde olsu
 Amaç: Robot dar kapıdan iki yan engelin ortasından geçer.
 
 ### Ön koşul (editörde)
-1. Kapıyı kaplayan bir çokgen çiz. Katmanına `role: gate` ver.
+1. Kapıyı kaplayan bir çokgen çiz. Katmanına `purpose: gate` özelliğini yaz.
 2. İki `via` noktası koy. Bunlar kapının iki tarafındaki A ve B noktaları.
 3. A ve B noktalarının özelliklerine yaz:
    - A: `gate` = çokgenin kimliği, `end` = `a`
@@ -329,6 +329,6 @@ Testlerden şunları not al. Sonra ayarlara yazılır.
 | Sistem `HELP` modunda | Nedeni konsolda "Neden" alanından oku. Çözünce "Yardımı onayla". |
 | Motor gücü kesik görünüyor | E-stop basılı mı? Sürücü gücü açık mı? |
 | Konsol "Bağlantı yok" | `agv_console` açık mı? Aynı domain mı (42)? |
-| Geçit rotası hiç başlamıyor | Geçit yayınlandı mı? `role: gate` ve `via` uçları tam mı? `reload_map` çağırdın mı? |
+| Geçit rotası hiç başlamıyor | Geçit yayınlandı mı? `purpose: gate` ve `via` uçları tam mı? `reload_map` çağırdın mı? |
 | Robot kapıda durup duruyor | Monitör durduruyor olabilir. `/agv_collision_monitor/state` bak. |
 | Alan modu `FAULT` | PLC bağlantısını kontrol et. |

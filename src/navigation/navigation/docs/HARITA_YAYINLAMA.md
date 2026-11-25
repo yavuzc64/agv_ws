@@ -7,14 +7,16 @@
 - `maps/nav/<map_id>/` yayınlanmış paket: **git'e girer** (`.gitignore`: `maps/*`, `!maps/nav/`).
 
 ## Editörde katman rolleri
-Her bölge katmanına özellik olarak `role` verilir; rolsüz katman yayınlanmaz (uyarı çıkar).
+Editör ve navigasyon aynı etiketi kullanır: katmanın `purpose` özelliği. Editör şablonları bunu kendiliğinden yazar. `purpose` olmayan katman yayınlanmaz (uyarı çıkar); tanınmayan değer yayını durdurur.
 
-| `properties.role` | Anlamı | Pakette |
+| `properties.purpose` | Editör şablonu | Pakette |
 |---|---|---|
-| `keepout` | yasak ve girilmez alan | aynı roldeki katmanlar en büyük değerle `keepout.pgm/.yaml` olur |
-| `speed` | yavaşlama (değer = yüzde sınır) | `speed.pgm/.yaml` |
-| `fast` | geniş mod, hız artışı bölgesi | `zones.yaml` |
-| `gate` | geçit bölgesi (kapı) | `gates.yaml`; isteğe bağlı özellikler: `width_m` (kapı genişliği), `room_side` (`a` ya da `b`, varsayılan `b`: hedefin "oda" sayıldığı taraf), `reach_m` (oda bölgesinin eksen boyu, varsayılan 3), `lateral_m` (iki yana yarım genişlik, varsayılan 2) |
+| `keepout` | Girilmez bölge | aynı etiketli katmanlar en büyük maske değeriyle `keepout.pgm/.yaml` olur |
+| `speed_limit` | Yavaş bölge | `speed.pgm/.yaml`; hız yüzdesi katmanın **maske değerinden** alınır (`speed_percent` okunmaz) |
+| `safe` | Güvenli bölge | hızlı bölge (geniş mod, hız artışı), `zones.yaml` |
+| `gate` | şablon yok, "Özel bölge" açıp özelliği elle yaz | `gates.yaml`; isteğe bağlı özellikler: `width_m` (kapı genişliği), `room_side` (`a` ya da `b`, varsayılan `b`: hedefin "oda" sayıldığı taraf), `reach_m` (oda bölgesinin eksen boyu, varsayılan 3), `lateral_m` (iki yana yarım genişlik, varsayılan 2) |
+
+Eski `role` özelliği artık okunmaz; kalmasında sakınca yoktur.
 
 ## Noktalar
 - `type: goal` nokta adres olur (`addresses.yaml`). Oda numarası `properties.room` ile verilir (tablet girişi).

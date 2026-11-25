@@ -22,11 +22,11 @@ kaynagina baglidir. Bicim ve is akisi: docs/HARITA_YAYINLAMA.md, plan Faz 17.
 Paket dosyalari:
     manifest.yaml   surum, harita kimligi, kat, kaynak, dosya ozetleri, katman rolleri
     map.yaml/.pgm   Nav2 haritasi
-    keepout.yaml/.pgm   role=keepout katmanlarinin birlesimi (yoksa dosya da yok)
-    speed.yaml/.pgm     role=speed katmanlarinin birlesimi (yoksa dosya da yok)
-    zones.yaml      role=fast bolgeleri (genis mod ve hiz artisi)
+    keepout.yaml/.pgm   purpose=keepout katmanlarinin birlesimi (yoksa dosya da yok)
+    speed.yaml/.pgm     purpose=speed_limit katmanlarinin birlesimi (yoksa dosya da yok)
+    zones.yaml      purpose=safe bolgeleri (genis mod ve hiz artisi)
     addresses.yaml  type=goal noktalari
-    gates.yaml      role=gate bolgeleri ve iki ucu (type=via, properties.gate / properties.end)
+    gates.yaml      purpose=gate bolgeleri ve iki ucu (type=via, properties.gate / properties.end)
 """
 
 from dataclasses import dataclass, field
@@ -49,6 +49,9 @@ GATES_NAME = 'gates.yaml'
 MASK_ROLES = ('keepout', 'speed')
 ZONE_ROLES = ('fast', 'gate')
 ROLES = MASK_ROLES + ZONE_ROLES
+# Katmanin ne ise yaradigi editorle ortak tek etiketten, properties.purpose'tan okunur. Degerler
+# editor sablonlarininkidir (keepout, speed_limit, safe); gate icin sablon yoktur, elle yazilir.
+PURPOSE_ROLES = {'keepout': 'keepout', 'speed_limit': 'speed', 'safe': 'fast', 'gate': 'gate'}
 RAW_REVISION = 'raw'
 GATE_END_NAMES = ('a', 'b')
 DEFAULT_GATE_REACH_M = 3.0
@@ -350,24 +353,25 @@ def _revision_directory(editor_map_dir: Path, revision: Optional[str]) -> Tuple[
 
 
 def _layer_role(layer: dict) -> Optional[str]:
-    """Katmanin properties.role degerini dogrulayarak dondurur.
+    """Katmanin properties.purpose etiketini paket rolune cevirir.
 
     Args:
         layer: Editor katmani.
 
     Returns:
-        Rol; yoksa None.
+        Rol; etiket yoksa None.
 
     Raises:
-        BundleError: Rol taninmiyorsa.
+        BundleError: Etiket taninmiyorsa.
     """
-    role = (layer.get('properties') or {}).get('role')
-    if role is None or role == '':
+    purpose = (layer.get('properties') or {}).get('purpose')
+    if purpose is None or purpose == '':
         return None
-    if role not in ROLES:
+    if purpose not in PURPOSE_ROLES:
+        valid = ', '.join(PURPOSE_ROLES)
         raise BundleError(
-            f"katman '{layer['id']}' rolu taninmiyor: {role!r} (gecerli: {', '.join(ROLES)})")
-    return role
+            f"katman '{layer['id']}' purpose taninmiyor: {purpose!r} (gecerli: {valid})")
+    return PURPOSE_ROLES[purpose]
 
 
 def _write_role_mask(revision_dir: Path, layers: List[dict], map_size: Tuple[int, int],
@@ -546,7 +550,7 @@ def publish_bundle(editor_map_dir: Path, map_id: str, floor: str, out_root: Path
     for layer in zones.get('layers', []):
         role = _layer_role(layer)
         if role is None:
-            warnings.append(f"katman '{layer['id']}' rolsuz, yayinlanmadi")
+            warnings.append(f"katman '{layer['id']}' purpose etiketi yok, yayinlanmadi")
         else:
             layers_by_role[role].append(layer)
     staging = out_root / f'.{map_id}.tmp'
