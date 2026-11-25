@@ -234,3 +234,17 @@ TEST(StuckLadder, SinglePreparationPrimitiveEndsWithoutRelease)
   EXPECT_EQ(started, std::vector<Primitive>{Primitive::R3_WIGGLE});
   EXPECT_FALSE(last.freed);
 }
+
+/** R4 ve R6 az yer degistirir: kurtulma zayif esikle olculur, diger basamaklarda esik degismez. */
+TEST(StuckLadder, RockingIsReleasedByWeakThreshold)
+{
+  LadderParams params = makeParams();
+  params.release_distance_m = 0.2;
+  for (const bool use_weak : {false, true}) {
+    params.weak_release_distance_m = use_weak ? 0.05 : 0.0;
+    StuckLadder ladder(params, std::vector<Primitive>{Primitive::R4_ROCK, Primitive::R7_HELP}, {});
+    FakeRobot robot;
+    std::vector<Primitive> started;
+    EXPECT_EQ(run(ladder, robot, started).freed, use_weak);
+  }
+}

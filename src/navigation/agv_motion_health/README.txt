@@ -21,7 +21,7 @@ ARAYÜZ
   /wheel_odom           Odometry, girdi: ham teker (EKF değil; EKF hatayı gizler)
   /imu/yaw_rate         girdi: bias düzeltilmiş gyro (odom_fusion)
   /camera/camera/imu    girdi: ivme, eğim için
-  /scan                 girdi: önden menzil türevi (v_ref)
+  /scan                 girdi: ardışık tarama karşılaştırması (v_ref)
   /motion_health        agv_nav_msgs/MotionHealth, çıkış: sınıf (STALL 1, SLIP_ONE 2, SLIP_BOTH 4,
                         TILT 8), artıklar ve CUSUM değerleri
   parametreler navigation/config/motion_health.yaml
@@ -33,7 +33,7 @@ TESTLER
 KISITLAR
   nu ve h değerleri ölçüme dayanmıyor: normal sürüş, kapı geçişi ve yer şeridi kayıtlarından seçilecek
   (tasarım 10.4 madde 1). Yanlış alarm oranı bilinmeden manager'da eylem açılmamalı.
-  v_ref yalnız önde 4 m'den yakın sabit yüzey varken geçerli; açık alanda SLIP_BOTH görülmez.
+  v_ref, sahne ileri kaymayı ayırt edebiliyorsa geçerli; iki düz duvarlı boş koridorda SLIP_BOTH görülmez.
   Motor akımı /diagnostics'te varsa sınıflandırmaya girer; yoksa sınıflar kabadır.
 
 AYRINTI

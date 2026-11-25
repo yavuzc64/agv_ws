@@ -142,8 +142,12 @@ LadderStep StuckLadder::update(const LadderInput & input)
     return step;
   }
 
-  const bool freed = !isPreparationStep() && !alarm_seen_ &&
-    max_distance_m_ >= params_.release_distance_m;
+  // R4 ileri geri sallar, R6 tek tekerle kisa yay cizer: net yer degistirmeleri kucuktur.
+  const bool is_short_move =
+    primitive == Primitive::R4_ROCK || primitive == Primitive::R6_WHEEL_TEST;
+  const double release_m = is_short_move && params_.weak_release_distance_m > 0.0 ?
+    params_.weak_release_distance_m : params_.release_distance_m;
+  const bool freed = !isPreparationStep() && !alarm_seen_ && max_distance_m_ >= release_m;
   if (freed) {
     return finish(true, primitiveName(primitive) + " ile kurtuldu");
   }

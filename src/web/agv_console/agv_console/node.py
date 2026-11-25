@@ -45,7 +45,7 @@ from rclpy.node import Node
 from rclpy.qos import (
     DurabilityPolicy, qos_profile_sensor_data, QoSProfile)
 from std_msgs.msg import String
-from std_srvs.srv import Trigger
+from std_srvs.srv import SetBool, Trigger
 import yaml
 
 SERVICE_TIMEOUT_S = 3.0
@@ -143,7 +143,9 @@ class ConsoleNode(Node):
             'acknowledge': self.create_client(Trigger, '/agv_manager/acknowledge'),
             'reload_map': self.create_client(Trigger, '/agv_manager/reload_map'),
             'go_to_address': self.create_client(GoToAddress, '/agv_manager/go_to_address'),
-            'recovery': self.create_client(RunRecovery, '/agv_manager/run_recovery')}
+            'recovery': self.create_client(RunRecovery, '/agv_manager/run_recovery'),
+            'hold': self.create_client(SetBool, '/agv_manager/hold'),
+            'test_mode': self.create_client(SetBool, '/agv_manager/recovery_test_mode')}
 
     # ------------------------------------------------------------------ abonelikler
 
@@ -289,6 +291,7 @@ class ConsoleNode(Node):
             'message': state.message, 'map_id': state.map_id, 'floor': state.floor,
             'reason': state.last_transition_reason, 'controller': state.controller_id,
             'retries': state.retry_count,
+            'held': state.task_held, 'test_mode': state.recovery_test_mode,
             'goal': [goal.position.x, goal.position.y,
                      yaw_from_quaternion(goal.orientation.z, goal.orientation.w)],
             'groups': [{'name': name, 'state': GROUP_NAMES.get(group_state, str(group_state)),
@@ -410,7 +413,12 @@ class ConsoleNode(Node):
                     action=str(payload['action']),
                     timeout_s=float(payload.get('timeout_s', 0.0))))
                 return self._result(response, response and response.accepted)
-            response = self._call(name, Trigger.Request())
+            if name in ('hold', 'test_mode'):
+                if not isinstance(payload['enable'], bool):
+                    raise ValueError('enable true ya da false olmali')
+                response = self._call(name, SetBool.Request(data=payload['enable']))
+            else:
+                response = self._call(name, Trigger.Request())
             return self._result(response, response and response.success)
         except (KeyError, TypeError, ValueError) as error:
             return {'ok': False, 'message': f'gecersiz komut verisi: {error}'}

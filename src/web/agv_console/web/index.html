@@ -28,6 +28,7 @@
       <section class="tiles" aria-label="Telemetri">
         <div class="tile"><span class="tl">Motor / E-stop</span><span class="tv"><span id="t-motor-dot" class="dot"></span><span id="t-motor">-</span></span><span id="t-motor-s" class="ts">-</span></div>
         <div class="tile"><span class="tl">PLC</span><span class="tv"><span id="t-plc-dot" class="dot"></span><span id="t-plc">-</span></span><span id="t-plc-s" class="ts">-</span></div>
+        <div class="tile"><span class="tl">Hokuyo modu</span><span class="tv"><span id="t-field-dot" class="dot"></span><span id="t-field">-</span></span><span id="t-field-s" class="ts">-</span></div>
         <div class="tile"><span class="tl">Hız</span><span id="t-speed" class="tv mono">-</span><span id="t-speed-s" class="ts mono">-</span></div>
         <div class="tile"><span class="tl">Konum</span><span id="t-pose" class="tv mono">-</span><span id="t-pose-s" class="ts mono">-</span></div>
         <div class="tile"><span class="tl">Konum belirsizliği</span><span id="t-unc" class="tv mono">-</span><span id="t-unc-s" class="ts mono">-</span></div>
@@ -120,11 +121,16 @@
       <section id="recovery-panel" class="panel grow">
         <div class="panel-h"><span>Kurtarma</span><small>operatör eylemi</small></div>
         <div class="panel-b stack">
+          <div class="grid2">
+            <button type="button" id="hold" class="btn">Görevi beklet</button>
+            <button type="button" id="test-mode" class="btn" aria-pressed="false">Takılınca beklet: kapalı</button>
+          </div>
+          <div class="hr"></div>
           <select id="recovery-action" class="sel" aria-label="Kurtarma eylemi"></select>
           <p id="recovery-note" class="note"></p>
           <div class="row">
             <label for="recovery-timeout" class="lbl">Zaman aşımı</label>
-            <input id="recovery-timeout" type="number" min="1" max="300" value="10" class="sel mono num">
+            <input id="recovery-timeout" type="number" min="1" max="300" value="30" class="sel mono num">
             <span class="lbl">s</span>
             <div class="grow"></div>
             <button type="button" id="run-recovery" class="btn">Çalıştır</button>

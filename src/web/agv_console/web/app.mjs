@@ -31,11 +31,11 @@ const RECOVERY = [
   ['nomotion_update', 'AMCL hareketsiz güncelleme', false, 'Robot durarak AMCL’den yeni poz ister; zaman aşımı içinde poz gelmezse biter.'],
   ['clear_costmaps', 'Costmap’leri temizle', false, 'Global ve local costmap’teki eski engel izlerini siler.'],
   ['gate_exit', 'Geçitten çık (eksen boyunca)', true, 'Robot bir geçit bölgesindeyse yakın uca pivotsuz, düşük hızda ileri ya da geri çıkar.'],
-  ['r1_retry', 'R1 · Yumuşak yeniden deneme', true, 'Kısa, düşük hızlı ileri hamle dener.'],
+  ['r1_retry', 'R1 · Yumuşak yeniden deneme', true, 'Kısa ileri hamle (0,4 m/s). Bir kez çalışır.'],
   ['r2_backtrack', 'R2 · İz üzerinden geri gel', true, 'Son sürülen yolu geri izler (iz yoksa hemen biter).'],
   ['r3_wiggle', 'R3 · Caster hizalama salınımı', true, 'Küçük açılı salınım; tekerlek hizalaması için hazırlık adımıdır.'],
   ['r4_rock', 'R4 · Sallama', true, 'İleri-geri kısa darbelerle robotu sallar.'],
-  ['r5_burst', 'R5 · Yüksek hızlı darbe', true, 'Fren mesafesi ölçülene kadar kapalıdır: agv_recovery burst_enabled false iken reddedilir.'],
+  ['r5_burst', 'R5 · Yüksek hızlı darbe', true, '0,4 m/s ileri darbe; önde yaklaşık 0,6 m boşluk ister. burst_enabled false iken reddedilir.'],
   ['r6_wheel_test', 'R6 · Tek teker çekiş testi', true, 'Sol ve sağ tekere sırayla darbe verir, çekişli tekerle yay çizerek çıkar.'],
   ['r7_help', 'R7 · Yardım çağır (HELP)', false, 'Manager’ı HELP moduna alır: ışık, siren ve operatör onayı.'],
 ];
@@ -281,6 +281,13 @@ $('ack').addEventListener('click', () => send('acknowledge'));
 $('reload').addEventListener('click', async () => { await send('reload_map'); setTimeout(loadStatic, 1500); });
 $('alert-action').addEventListener('click', () => { $('recovery-panel').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('recovery-action').focus(); });
 
+$('hold').addEventListener('click', () => {
+  const held = Boolean(state.snap && state.snap.manager && state.snap.manager.held);
+  if (held && !window.confirm('Görev sürdürülecek, robot kendi hareket edecek.\nÇevre boş mu? Devam edilsin mi?')) return;
+  send('hold', { enable: !held });
+});
+$('test-mode').addEventListener('click', () => send('test_mode', { enable: $('test-mode').getAttribute('aria-pressed') !== 'true' }));
+
 function fillRecovery() {
   const select = $('recovery-action');
   select.replaceChildren(...RECOVERY.map(([id, label]) => Object.assign(document.createElement('option'), { value: id, textContent: label })));
@@ -354,6 +361,12 @@ function renderTiles(snap) {
   setDot('t-plc-dot', snap.plc.ok ? 'ok' : 'err');
   $('t-plc').textContent = snap.plc.ok ? 'Bağlı' : 'Sorun';
   $('t-plc-s').textContent = snap.plc.ok ? `Durum ${snap.plc.state}` : snap.plc.state;
+  const names = { NORMAL: 'Normal', WIDE: 'Geniş', PIVOT: 'Pivot (kapalı)', FAULT: 'Doğrulanamıyor' };
+  const levels = { NORMAL: 'ok', WIDE: 'ok', PIVOT: 'warn', FAULT: 'err' };
+  setDot('t-field-dot', field ? levels[field.confirmed] || 'neutral' : 'neutral');
+  $('t-field').textContent = field ? names[field.confirmed] || field.confirmed : '-';
+  const pending = field && field.requested !== field.confirmed ? `istenen ${names[field.requested] || field.requested} · ` : '';
+  $('t-field-s').textContent = field ? `${pending}${field.reason}` : 'mod bilgisi yok';
   $('t-speed').textContent = `${snap.speed.linear.toFixed(2)} m/s`;
   $('t-speed-s').textContent = `${snap.speed.angular.toFixed(2)} rad/s · tavan ${field ? field.cap.toFixed(2) : '-'}`;
   $('t-pose').textContent = pose ? `${num(pose.x)}, ${num(pose.y)}` : '-';
@@ -389,7 +402,9 @@ function renderGroups(snap) {
 
 function renderTask(snap) {
   const manager = snap.manager, field = snap.field_mode;
-  const [title, level] = manager ? TASK_VIEW[manager.task] || [manager.task, 'neutral'] : ['Manager yok', 'err'];
+  let [title, level] = manager ? TASK_VIEW[manager.task] || [manager.task, 'neutral'] : ['Manager yok', 'err'];
+  if (manager && manager.held) [title, level] = ['Bekletiliyor', 'warn'];
+  renderHold(manager);
   $('task-banner').className = `banner ${level}`;
   $('task-title').textContent = title;
   $('task-code').textContent = manager ? manager.task : '-';
@@ -409,6 +424,20 @@ function renderTask(snap) {
   modes.append(el('dt', '', 'Hokuyo modu'), dd);
   reason.append(el('dt', '', 'Mod nedeni'), el('dd', '', field ? field.reason : '-'));
   kv.append(modes, reason);
+}
+
+function renderHold(manager) {
+  const hold = $('hold'), test = $('test-mode');
+  const held = Boolean(manager && manager.held);
+  const active = Boolean(manager) && !['NONE', 'DONE', 'FAILED'].includes(manager.task);
+  hold.textContent = held ? 'Devam et' : 'Görevi beklet';
+  hold.classList.toggle('primary', held);
+  hold.disabled = !(held || active);
+  const on = Boolean(manager && manager.test_mode);
+  test.textContent = `Takılınca beklet: ${on ? 'açık' : 'kapalı'}`;
+  test.setAttribute('aria-pressed', String(on));
+  test.classList.toggle('primary', on);
+  test.disabled = !manager;
 }
 
 function renderAlert(snap) {

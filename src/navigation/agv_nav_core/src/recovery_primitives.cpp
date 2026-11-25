@@ -49,11 +49,12 @@ std::vector<Primitive> selectLadder(uint8_t classification, bool is_burst_enable
   } else if (classification & kStallBit) {
     ladder = {Primitive::R0_STOP, Primitive::R2_BACKTRACK, Primitive::R3_WIGGLE,
       Primitive::R4_ROCK};
-    if (is_burst_enabled) {
-      ladder.push_back(Primitive::R5_BURST);
-    }
   } else {
     ladder = {Primitive::R0_STOP, Primitive::R1_RETRY};
+  }
+  // Darbe yalniz takilma ve patinaj siniflarinda (esik gibi engeller) son basamaktir.
+  if (is_burst_enabled && (classification & (kSlipOneBit | kSlipBothBit | kStallBit))) {
+    ladder.push_back(Primitive::R5_BURST);
   }
   ladder.push_back(Primitive::R7_HELP);
   return ladder;
@@ -85,8 +86,9 @@ PrimitiveCommand computeOpenLoopCommand(
         const double cycle_s = 2.0 * params.rock_pulse_time_s;
         const int cycle = static_cast<int>(elapsed_s / cycle_s);
         const bool is_forward = std::fmod(elapsed_s, cycle_s) < params.rock_pulse_time_s;
-        const double amplitude_mps = params.rock_speed_mps *
-          std::min(cycle + 1, params.rock_cycles) / std::max(params.rock_cycles, 1);
+        const double amplitude_mps = std::max(
+          params.rock_speed_mps * std::min(cycle + 1, params.rock_cycles) /
+          std::max(params.rock_cycles, 1), params.rock_min_speed_mps);
         return {{is_forward ? amplitude_mps : -amplitude_mps, 0.0},
           cycle >= params.rock_cycles};
       }

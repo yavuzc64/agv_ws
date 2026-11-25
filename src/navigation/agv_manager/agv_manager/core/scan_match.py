@@ -130,6 +130,8 @@ class SearchWindow:
         yaw_step_rad: Aci adimi [rad].
         max_points: Hiz icin kullanilan en fazla tarama noktasi (esit aralikla seyreltilir).
         tie_tolerance: Bu kadar yakin oranlar esit sayilir; tahmine en yakin poz secilir.
+        back_range_m: 0'dan buyukse konum, tahminin yonu boyunca bu kadar geriye (ve
+            xy_range_m ileriye), yanlara xy_range_m aranir; patinajdan sonra poz geride kalir.
     """
 
     xy_range_m: float = 0.5
@@ -138,6 +140,7 @@ class SearchWindow:
     yaw_step_rad: float = math.radians(2.0)
     max_points: int = 360
     tie_tolerance: float = 0.02
+    back_range_m: float = 0.0
 
 
 @dataclass
@@ -182,7 +185,15 @@ def search_best_pose(matcher: OccupancyMatcher, points_base: np.ndarray, x_m: fl
     xy_count = int(round(window.xy_range_m / window.xy_step_m))
     yaw_count = int(round(window.yaw_range_rad / window.yaw_step_rad))
     xy_offsets = np.arange(-xy_count, xy_count + 1) * window.xy_step_m
-    offset_x, offset_y = (grid.ravel() for grid in np.meshgrid(xy_offsets, xy_offsets))
+    if window.back_range_m > 0.0:
+        back_count = int(round(window.back_range_m / window.xy_step_m))
+        along = np.arange(-back_count, xy_count + 1) * window.xy_step_m
+        along_grid, side_grid = (grid.ravel() for grid in np.meshgrid(along, xy_offsets))
+        c, s = math.cos(yaw_rad), math.sin(yaw_rad)
+        offset_x = c * along_grid - s * side_grid
+        offset_y = s * along_grid + c * side_grid
+    else:
+        offset_x, offset_y = (grid.ravel() for grid in np.meshgrid(xy_offsets, xy_offsets))
     yaw_offsets = np.arange(-yaw_count, yaw_count + 1) * window.yaw_step_rad
     ratios = np.empty((len(yaw_offsets), len(offset_x)))
     for index, yaw_offset in enumerate(yaw_offsets):

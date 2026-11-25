@@ -60,6 +60,7 @@ class SystemInputs:
         task_state: Navigasyon gorevinin durumu.
         motor_power_lost: E-stop motoru ve surucuyu kesti (teker verisi yok, surucu dugumu canli).
         waking_up: Motor gucu geldi, uyutulan gruplar aciliyor.
+        task_held: Gorev bekletiliyor; mod IDLE olur ve operator eylemi kabul edilir.
     """
 
     all_groups_running: bool
@@ -68,6 +69,7 @@ class SystemInputs:
     task_state: TaskState
     motor_power_lost: bool = False
     waking_up: bool = False
+    task_held: bool = False
 
 
 class SystemFsm:
@@ -128,6 +130,8 @@ class SystemFsm:
             self.mode = Mode.BOOT if is_booting else Mode.FAULT
         elif inputs.teleop_active:
             self.mode = Mode.MANUAL
+        elif inputs.task_held:
+            self.mode = Mode.IDLE
         elif inputs.task_state in (TaskState.RECOVER, TaskState.SETTLE, TaskState.RELOCALIZE):
             self.mode = Mode.RECOVERING
         elif inputs.task_state in ACTIVE_STATES:

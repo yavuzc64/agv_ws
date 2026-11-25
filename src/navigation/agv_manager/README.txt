@@ -18,6 +18,8 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
     silahlanınca görev askıya alınır, Options ile bırakınca 3 s sonra hedefe devam edilir.
   Açılış: kayıtlı poz yoksa RViz 2D Pose Estimate; hedef: RViz 2D Goal Pose.
   Askıdaki hedefi bırakma: ros2 service call /agv_manager/cancel std_srvs/srv/Trigger
+  Kurtarma testi (arayüzde "Kurtarma" paneli): görevi beklet ya da "takılınca beklet", manevrayı
+  tetikle, "Devam et". Ölçümler: ~/.ros/agv_manager/recovery_trials.jsonl
   Yardım çağrısını kapatma: ros2 service call /agv_manager/acknowledge std_srvs/srv/Trigger
 
 ARAYÜZ

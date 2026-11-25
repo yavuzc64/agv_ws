@@ -161,14 +161,33 @@ agv_manager:
     settle_max_yaw_variance: 0.05              # [rad^2] TAHMIN
     monitor_state_timeout_s: 1.0               # [s] monitor durumu bu surede gelmezse monitor yok sayilir
     motion_health_timeout_s: 1.0               # [s]
-    # agv_motion_health takilma bildirince: false iken manager yalniz gunluge yazar ve
-    # /agv_manager/state mesajina ekler (saha testinde yanlis alarm orani olculur). true iken izlemeyi
-    # keser, agv_recovery varsa kurtarma baslatir, yoksa yardim cagirir. Yanlis alarm orani bilinmeden acma.
-    stuck_action_enabled: false
+    # Takilma (v4): stuck_classes bitlerinden biri stuck_confirm_s boyunca surerse robot durur, konum
+    # kontrol edilir ve yeniden planlanir; stuck_window_s icinde yinelenirse agv_recovery merdiveni
+    # (hedef basina max_stuck_recoveries, sonra yardim). Tek teker sinifi (2) pivotta sik geldigi icin
+    # yalniz gunluge yazilir (artiklar gunlukte: r_stall, r_yaw, r_slip). false: hepsi yalniz gunluk.
+    stuck_action_enabled: true
+    stuck_classes: 5                           # 1 takilma + 4 iki tekerde patinaj
+    stuck_confirm_s: 0.6                       # [s] TAHMIN; uzadikca odometri daha cok kayar
+    stuck_window_s: 30.0                       # [s] TAHMIN
+    max_stuck_recoveries: 2
+    slip_linear_min: 0.08                      # [m/s] TAHMIN; motion_health cusum_slip_nu
+    slip_yaw_min: 0.08                         # [rad/s] TAHMIN; motion_health cusum_yaw_nu
+    # Teker artigi bu esikleri asarsa odom_fusion EKF'ye sifir ileri hiz verir (patinaj odometriyi
+    # surukleyemesin; donme jiroskoptan gelir): iki teker patinaji her modda, digerleri kurtarmada.
+    odom_hold_topic: "/odom_hold"
+    # Kurtarmadan sonra normal surus bu kadar surer ve yeni kurtarma gerekmezse robot kisa durup konumu
+    # kontrol eder (hedefe daha once varilirsa varista). 0 = kapali.
+    post_recovery_check_s: 5.0                 # [s] TAHMIN
+    blocked_check_after_s: 2.0                 # [s] TAHMIN; engelde beklerken bir kez kontrol; 0 = kapali
     # Yerel planlayici iki engel arasinda pivot salinimi bildirince (BOXED_IN) monitor kurtarma profiline
     # (sekizgen govde, PLC seviyesine yakin paylar) alinir ve agv_recovery yerinde doner: engel en son
     # goruldugu acidan sonra 100 derece, en fazla 180 derece. Sonra yeniden planlanir.
     boxed_in_recovery_enabled: true
+    # Kurtarma testi (arayuzden de acilip kapatilir): true iken takilma ya da kose kilidinde otomatik
+    # manevra yerine gorev bekletilir; operator manevrayi arayuzden dener, "Devam et" ile gorev surer.
+    # Olcumler recovery_trial_file'a yazilir.
+    recovery_test_mode: false
+    recovery_trial_file: "~/.ros/agv_manager/recovery_trials.jsonl"
     max_turnarounds: 2                         # bir hedefte bundan fazla kose kilidi olursa yardim cagrilir
     # Kol komutu geldikten sonra bu kadar sure MANUAL kalinir. Gorev iptal edilmez, askiya alinir
     # (SUSPENDED): hedef ve navigate_to_pose istemcisi korunur. Kol silahliyken udp_teleop sifir
@@ -200,6 +219,9 @@ agv_manager:
     relocalize_xy_range_m: 0.5                 # [m]
     relocalize_yaw_range_deg: 20.0
     relocalize_min_gain: 0.1
+    # Yakin arama yetmezse tahminin yonu boyunca geriye aranir (patinajda poz ileri kacar).
+    relocalize_back_range_m: 6.0               # [m] 0 = kapali
+    relocalize_back_step_m: 0.1                # [m]
     relocalize_xy_std: 0.1                     # [m]
     relocalize_yaw_std: 0.05                   # [rad]
     map_frame: "map"
@@ -257,6 +279,6 @@ agv_manager:
     buzzer_idle: false
     buzzer_manual: false
     buzzer_navigating: false
-    buzzer_recovering: false
+    buzzer_recovering: true
     buzzer_help: true
     buzzer_fault: false

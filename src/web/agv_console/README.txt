@@ -20,9 +20,10 @@ ARAYUZ
   /agv_manager/state, field_mode, decisions, recovery_history, addresses, active_path   abone (transient_local)
   /plc/field_mode_state, /amcl_pose, /odometry/filtered, /wheel_odom                   abone
   /initialpose, /goal_pose                         yayin (2D Pose Estimate, serbest hedef)
-  /agv_manager/go_to_address, run_recovery, cancel, acknowledge, reload_map            servis istemcisi
+  /agv_manager/go_to_address, run_recovery, cancel, acknowledge, reload_map,
+  /agv_manager/hold, recovery_test_mode                                                servis istemcisi
   HTTP  GET /api/state /api/static /api/map/{map,keepout,speed} /api/events (SSE, 2 Hz)
-        POST /api/command/{initial_pose,goal,go_to_address,cancel,acknowledge,reload_map,recovery}
+        POST /api/command/{initial_pose,goal,go_to_address,cancel,acknowledge,reload_map,recovery,hold,test_mode}
 
 TESTLER
   colcon test --packages-select agv_console && colcon test-result --verbose

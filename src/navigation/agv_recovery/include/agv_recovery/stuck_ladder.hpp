@@ -35,6 +35,8 @@ struct LadderParams
   double backup_tolerance_m{0.0};   /**< Izin sonuna bu kadar kalinca R2 biter [m]. */
   double release_distance_m{0.0};   /**< Kurtulmus sayilmak icin gereken yer degistirme [m]. */
   double alarm_grace_s{0.0};        /**< Manevra basinda eski takilma alarmi yok sayilir [s]. */
+  /** R4 ve R6 icin kurtulma esigi [m]; bu manevralar az yer degistirir. 0: release_distance_m. */
+  double weak_release_distance_m{0.0};
   double primitive_timeout_s{0.0};  /**< Bir manevranin en uzun suresi [s]. */
   int max_attempts_per_step{1};     /**< Bir basamak en fazla kac kez denenir. */
   bool burst_enabled{false};        /**< R5 siraya girsin mi (bilerek kapali baslar). */

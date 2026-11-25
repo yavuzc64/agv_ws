@@ -120,3 +120,12 @@ def test_suspended_task_shows_navigating_after_manual() -> None:
     fsm.update(_inputs())
     assert fsm.update(_inputs(teleop=True, task=TaskState.SUSPENDED)) is Mode.MANUAL
     assert fsm.update(_inputs(task=TaskState.SUSPENDED)) is Mode.NAVIGATING
+
+
+def test_held_task_is_idle_and_resumable() -> None:
+    """Bekletilen gorevde mod IDLE'dir (operator eylemi kabul edilir); kol yine MANUAL yapar."""
+    fsm = SystemFsm()
+    held = SystemInputs(True, False, False, TaskState.SUSPENDED, task_held=True)
+    assert fsm.update(held) is Mode.IDLE
+    manual = SystemInputs(True, False, True, TaskState.SUSPENDED, task_held=True)
+    assert fsm.update(manual) is Mode.MANUAL

@@ -35,10 +35,10 @@ TEST(RecoveryPrimitives, LadderOrderFollowsDesign)
       P::R7_HELP}));
   EXPECT_EQ(
     agv_nav_core::selectLadder(agv_nav_core::kSlipOneBit, true),
-    (std::vector<P>{P::R0_STOP, P::R6_WHEEL_TEST, P::R2_BACKTRACK, P::R7_HELP}));
+    (std::vector<P>{P::R0_STOP, P::R6_WHEEL_TEST, P::R2_BACKTRACK, P::R5_BURST, P::R7_HELP}));
   EXPECT_EQ(
     agv_nav_core::selectLadder(agv_nav_core::kSlipBothBit, true),
-    (std::vector<P>{P::R0_STOP, P::R4_ROCK, P::R7_HELP}));
+    (std::vector<P>{P::R0_STOP, P::R4_ROCK, P::R5_BURST, P::R7_HELP}));
 }
 
 /** Darbe tasmasi d = v T + v^2 / (2 a); serbest mesafe tasma + payi asmazsa darbe reddedilir. */

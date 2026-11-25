@@ -29,7 +29,7 @@ from nav_msgs.msg import Odometry
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from sensor_msgs.msg import Imu
-from std_msgs.msg import Float64
+from std_msgs.msg import Bool, Float64
 
 from .bias_tracker import StationaryBiasTracker
 from .frames import Vector
@@ -86,6 +86,12 @@ class ImuPreprocessNode(ImuSource):
             'offline_variance', 1.0e-7, 'Sifir hiz mesajinin vx ve wz varyansi'))
         self.offline_pub = self.create_publisher(Odometry, 'odom_offline', 2)
         self.create_timer(0.1, self._publish_offline)
+        self.hold_timeout_s = float(declare(
+            'hold_timeout_s', 0.3, 'odom_hold bu kadar gelmezse teker hizi yine serbest [s]'))
+        self.hold_variance = float(declare(
+            'hold_variance', 1.0e-6, 'Tutma sirasinda sifir ileri hizin varyansi [(m/s)^2]'))
+        self._hold_time = None
+        self.create_subscription(Bool, 'odom_hold', self._on_hold, 10)
         self.get_logger().info(
             f'baslangic bias={initial_bias:+.6f} rad/s, olcek={self.scale:.5f}, '
             f'varyans={self.variance:.2e}, bias izleme={"acik" if self.track_bias else "kapali"}')
@@ -97,6 +103,35 @@ class ImuPreprocessNode(ImuSource):
                        and abs(twist.linear.y) < self.still_linear
                        and abs(twist.angular.z) < self.still_angular)
         self._odom_time = self.get_clock().now()
+        if self._is_held():
+            self._publish_hold()
+
+    def _on_hold(self, msg: Bool) -> None:
+        """Kurtarmada patinaj bildirimini saklar."""
+        self._hold_time = self.get_clock().now() if msg.data else None
+
+    def _is_held(self) -> bool:
+        """Tutma istegi tazeyse True verir."""
+        if self._hold_time is None:
+            return False
+        age_s = (self.get_clock().now() - self._hold_time).nanoseconds * 1e-9
+        return age_s < self.hold_timeout_s
+
+    def _publish_hold(self) -> None:
+        """Her teker mesajina karsi sifir ileri hiz verir; donmeyi jiroskoba birakir.
+
+        Dar varyansli sifir, patinaj yapan tekerin ileri hizini EKF'de bastirir. E-stop'taki
+        sifir hizdan farki donme ekseninin kullanilmamasidir (genis varyans).
+        """
+        msg = Odometry()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'odom'
+        msg.child_frame_id = 'base_link'
+        covariance = [0.0] * 36
+        covariance[0] = covariance[7] = self.hold_variance
+        covariance[35] = UNUSED_AXIS_VARIANCE
+        msg.twist.covariance = covariance
+        self.offline_pub.publish(msg)
 
     def _is_still(self) -> bool:
         """Odometri tazeyse ve hiz sifirsa True verir."""

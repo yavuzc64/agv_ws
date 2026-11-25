@@ -47,3 +47,5 @@ string message
 string map_id               # etkin harita paketi (maps/nav/<map_id>)
 string floor                # etkin haritanin kati
 string last_transition_reason   # son mod ya da gorev degisikliginin nedeni
+bool task_held              # gorev bekletiliyor (~/hold ya da kurtarma testinde takilma)
+bool recovery_test_mode     # acikken takilma ve kose kilidinde manevra yerine bekletilir

@@ -17,6 +17,7 @@
 Karar mantigi agv_manager.core altindadir; bu dugum yalniz ROS arayuzlerini baglar.
 """
 
+from dataclasses import replace
 import math
 import os
 import re
@@ -30,6 +31,8 @@ from agv_manager.core.field_mode import (
     PLC_COMMAND_NAMES)
 from agv_manager.core.gate_route import (
     gate_containing, GateCrossing, plan_crossing, plan_exit)
+from agv_manager.core.health_gate import (
+    CLASS_SLIP_BOTH, HealthSample, is_wheel_untrusted, StuckConfirmer)
 from agv_manager.core.motor_power import (
     MotorEvent, MotorInputs, MotorPowerConfig, MotorPowerMonitor)
 from agv_manager.core.nav_startup import NavStartup, StartupAction, StartupConfig, StartupInputs
@@ -65,7 +68,7 @@ from rclpy.task import Future
 from rosidl_runtime_py.utilities import get_message
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String
-from std_srvs.srv import Empty, Trigger
+from std_srvs.srv import Empty, SetBool, Trigger
 import yaml
 
 SHARE_TOKEN = re.compile(r'\$\(share ([A-Za-z0-9_]+)\)')
@@ -154,10 +157,20 @@ class ManagerNode(Node):
             relocalize_timeout_s=self._value('relocalize_timeout_s'),
             dodge_after_s=self._value('dodge_after_s'),
             max_detours=self._value('max_detours'),
-            max_gate_exits=self._value('max_gate_exits')))
+            max_gate_exits=self._value('max_gate_exits'),
+            post_recovery_check_s=self._value('post_recovery_check_s'),
+            stuck_window_s=self._value('stuck_window_s'),
+            max_stuck_recoveries=self._value('max_stuck_recoveries'),
+            hold_on_stuck=self._value('recovery_test_mode')))
+        self.stuck_confirmer = StuckConfirmer(
+            self._value('stuck_classes'), self._value('stuck_confirm_s'),
+            self._value('slip_linear_min'), self._value('slip_yaw_min'))
         self.search_window = SearchWindow(
             xy_range_m=self._value('relocalize_xy_range_m'),
             yaw_range_rad=math.radians(self._value('relocalize_yaw_range_deg')))
+        self.back_window = replace(
+            self.search_window, back_range_m=self._value('relocalize_back_range_m'),
+            xy_step_m=self._value('relocalize_back_step_m'))
         # Bekleyen durgun konum kontrolu: (baslangic [s], arama yapilsin mi, AMCL guncellendi mi).
         self.loc_check: Optional[list] = None
         self.wheel_twist = (0.0, 0.0)
@@ -218,6 +231,15 @@ class ManagerNode(Node):
         self.stuck_class = 0
         self.stuck_seen_s = float('-inf')
         self.was_stuck = False
+        self.health = HealthSample()
+        self.monitor_message: Optional[MonitorState] = None
+        # Operator kurtarmasindan sonra bekleyen konum kontrolunun ani [s].
+        self.post_check_due_s: Optional[float] = None
+        self.blocked_since_s: Optional[float] = None
+        self.is_blocked_checked = False
+        self.is_manually_suspended = False
+        self.is_pose_searched = False
+        self.searched_pose: Optional[SavedPose] = None
         self.is_localized = False
         self.last_peripheral = None
         self.last_peripheral_s = float('-inf')
@@ -289,6 +311,18 @@ class ManagerNode(Node):
         self._declare('monitor_state_timeout_s', 1.0, 'Monitor durumu bayatlama suresi [s]')
         self._declare('motion_health_timeout_s', 1.0, 'motion_health bayatlama suresi [s]')
         self._declare('stuck_action_enabled', False, 'Takilma bildirimi gorevi kessin mi')
+        self._declare('stuck_classes', 5, 'Gorevi kesen siniflar: 1 takilma, 4 iki teker patinaj')
+        self._declare('stuck_confirm_s', 1.0, 'Alarmin surmesi gereken sure [s]')
+        self._declare('stuck_window_s', 30.0, 'Bu surede yinelenirse manevra baslar [s]')
+        self._declare('max_stuck_recoveries', 2, 'Bir hedef icin en fazla takilma kurtarmasi')
+        self._declare('slip_linear_min', 0.08, 'Anlamli dogrusal artik [m/s]; motion_health nu')
+        self._declare('slip_yaw_min', 0.08, 'Anlamli donme artigi [rad/s]; motion_health nu')
+        self._declare('odom_hold_topic', '/odom_hold',
+                      'Kurtarmada patinaj varken teker ileri hizi sifirlansin (odom_fusion)')
+        self._declare('post_recovery_check_s', 5.0,
+                      'Kurtarma sonrasi konum kontrolu gecikmesi [s]; 0 kapali')
+        self._declare('blocked_check_after_s', 2.0,
+                      'Engelde bu kadar bekleyince konum kontrol edilir [s]; 0 kapali')
         self._declare('boxed_in_recovery_enabled', True, 'Kose kilidinde donus kurtarmasi')
         self._declare('max_turnarounds', 2, 'Bir hedef icin en fazla donus kurtarmasi')
         self._declare('teleop_hold_s', 2.0, 'Son kol komutundan sonra MANUAL kalma suresi [s]')
@@ -319,6 +353,9 @@ class ManagerNode(Node):
         self._declare('relocalize_xy_range_m', 0.5, 'Yerel arama konum penceresi, her yana [m]')
         self._declare('relocalize_yaw_range_deg', 20.0, 'Yerel arama aci penceresi, her yana')
         self._declare('relocalize_min_gain', 0.1, 'Bulunan poz uyumu bu kadar artirmali')
+        self._declare('relocalize_back_range_m', 6.0,
+                      'Yakin arama yetmezse yon boyunca geriye aranan mesafe [m]; 0 kapali')
+        self._declare('relocalize_back_step_m', 0.1, 'Geri aramanin konum adimi [m]')
         self._declare('relocalize_xy_std', 0.1, 'Bulunan pozun xy belirsizligi [m]')
         self._declare('relocalize_yaw_std', 0.05, 'Bulunan pozun yaw belirsizligi [rad]')
         self._declare('map_frame', 'map', 'Harita cercevesi')
@@ -369,6 +406,12 @@ class ManagerNode(Node):
         self._declare('light_topic', '/plc/light', 'plc_driver isik konusu')
         self._declare('recovery_history_file', '~/.ros/agv_manager/recovery_history.json',
                       'Son 3 kurtarmanin kalici dosyasi')
+        self._declare('recovery_test_mode', False,
+                      'Takilma ya da kose kilidinde manevra yerine gorevi beklet')
+        self._declare('recovery_trial_file', '~/.ros/agv_manager/recovery_trials.jsonl',
+                      'Operator kurtarma denemelerinin olcum kaydi')
+        self._declare('trial_odom_topic', '/odometry/filtered',
+                      'Kurtarma denemesinde yer degistirmenin olculdugu odometri')
         self._declare('manual_recovery_timeout_s', 30.0,
                       'run_recovery eylemlerinin varsayilan zaman asimi [s]')
         self._declare('max_gate_exits', 2, 'Bir hedefte en fazla gecit cikis kurtarmasi')
@@ -445,6 +488,7 @@ class ManagerNode(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.state_pub = self.create_publisher(ManagerState, self._value('state_topic'), latched)
         self.light_pub = self.create_publisher(String, self._value('light_topic'), 10)
+        self.odom_hold_pub = self.create_publisher(Bool, self._value('odom_hold_topic'), 10)
         self.field_pub = self.create_publisher(
             FieldModeMsg, self._value('field_mode_topic'), latched)
         self.plc_field_pub = self.create_publisher(String, self._value('plc_field_mode_topic'), 10)
@@ -468,6 +512,8 @@ class ManagerNode(Node):
             SetMonitorProfile, '/agv_collision_monitor/set_profile')
         self.create_service(Trigger, '~/acknowledge', self.on_acknowledge)
         self.create_service(Trigger, '~/cancel', self.on_cancel)
+        self.create_service(SetBool, '~/hold', self.on_hold)
+        self.create_service(SetBool, '~/recovery_test_mode', self.on_recovery_test_mode)
         self.create_service(Trigger, '~/reload_map', self.on_reload_map)
         self.create_service(GoToAddress, '~/go_to_address', self.on_go_to_address)
         self.address_pub = self.create_publisher(AddressList, '~/addresses', latched)
@@ -507,6 +553,7 @@ class ManagerNode(Node):
         Args:
             message: Monitor durumu.
         """
+        self.monitor_message = message
         self.monitor_state = message.state
         self.pivot_requested = message.pivot_requested
         self.monitor_seen_s = time.monotonic()
@@ -527,6 +574,8 @@ class ManagerNode(Node):
         """
         self.stuck_class = message.classification
         self.stuck_seen_s = time.monotonic()
+        self.health = HealthSample(
+            message.classification, message.r_stall, message.r_yaw, message.r_slip)
 
     def on_amcl_pose(self, message: PoseWithCovarianceStamped) -> None:
         """Poz kovaryansindan lokalizasyonun oturup oturmadigini cikarir; oturmus pozu kaydeder.
@@ -637,6 +686,52 @@ class ManagerNode(Node):
         response.message = 'gorev iptal edildi' if response.success else 'suren gorev yok'
         return response
 
+    def on_hold(self, request: SetBool.Request,
+                response: SetBool.Response) -> SetBool.Response:
+        """Gorevi bekletir ya da bekletmeyi kaldirir (kaldirinca konum kontroluyle surer).
+
+        Args:
+            request: True beklet, False devam et.
+            response: Doldurulacak cevap.
+
+        Returns:
+            Cevap.
+        """
+        if request.data:
+            response.success = self.task.is_active
+            if response.success:
+                self.dispatch(Event.HOLD)
+            response.message = ('gorev bekletiliyor' if response.success else
+                                'suren gorev yok (kurtarma gorevsiz de calistirilabilir)')
+        elif not self.task.is_held:
+            response.success, response.message = False, 'bekletilen gorev yok'
+        elif self.operator.is_busy:
+            response.success = False
+            response.message = f'once suren eylem bitmeli: {self.operator.action_name}'
+        else:
+            # Elle kurtarmadan sonra robot yer degistirmis olabilir: once konum kontrolu.
+            self.is_manually_suspended = True
+            self.dispatch(Event.RELEASE)
+            response.success, response.message = True, 'gorev surdurulecek'
+        return response
+
+    def on_recovery_test_mode(self, request: SetBool.Request,
+                              response: SetBool.Response) -> SetBool.Response:
+        """Kurtarma testini acar ya da kapatir: acikken takilinca manevra yerine bekletilir.
+
+        Args:
+            request: True acik.
+            response: Doldurulacak cevap.
+
+        Returns:
+            Cevap.
+        """
+        self.task.config.hold_on_stuck = request.data
+        text = f'kurtarma testi {"acik: takilinca beklet" if request.data else "kapali"}'
+        self.operator.decide('recovery', text)
+        response.success, response.message = True, text
+        return response
+
     # ---------------------------------------------------------------- gorev
 
     def start_goal(self, pose: PoseStamped, controller_id: str, goal_checker_id: str) -> bool:
@@ -652,6 +747,10 @@ class ManagerNode(Node):
         """
         if self.system.mode in BLOCKING_MODES:
             self.get_logger().warning(f'hedef reddedildi: mod {self.system.mode.name}')
+            return False
+        if self.operator.is_busy:
+            self.get_logger().warning(
+                f'hedef reddedildi: operator eylemi suruyor ({self.operator.action_name})')
             return False
         self.controller_id, self.goal_checker_id = controller_id, goal_checker_id
         self.goal, self.target_goal, self.gate_route = pose, pose, None
@@ -1042,7 +1141,23 @@ class ManagerNode(Node):
         self.recover_handle = None
         wrapped = future.result()
         freed = wrapped.status == GoalStatus.STATUS_SUCCEEDED and wrapped.result.freed
+        if not freed:
+            self.get_logger().warning(
+                f'kurtarma basarisiz: {wrapped.result.message}; {self.describe_monitor()}')
         self.dispatch(Event.RECOVER_OK if freed else Event.RECOVER_FAILED)
+
+    def describe_monitor(self) -> str:
+        """Kurtarma basarisizliginin nedenini okumak icin monitorun son durumunu yazar.
+
+        Returns:
+            Durum, olcek ve (varsa) en yakin engel noktasi.
+        """
+        message = self.monitor_message
+        if message is None:
+            return 'monitor durumu yok'
+        point = message.critical_point
+        return (f'monitor durum {message.state}, engel noktasi (base_link) '
+                f'x={point.x:.2f} y={point.y:.2f}')
 
     def cancel_recovery(self) -> None:
         """Suren kurtarma manevrasini iptal eder."""
@@ -1256,6 +1371,8 @@ class ManagerNode(Node):
             # Grup yeniden acildi: AMCL yeni, eski poz gecersiz.
             self.startup.reset()
             self.amcl_pose_seen = False
+            self.is_pose_searched = False
+            self.searched_pose = None
         self.navigation_group_state = state
         if state not in (GroupState.STARTING, GroupState.RUNNING):
             return
@@ -1269,8 +1386,12 @@ class ManagerNode(Node):
         if not self.amcl_pose_seen:
             saved = load_pose(self.pose_file, self.floor)
             restorable, note = self._check_saved_pose(saved)
+            if restorable and self.searched_pose is not None:
+                saved = self.searched_pose
             if note and note != self.last_pose_note:
-                self.get_logger().warning(f'kayitli poz kullanilmiyor: {note}')
+                # Uyum orani taramadan taramaya oynar; mesaj her adimda yinelenmesin.
+                self.get_logger().warning(
+                    f'kayitli poz kullanilmiyor: {note}', throttle_duration_sec=10.0)
             self.last_pose_note = note
         action = self.startup.step(now_s, StartupInputs(
             localization_ready=ekf_running and self._is_manager_active(
@@ -1322,10 +1443,32 @@ class ManagerNode(Node):
                                      scan.range_min, scan.range_max, self.lidar_mount)
         ratio = self.matcher.match_ratio(points, saved.x_m, saved.y_m, saved.yaw_rad)
         minimum = self._value('pose_restore_min_match')
-        if ratio < minimum:
+        if ratio < minimum and not self._search_saved_pose(saved, points):
             return False, (f'tarama kayitli poza uymuyor (uyum %{ratio * 100:.0f}, '
                            f'gereken %{minimum * 100:.0f})')
         return True, ''
+
+    def _search_saved_pose(self, saved: SavedPose, points) -> bool:
+        """Kayitli poz oturmuyorsa cevresinde acilis basina bir kez poz arar.
+
+        Args:
+            saved: Katin kayitli pozu.
+            points: (N, 2) tarama noktalari base_link cercevesinde [m].
+
+        Returns:
+            Uyumu loc_min_match'i gecen bir poz bulunduysa True (searched_pose'da).
+        """
+        if not self.is_pose_searched:
+            self.is_pose_searched = True
+            best = search_best_pose(self.matcher, points, saved.x_m, saved.y_m, saved.yaw_rad,
+                                    self.search_window)
+            if best.ratio >= self._value('loc_min_match'):
+                self.searched_pose = SavedPose(
+                    saved.map_file, best.x_m, best.y_m, best.yaw_rad, saved.stamp_s)
+            self.get_logger().warning(
+                f'kayitli poz cevresinde arama: uyum %{best.ratio * 100:.0f}'
+                + ('; bulunan poz verilecek' if self.searched_pose else '; yetersiz'))
+        return self.searched_pose is not None
 
     def _on_manage_result(self, future: Future) -> None:
         """manage_nodes cevabini acilis sirasina bildirir.
@@ -1536,10 +1679,17 @@ class ManagerNode(Node):
             Poz bulunup yayinlandiysa True.
         """
         ratio, points, (x_m, y_m, yaw_rad) = measurement
-        best = search_best_pose(self.matcher, points, x_m, y_m, yaw_rad, self.search_window)
-        # Kazanc sarti, tahmin zaten iyiyken gurultuden kaynaklanan kucuk atlamalari onler.
-        is_better = (best.ratio >= self._value('loc_min_match')
-                     and best.ratio >= ratio + self._value('relocalize_min_gain'))
+        # Patinajda teker odometrisi ileri kacar: yakin cevrede bulunamazsa geride aranir.
+        windows = [self.search_window]
+        if self.back_window.back_range_m > 0.0:
+            windows.append(self.back_window)
+        for window in windows:
+            best = search_best_pose(self.matcher, points, x_m, y_m, yaw_rad, window)
+            # Kazanc sarti, tahmin zaten iyiyken gurultuden kaynaklanan kucuk atlamalari onler.
+            is_better = (best.ratio >= self._value('loc_min_match')
+                         and best.ratio >= ratio + self._value('relocalize_min_gain'))
+            if is_better:
+                break
         self.get_logger().warning(
             f'yerel arama: uyum %{ratio * 100:.0f} -> %{best.ratio * 100:.0f} '
             f'(dx={best.x_m - x_m:+.2f}, dy={best.y_m - y_m:+.2f}, '
@@ -1660,7 +1810,8 @@ class ManagerNode(Node):
             teleop_active=now_s - self.last_teleop_s < self._value('teleop_hold_s'),
             task_state=self.task.state,
             motor_power_lost=self.motor.is_lost,
-            waking_up=self.motor.is_waking))
+            waking_up=self.motor.is_waking,
+            task_held=self.task.is_held))
         if mode is not self.last_mode:
             self.operator.decide(
                 'mode', f"{self.last_mode.name if self.last_mode else '-'} -> {mode.name}"
@@ -1701,7 +1852,8 @@ class ManagerNode(Node):
         if key != self.last_field_key:
             text = (f'alan modu: istenen {decision.requested.name}, onayli '
                     f'{decision.confirmed.name}, tavan {decision.linear_cap_mps:.2f} m/s '
-                    f'({decision.reason})')
+                    f'({decision.reason}); hiz {self.wheel_twist[0]:.2f} m/s, '
+                    f'donus {self.wheel_twist[1]:.2f} rad/s')
             self.get_logger().info(text)
             self.operator.decide('field_mode', text)
         self.last_field_key, self.last_field_publish_s = key, now_s
@@ -1753,6 +1905,8 @@ class ManagerNode(Node):
             if self.task.state is not TaskState.SUSPENDED:
                 self.get_logger().warning(f'gorev askiya alindi: mod {mode.name}')
                 self.dispatch(Event.SUSPEND)
+            if mode is Mode.MANUAL:
+                self.is_manually_suspended = True
             # suspend_max_s yalniz kol icindir; e-stop ne kadar surerse sursun hedef korunur.
             if self.motor.is_lost or self.motor.is_waking:
                 self.task.hold_suspension(now_s)
@@ -1761,8 +1915,12 @@ class ManagerNode(Node):
             self.get_logger().warning(f'gorev iptal: mod {mode.name}')
             self.dispatch(Event.CANCEL)
             return
-        if self.task.state is TaskState.SUSPENDED and self._can_resume(now_s):
-            self.dispatch(Event.RESUME)
+        if (self.task.state is TaskState.SUSPENDED and not self.task.is_held
+                and self._can_resume(now_s)):
+            # Kolla surulen robotun konumu devam etmeden once kontrol edilir.
+            event = Event.RESUME_CHECK if self.is_manually_suspended else Event.RESUME
+            self.is_manually_suspended = False
+            self.dispatch(event)
 
     def _can_resume(self, now_s: float) -> bool:
         """Askidaki gorev surdurulebilir mi: kol sustu ve navigasyon hazir.
@@ -1800,17 +1958,70 @@ class ManagerNode(Node):
             self.dispatch(Event.MONITOR_CLEAR)
         health_fresh = now_s - self.stuck_seen_s < self._value('motion_health_timeout_s')
         is_stuck = health_fresh and self.stuck_class != 0
+        sample = self.health if health_fresh else HealthSample()
         if is_stuck != self.was_stuck:
             self.was_stuck = is_stuck
             self.get_logger().warning(
                 f'motion_health sinifi: {self.stuck_class if is_stuck else 0} '
-                f'(gorev {self.task.state.name})')
-        if (self.task.state is TaskState.FOLLOW and is_stuck
+                f'(gorev {self.task.state.name}) r_stall={sample.r_stall:.2f} '
+                f'r_yaw={sample.r_yaw:.2f} r_slip={sample.r_slip:.2f}')
+        if self.task.state is not TaskState.FOLLOW:
+            self.stuck_confirmer.reset()
+        elif (self.stuck_confirmer.step(now_s, sample)
                 and self._value('stuck_action_enabled')):
             self.dispatch(Event.STUCK_DETECTED)
+        self._publish_odom_hold(sample)
+        self._step_stationary_checks(now_s)
         if self.task.state is TaskState.SETTLE and self.is_localized:
             self.dispatch(Event.LOCALIZED)
         self.dispatch(Event.TICK)
+
+    def _publish_odom_hold(self, sample: HealthSample) -> None:
+        """Teker odometrisi yaniltiyorsa EKF'nin teker ileri hizini tutmasini ister.
+
+        Tarama ile olculen patinaj (iki teker) her modda tutulur; takilma ve tek teker artiklari
+        yalniz kurtarma surerken (normal suruste yanlis alarm odometriyi bozmasin).
+
+        Args:
+            sample: Taze motion_health olcumu (yoksa bos).
+        """
+        is_recovering = (self.task.state is TaskState.RECOVER or self.operator.is_busy
+                         or (self.task.state is TaskState.RELOCALIZE
+                             and self.task.is_relocalize_turning))
+        if not is_recovering:
+            sample = replace(sample, classification=sample.classification & CLASS_SLIP_BOTH)
+        if is_wheel_untrusted(
+                sample, self._value('slip_linear_min'), self._value('slip_yaw_min')):
+            self.odom_hold_pub.publish(Bool(data=True))
+
+    def schedule_post_recovery_check(self) -> None:
+        """Gorev disi (operator) kurtarmadan sonra konum kontrolunu zamanlar."""
+        delay_s = self._value('post_recovery_check_s')
+        if delay_s > 0.0 and self._value('relocalize_enabled'):
+            self.post_check_due_s = time.monotonic() + delay_s
+
+    def _step_stationary_checks(self, now_s: float) -> None:
+        """Robot dururken yapilan ek konum kontrolleri: operator kurtarmasi sonrasi ve engel.
+
+        Sonuc gorevi kesmez; tarama oturmuyorsa ve arama daha iyi poz bulursa AMCL'ye verilir.
+
+        Args:
+            now_s: Tekduze saat [s].
+        """
+        if self.post_check_due_s is not None and now_s >= self.post_check_due_s:
+            self.post_check_due_s = None
+            if not self.task.is_active and not self.operator.is_busy:
+                self.start_localization_check(search=True)
+        if self.task.state is not TaskState.BLOCKED:
+            self.blocked_since_s, self.is_blocked_checked = None, False
+            return
+        if self.blocked_since_s is None:
+            self.blocked_since_s = now_s
+        after_s = self._value('blocked_check_after_s')
+        if (after_s > 0.0 and not self.is_blocked_checked and self.loc_check is None
+                and self._value('relocalize_enabled') and now_s - self.blocked_since_s >= after_s):
+            self.is_blocked_checked = True
+            self.start_localization_check(search=True)
 
     def _publish_peripherals(self, mode: Mode, now_s: float) -> None:
         """Modun isik ve siren komutunu degisince ve araliklarla yeniden yayinlar.
@@ -1853,12 +2064,17 @@ class ManagerNode(Node):
         state.map_id = self.bundle.map_id if self.bundle else ''
         state.floor = self.floor
         state.last_transition_reason = self.operator.last_reason
+        state.task_held = self.task.is_held
+        state.recovery_test_mode = self.task.config.hold_on_stuck
         self.state_pub.publish(state)
 
     def shut_down(self) -> None:
         """Gorevi keser ve tum surec gruplarini kapatir."""
-        self.cancel_follow()
-        self.cancel_recovery()
+        # SIGINT ile kapanirken ROS baglami gecersizdir: yayin hata verir ve alt surecler acik
+        # kalirdi. Iptaller yalniz baglam gecerliyken denenir.
+        if rclpy.ok():
+            self.cancel_follow()
+            self.cancel_recovery()
         self.runner.stop_all()
 
 

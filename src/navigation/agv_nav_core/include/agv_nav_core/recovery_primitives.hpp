@@ -51,6 +51,7 @@ struct PrimitiveParams
   double wiggle_angle_rad{0.0};     /**< R3 salinim genligi [rad]. */
   int wiggle_cycles{0};             /**< R3 salinim sayisi. */
   double rock_speed_mps{0.0};       /**< R4 son turdaki darbe hizi [m/s]. */
+  double rock_min_speed_mps{0.0};   /**< R4 darbelerinin taban hizi [m/s]; ilk tur da buna cikar. */
   double rock_pulse_time_s{0.0};    /**< R4 bir darbenin suresi [s]. */
   int rock_cycles{0};               /**< R4 tur sayisi. */
   double burst_speed_mps{0.0};      /**< R5 darbe hizi [m/s]. */

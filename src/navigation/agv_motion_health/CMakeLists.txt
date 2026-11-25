@@ -18,10 +18,10 @@ find_package(sensor_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 
-# ROS'suz cekirdek: artiklar, CUSUM, siniflandirma ve on sektor hiz kestirimi.
+# ROS'suz cekirdek: artiklar, CUSUM, siniflandirma ve tarama karsilastirmali patinaj.
 add_library(${PROJECT_NAME}_core
-  src/front_range_estimator.cpp
   src/health_logic.cpp
+  src/scan_motion_estimator.cpp
 )
 target_include_directories(${PROJECT_NAME}_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -43,6 +43,9 @@ install(TARGETS ${PROJECT_NAME} DESTINATION lib/${PROJECT_NAME})
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_scan_motion_estimator test/unit/test_scan_motion_estimator.cpp)
+  target_link_libraries(test_scan_motion_estimator ${PROJECT_NAME}_core)
 endif()
 
 ament_package()

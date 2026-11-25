@@ -426,3 +426,120 @@ def test_plan_inside_zone_requests_exit_first() -> None:
     exhausted.handle(Event.GOAL, 0.0)
     exhausted.handle(Event.GATE_EXIT_NEEDED, 0.1)
     assert exhausted.state is TaskState.FAILED
+
+
+def _checking(**overrides) -> NavTaskFsm:
+    """Konum kontrolu ve kurtarma sonrasi kontrol acik, FOLLOW durumunda makine."""
+    options = {'recovery_available': True, 'check_localization': True,
+               'post_recovery_check_s': 5.0, 'stuck_window_s': 30.0}
+    options.update(overrides)
+    return _following(TaskConfig(**options))
+
+
+def _recovered(fsm: NavTaskFsm, now_s: float) -> None:
+    """Kose kilidi kurtarmasini basariyla bitirip izlemeye doner."""
+    fsm.handle(Event.BOXED_IN, now_s)
+    fsm.handle(Event.RECOVER_OK, now_s + 1.0)
+    fsm.handle(Event.PLAN_OK, now_s + 2.0)
+
+
+def test_check_runs_once_after_recovery_stays_normal() -> None:
+    """Normal surus gecikme kadar surunce bir kez durup kontrol edilir."""
+    fsm = _checking()
+    _recovered(fsm, 10.0)
+    assert fsm.handle(Event.TICK, 16.0) == []
+    assert fsm.handle(Event.TICK, 17.1) == [Action.CANCEL_FOLLOW, Action.CHECK_LOCALIZATION]
+    assert fsm.state is TaskState.RETRY
+    assert fsm.retry_count == 0
+    fsm.handle(Event.LOC_OK, 18.0)
+    assert fsm.handle(Event.TICK, 20.0) == [Action.REQUEST_PLAN]
+    fsm.handle(Event.PLAN_OK, 20.1)
+    assert fsm.handle(Event.TICK, 60.0) == []
+
+
+def test_new_recovery_within_window_restarts_the_delay() -> None:
+    """Sure dolmadan yeni kurtarma gecikmeyi bastan baslatir."""
+    fsm = _checking(max_turnarounds=5)
+    _recovered(fsm, 10.0)
+    _recovered(fsm, 14.0)
+    assert fsm.handle(Event.TICK, 20.0) == []
+    assert Action.CHECK_LOCALIZATION in fsm.handle(Event.TICK, 21.1)
+
+
+def test_failed_recovery_gets_no_check() -> None:
+    """Basarisiz kurtarmadan sonra kontrol bekletilmez."""
+    fsm = _checking()
+    fsm.handle(Event.BOXED_IN, 1.0)
+    fsm.handle(Event.RECOVER_FAILED, 2.0)
+    assert fsm.state is TaskState.FAILED
+    assert not fsm.is_check_pending
+
+
+def test_goal_reached_before_delay_checks_at_goal() -> None:
+    """Hedefe once varilirsa kontrol varista yapilir."""
+    fsm = _checking()
+    _recovered(fsm, 10.0)
+    assert fsm.handle(Event.FOLLOW_DONE, 13.0) == [Action.RELOCALIZE_SEARCH]
+    assert fsm.state is TaskState.DONE
+
+
+def test_first_stuck_checks_localization_second_runs_ladder() -> None:
+    """Ilk takilma kontrol, yinelenen takilma merdiven."""
+    fsm = _checking()
+    assert fsm.handle(Event.STUCK_DETECTED, 10.0) == [
+        Action.CANCEL_FOLLOW, Action.CHECK_LOCALIZATION]
+    fsm.handle(Event.LOC_OK, 11.0)
+    fsm.handle(Event.TICK, 13.0)
+    fsm.handle(Event.PLAN_OK, 13.1)
+    assert Action.START_RECOVERY in fsm.handle(Event.STUCK_DETECTED, 20.0)
+    assert fsm.recover_reason is RecoverReason.STUCK
+
+
+def test_stuck_recovery_limit_calls_help() -> None:
+    """Takilma kurtarma siniri asilinca yardim istenir."""
+    fsm = _checking(max_stuck_recoveries=0)
+    fsm.handle(Event.STUCK_DETECTED, 10.0)
+    fsm.handle(Event.LOC_OK, 11.0)
+    fsm.handle(Event.TICK, 13.0)
+    fsm.handle(Event.PLAN_OK, 13.1)
+    assert fsm.handle(Event.STUCK_DETECTED, 20.0) == [Action.CANCEL_FOLLOW, Action.CALL_HELP]
+
+
+def test_resume_after_manual_checks_before_planning() -> None:
+    """Kol sonrasi devam konum kontroluyle baslar."""
+    fsm = _checking()
+    fsm.handle(Event.SUSPEND, 5.0)
+    assert fsm.handle(Event.RESUME_CHECK, 9.0) == [Action.CHECK_LOCALIZATION]
+    assert fsm.state is TaskState.RETRY
+
+
+def test_hold_keeps_goal_until_release() -> None:
+    """Bekletilen gorev devam olaylarini ve zaman asimini yok sayar; birakilinca surer."""
+    fsm = _following(TaskConfig(suspend_max_s=10.0, check_localization=False))
+    assert fsm.handle(Event.HOLD, 1.0) == [Action.CANCEL_FOLLOW]
+    assert fsm.state is TaskState.SUSPENDED and fsm.is_held
+    assert fsm.handle(Event.RESUME, 2.0) == []
+    fsm.handle(Event.TICK, 500.0)
+    assert fsm.state is TaskState.SUSPENDED
+    fsm.handle(Event.RELEASE, 501.0)
+    assert fsm.handle(Event.RESUME, 502.0) == [Action.REQUEST_PLAN]
+
+
+def test_test_mode_holds_instead_of_recovering() -> None:
+    """Kurtarma testinde takilma ve kose kilidi manevra baslatmaz, gorevi bekletir."""
+    for event in (Event.STUCK_DETECTED, Event.BOXED_IN):
+        fsm = _following(TaskConfig(hold_on_stuck=True, recovery_available=True))
+        assert fsm.handle(event, 1.0) == [Action.CANCEL_FOLLOW]
+        assert fsm.state is TaskState.SUSPENDED and fsm.is_held
+
+
+def test_new_goal_and_cancel_drop_hold() -> None:
+    """Yeni hedef ve iptal bekletmeyi kaldirir; gorev yokken bekletme etkisizdir."""
+    fsm = _following()
+    fsm.handle(Event.HOLD, 1.0)
+    fsm.handle(Event.GOAL, 2.0)
+    assert not fsm.is_held and fsm.state is TaskState.PLAN
+    fsm.handle(Event.HOLD, 3.0)
+    fsm.handle(Event.CANCEL, 4.0)
+    assert not fsm.is_held
+    assert fsm.handle(Event.HOLD, 5.0) == [] and not fsm.is_held

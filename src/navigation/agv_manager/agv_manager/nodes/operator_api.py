@@ -16,20 +16,26 @@
 
 ManagerNode'u buyutmemek icin ayri tutulur (DetourClient gibi dugumu referans alir). Karar gunlugu
 ve gecmis ROS'suz core/event_log.py'dedir. Tetiklenen kurtarma eylemleri gorev makinesinin
-disindadir: yalniz mod IDLE ve gorev yokken kabul edilir, ayni anda tek eylem calisir ve zaman
-asimiyla biter.
+disindadir: gorev yokken ya da bekletilirken, mod IDLE ya da motor gucu varken HELP iken kabul
+edilir (kurtarmaya en cok basarisiz ya da takilan bir gorevde gerek duyulur); ayni anda tek eylem
+calisir ve zaman asimiyla biter. Robotu hareket ettiren her eylemin olcumu (core/recovery_trial.py)
+karar gunlugune ve recovery_trial_file dosyasina yazilir; yontemler boyle karsilastirilir.
 """
 
+import json
 import math
 import os
 import time
 
 from agv_manager.core.event_log import DecisionLog, RecoveryEntry, RecoveryHistory
+from agv_manager.core.recovery_trial import describe, RecoveryTrial
 from agv_manager.core.system_fsm import Mode
 from agv_nav_msgs.action import Recover
-from agv_nav_msgs.msg import Decision, RecoveryHistory as RecoveryHistoryMsg, RecoveryRecord
+from agv_nav_msgs.msg import (
+    Decision, MonitorState, RecoveryHistory as RecoveryHistoryMsg, RecoveryRecord)
 from agv_nav_msgs.srv import RunRecovery, SetMonitorProfile
 from nav2_msgs.srv import ClearEntireCostmap
+from nav_msgs.msg import Odometry
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_srvs.srv import Empty
 
@@ -89,6 +95,8 @@ class OperatorApi:
         self._poll = None
         self._handle = None
         self._amcl_before = None
+        self._trial = None
+        self._trial_sub = None
         latched = QoSProfile(depth=DECISION_QUEUE_DEPTH,
                              durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.decision_pub = node.create_publisher(Decision, '~/decisions', latched)
@@ -172,8 +180,10 @@ class OperatorApi:
             response.message = f'bilinmeyen eylem: {request.action} (gecerli: {valid})'
         elif self.is_busy:
             response.message = f'baska eylem suruyor: {self.action_name}'
-        elif node.system.mode is not Mode.IDLE or node.task.is_active:
-            response.message = f'eylem yalniz IDLE ve gorev yokken: mod {node.system.mode.name}'
+        elif (node.system.mode not in (Mode.IDLE, Mode.HELP) or node.motor.is_lost
+                or (node.task.is_active and not node.task.is_held)):
+            response.message = ('eylem yalniz IDLE ya da HELP modunda, motor gucu varken ve '
+                                f'gorev yokken ya da bekletilirken: mod {node.system.mode.name}')
         else:
             timeout_s = request.timeout_s if request.timeout_s > 0.0 else float(
                 node._value('manual_recovery_timeout_s'))
@@ -209,9 +219,65 @@ class OperatorApi:
         if not started:
             return False
         self.is_busy, self.action_name = True, action
+        self.node.post_check_due_s = None
         self.record_recovery(action, 'operator')
+        if action in ACTION_GOALS or action == GATE_EXIT_ACTION:
+            self._start_trial(action)
         self._timer = self.node.create_timer(timeout_s, self._on_timeout)
         return True
+
+    def _start_trial(self, action: str) -> None:
+        """Denemenin olcumunu baslatir; odometri aboneligi yalniz eylem suresince acik kalir.
+
+        Args:
+            action: Eylem adi.
+        """
+        self._trial = RecoveryTrial(action, time.monotonic())
+        self._trial_sub = self.node.create_subscription(
+            Odometry, self.node._value('trial_odom_topic'), self._on_trial_odom, 20)
+
+    def _on_trial_odom(self, message: Odometry) -> None:
+        """Olcume bir ornek ekler.
+
+        Args:
+            message: Odometri.
+        """
+        if self._trial is None:
+            return
+        pose = message.pose.pose
+        self._trial.add(
+            time.monotonic(), pose.position.x, pose.position.y,
+            yaw_of_quaternion(pose.orientation.z, pose.orientation.w),
+            self.node.wheel_twist[0], self.node.monitor_state == MonitorState.STATE_STOPPED)
+
+    def _finish_trial(self, message: str) -> str:
+        """Olcumu kapatir, dosyaya ekler.
+
+        Args:
+            message: Eylemin sonuc metni.
+
+        Returns:
+            Gunluk satirina eklenecek ozet; olcum yoksa bos.
+        """
+        if self._trial is None:
+            return ''
+        summary = self._trial.summary(time.monotonic())
+        self._trial = None
+        self.node.destroy_subscription(self._trial_sub)
+        self._trial_sub = None
+        record = dict(summary, time=time.strftime('%Y-%m-%d %H:%M:%S'), result=message)
+        amcl = self.node.last_amcl_message
+        if amcl is not None:
+            position = amcl.pose.pose.position
+            record.update(x=round(position.x, 2), y=round(position.y, 2))
+        path = os.path.expanduser(self.node._value('recovery_trial_file'))
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'a') as file:
+                file.write(json.dumps(record) + '\n')
+        except OSError as error:
+            self.node.get_logger().warning(f'deneme kaydi yazilamadi: {error}')
+        return f' | {describe(summary)}'
 
     def _start_turn(self, goal: Recover.Goal) -> bool:
         """agv_recovery'den manevra ister; monitor kurtarma profiline alinir.
@@ -243,8 +309,17 @@ class OperatorApi:
             handle.cancel_goal_async()
             return
         self._handle = handle
-        handle.get_result_async().add_done_callback(
-            lambda result: self._finish(f'bitti: {result.result().result.message}'))
+        handle.get_result_async().add_done_callback(self._on_turn_result)
+
+    def _on_turn_result(self, future) -> None:
+        """Manevra sonucunu gunluge yazar; basarisizsa monitor durumunu da ekler.
+
+        Args:
+            future: Action sonucu.
+        """
+        result = future.result().result
+        detail = '' if result.freed else f'; {self.node.describe_monitor()}'
+        self._finish(f'bitti: {result.message}{detail}')
 
     def _start_nomotion(self) -> bool:
         """AMCL ile hareketsiz guncelleme ister; yeni poz gelince biter.
@@ -305,5 +380,8 @@ class OperatorApi:
             self._handle = None
         if self.action_name in ACTION_GOALS or self.action_name == GATE_EXIT_ACTION:
             node.set_profile(SetMonitorProfile.Request.PROFILE_NAV)
-        self.decide('recovery', f'{self.action_name}: {message}')
+            node.schedule_post_recovery_check()
+        measured = self._finish_trial(message)
+        self.decide('recovery', f'{self.action_name}: {message}{measured}')
+        self.node.get_logger().info(f'{self.action_name}: {message}{measured}')
         self.is_busy, self.action_name = False, ''

@@ -18,8 +18,9 @@
 #include <memory>
 #include <string>
 
-#include "agv_motion_health/front_range_estimator.hpp"
 #include "agv_motion_health/health_logic.hpp"
+#include "agv_motion_health/scan_motion_estimator.hpp"
+#include "agv_nav_core/scan_conversion.hpp"
 #include "agv_nav_msgs/msg/motion_health.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "nav_msgs/msg/odometry.hpp"
@@ -41,7 +42,7 @@ namespace agv_motion_health
 
 /**
  * Takilma ve patinaj tespiti dugumu (tasarim 6.3): ham teker odometrisini, gyro yaw hizini,
- * son komutu ve on sektor lidar menzilini karsilastirir, /motion_health yayinlar. Yalniz
+ * son komutu ve ardisik lidar taramalarini karsilastirir, /motion_health yayinlar. Yalniz
  * tespit eder; manevra agv_recovery'nin, karar agv_manager'in isidir.
  */
 class MotionHealthNode : public rclcpp::Node
@@ -56,14 +57,14 @@ public:
     period_s_ = 1.0 / rate_hz;
     input_timeout_s_ = declareDouble(
       "input_timeout", 0.5, "Girdi bundan yasliysa karar verilmez [s]", 0.05, 5.0);
-    straight_rate_rad_s_ = declareDouble(
-      "v_ref_max_yaw_rate", 0.1, "Bundan hizli donerken v_ref gecersiz [rad/s]", 0.0, 3.0);
+    max_turn_rate_rad_s_ = declareDouble(
+      "v_ref_max_yaw_rate", 0.5, "Bundan hizli donerken v_ref gecersiz [rad/s]", 0.0, 3.0);
     tilt_filter_time_s_ = declareDouble(
       "tilt_filter_time", 0.5, "Egim alcak geciren filtre zaman sabiti [s]", 0.0, 10.0);
     tilt_reference_time_s_ = declareDouble(
       "tilt_reference_time", 3.0, "Acilista duz zemin referansinin alindigi sure [s]", 0.5, 60.0);
     logic_ = std::make_unique<HealthLogic>(readHealthParams());
-    estimator_ = std::make_unique<FrontRangeEstimator>(readFrontRangeParams());
+    estimator_ = std::make_unique<ScanMotionEstimator>(readScanMotionParams());
     createInterfaces();
   }
 
@@ -117,22 +118,72 @@ private:
     return params;
   }
 
-  /** On sektor hiz kestirimi parametrelerini okur. */
-  FrontRangeParams readFrontRangeParams()
+  /** Tarama karsilastirmali hareket denetimi parametrelerini okur. */
+  ScanMotionParams readScanMotionParams()
   {
-    FrontRangeParams params;
-    const double degrees_to_rad = M_PI / 180.0;
-    params.sector_rad =
-      declareDouble("front_sector_deg", 20.0, "On sektor acisi [derece]", 1.0, 180.0) *
-      degrees_to_rad;
+    ScanMotionParams params;
+    params.window_s =
+      declareDouble("v_ref_window", 0.5, "Karsilastirilan taramalar arasi sure [s]", 0.1, 3.0);
+    params.min_travel_m =
+      declareDouble("v_ref_min_travel", 0.08, "Karar icin en kisa teker yolu [m]", 0.02, 1.0);
+    params.min_contrast_m = declareDouble(
+      "v_ref_min_contrast", 0.008, "Sahnenin hareketi ayirt etmesi icin en az fark [m]", 0.0, 0.5);
+    params.max_error_m = declareDouble(
+      "v_ref_max_error", 0.08, "En iyi kaymada kabul edilen en buyuk hata [m]", 0.01, 0.5);
+    params.min_range_m =
+      declareDouble("v_ref_min_range", 0.4, "Bundan yakin noktalar atilir [m]", 0.0, 5.0);
     params.max_range_m =
-      declareDouble("v_ref_max_range", 4.0, "v_ref icin en uzak medyan menzil [m]", 0.2, 30.0);
-    params.max_speed_mps =
-      declareDouble("v_ref_max_speed", 2.0, "Bundan buyuk v_ref gecersiz [m/s]", 0.1, 10.0);
-    params.filter_time_s =
-      declareDouble("v_ref_filter_time", 0.2, "v_ref filtre zaman sabiti [s]", 0.0, 5.0);
-    params.min_beams = static_cast<int>(declare_parameter("v_ref_min_beams", 5));
+      declareDouble("v_ref_max_range", 10.0, "Bundan uzak noktalar atilir [m]", 0.5, 60.0);
+    params.min_points = static_cast<int>(declare_parameter("v_ref_min_points", 40));
     return params;
+  }
+
+  /**
+   * Taramayi base_link noktalarina cevirip kestiriciye verir. Lidarin montaji (ters monte dahil)
+   * TF'ten bir kez alinir; jiroskop ya da teker verisi yoksa karsilastirma yapilmaz.
+   */
+  void onScan(sensor_msgs::msg::LaserScan::ConstSharedPtr message)
+  {
+    const rclcpp::Time current = now();
+    if (!has_lidar_transform_ && !updateLidarTransform(message->header.frame_id)) {
+      return;
+    }
+    if (!isFresh(gyro_stamp_, current) || !isFresh(wheel_stamp_, current) ||
+      std::abs(gyro_angular_rad_s_) > max_turn_rate_rad_s_)
+    {
+      estimator_->invalidate();
+      return;
+    }
+    const agv_nav_core::ScanGeometry geometry{
+      message->angle_min, message->angle_increment, message->range_min, message->range_max};
+    estimator_->update(
+      agv_nav_core::convertScanToPoints(message->ranges, geometry, lidar_transform_),
+      {lidar_transform_.x_m, lidar_transform_.y_m},
+      rclcpp::Time(message->header.stamp).seconds(), travel_m_, gyro_yaw_rad_);
+    scan_stamp_ = current;
+  }
+
+  /** Lidar cercevesinden base_link'e sabit donusumu TF'ten alir; basarirsa true dondurur. */
+  bool updateLidarTransform(const std::string & scan_frame)
+  {
+    try {
+      const auto stamped = tf_buffer_.lookupTransform(base_frame_, scan_frame, tf2::TimePointZero);
+      const auto & q = stamped.transform.rotation;
+      const tf2::Matrix3x3 matrix(tf2::Quaternion(q.x, q.y, q.z, q.w));
+      lidar_transform_ = {
+        matrix[0][0], matrix[0][1], matrix[1][0], matrix[1][1],
+        stamped.transform.translation.x, stamped.transform.translation.y};
+      has_lidar_transform_ = true;
+    } catch (const tf2::TransformException &) {
+      has_lidar_transform_ = false;
+    }
+    return has_lidar_transform_;
+  }
+
+  /** Iki mesaj arasi sureyi dondurur; ilk mesajda ve kesintiden sonra 0 (yol birikmez). */
+  double integrationStep(const rclcpp::Time & previous, const rclcpp::Time & current) const
+  {
+    return isFresh(previous, current) ? (current - previous).seconds() : 0.0;
   }
 
   /** Abonelikleri, yayini ve karar zamanlayicisini olusturur. */
@@ -143,13 +194,17 @@ private:
       20, [this](nav_msgs::msg::Odometry::ConstSharedPtr message) {
         encoder_linear_mps_ = message->twist.twist.linear.x;
         encoder_angular_rad_s_ = message->twist.twist.angular.z;
-        wheel_stamp_ = now();
+        const rclcpp::Time current = now();
+        travel_m_ += encoder_linear_mps_ * integrationStep(wheel_stamp_, current);
+        wheel_stamp_ = current;
       });
     gyro_sub_ = create_subscription<sensor_msgs::msg::Imu>(
       declareText("yaw_rate_topic", "/imu/yaw_rate", "base_link yaw hizi, bias duzeltilmis"),
       rclcpp::SensorDataQoS(), [this](sensor_msgs::msg::Imu::ConstSharedPtr message) {
         gyro_angular_rad_s_ = message->angular_velocity.z;
-        gyro_stamp_ = now();
+        const rclcpp::Time current = now();
+        gyro_yaw_rad_ += gyro_angular_rad_s_ * integrationStep(gyro_stamp_, current);
+        gyro_stamp_ = current;
       });
     imu_sub_ = create_subscription<sensor_msgs::msg::Imu>(
       declareText("imu_topic", "/camera/camera/imu", "Ham ivme (egim icin)"),
@@ -164,12 +219,7 @@ private:
       });
     scan_sub_ = create_subscription<sensor_msgs::msg::LaserScan>(
       declareText("scan_topic", "/scan", "v_ref icin tarama"), rclcpp::SensorDataQoS(),
-      [this](sensor_msgs::msg::LaserScan::ConstSharedPtr message) {
-        estimator_->update(
-          message->ranges, message->angle_min, message->angle_increment,
-          rclcpp::Time(message->header.stamp).seconds());
-        scan_stamp_ = now();
-      });
+      std::bind(&MotionHealthNode::onScan, this, std::placeholders::_1));
     health_pub_ = create_publisher<agv_nav_msgs::msg::MotionHealth>(
       declareText("output_topic", "/motion_health", "MotionHealth cikisi"), 10);
     timer_ = create_wall_timer(
@@ -262,13 +312,9 @@ private:
     input.encoder_angular_rad_s = encoder_angular_rad_s_;
     // Gyro yoksa yaw artigi sifir tutulur; yanlis SLIP_ONE uretilmez.
     input.gyro_angular_rad_s = has_gyro ? gyro_angular_rad_s_ : encoder_angular_rad_s_;
-    if (!isFresh(scan_stamp_, current) ||
-      std::abs(encoder_angular_rad_s_) > straight_rate_rad_s_)
-    {
-      estimator_->invalidate();
-    }
-    input.is_reference_valid = estimator_->isValid();
-    input.reference_linear_mps = estimator_->speed();
+    input.is_reference_valid = isFresh(scan_stamp_, current) && estimator_->isValid();
+    // Referans hiz: teker hizindan taramanin gostermedigi kisim cikarilir.
+    input.reference_linear_mps = encoder_linear_mps_ - estimator_->slipSpeed();
     const bool has_command = std::abs(input.commanded_linear_mps) > 0.0 ||
       std::abs(input.commanded_angular_rad_s) > 0.0;
     input.tilt_rad = computeTilt(has_command);
@@ -303,7 +349,11 @@ private:
   tf2_ros::Buffer tf_buffer_;                    /**< TF tamponu. */
   tf2_ros::TransformListener tf_listener_;       /**< TF dinleyicisi. */
   std::unique_ptr<HealthLogic> logic_;           /**< ROS'suz tespit mantigi. */
-  std::unique_ptr<FrontRangeEstimator> estimator_;  /**< On sektor hiz kestirimi. */
+  std::unique_ptr<ScanMotionEstimator> estimator_;  /**< Tarama karsilastirmasi. */
+  agv_nav_core::PlanarTransform lidar_transform_;  /**< Lidar -> base_link. */
+  bool has_lidar_transform_{false};       /**< lidar_transform_ gecerli mi. */
+  double travel_m_{0.0};                  /**< Biriken teker yolu [m]. */
+  double gyro_yaw_rad_{0.0};              /**< Biriken jiroskop acisi [rad]. */
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr wheel_sub_;      /**< Teker odom. */
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr gyro_sub_;         /**< Yaw hizi. */
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;          /**< Ivme. */
@@ -320,7 +370,7 @@ private:
   rclcpp::Time tilt_stamp_{0, 0, RCL_ROS_TIME};     /**< Son ivme ani. */
   double period_s_{0.05};                 /**< Karar periyodu [s]. */
   double input_timeout_s_{0.5};           /**< Girdi zaman asimi [s]. */
-  double straight_rate_rad_s_{0.1};       /**< v_ref icin en yuksek donme hizi [rad/s]. */
+  double max_turn_rate_rad_s_{0.5};       /**< v_ref icin en yuksek donme hizi [rad/s]. */
   double tilt_filter_time_s_{0.5};        /**< Egim filtre zaman sabiti [s]. */
   double tilt_reference_time_s_{3.0};     /**< Referans alma suresi [s]. */
   double reference_elapsed_s_{0.0};       /**< Referans icin gecen sure [s]. */

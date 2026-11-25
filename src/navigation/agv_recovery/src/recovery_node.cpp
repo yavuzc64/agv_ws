@@ -305,6 +305,7 @@ private:
     declareDouble("backup_tolerance", 0.05, "R2 iz sonuna kalinca biter [m]", 0.01, 0.5);
     declareDouble("release_distance", 0.10, "Kurtulma icin yer degistirme [m]", 0.01, 2.0);
     declareDouble("alarm_grace", 1.0, "Basamak basinda eski alarm yok sayilir [s]", 0.0, 10.0);
+    declareDouble("weak_release_distance", 0.05, "R4 ve R6 kurtulma esigi [m]", 0.0, 2.0);
     declareDouble("primitive_timeout", 15.0, "Bir basamagin en uzun suresi [s]", 1.0, 120.0);
     declare_parameter("max_attempts_per_step", 2);
     declareDouble("settle_time", 1.0, "R0 bekleme [s]", 0.0, 10.0);
@@ -314,6 +315,7 @@ private:
     declareDouble("wiggle_angle_deg", 10.0, "R3 salinim genligi [derece]", 1.0, 45.0);
     declare_parameter("wiggle_cycles", 2);
     declareDouble("rock_speed", 0.12, "R4 son tur darbe hizi [m/s]", 0.01, 0.5);
+    declareDouble("rock_min_speed", 0.4, "R4 darbelerinin taban hizi [m/s]", 0.0, 0.5);
     declareDouble("rock_pulse_time", 0.6, "R4 darbe suresi [s]", 0.1, 5.0);
     declare_parameter("rock_cycles", 3);
     declare_parameter("burst_enabled", false);
@@ -339,6 +341,7 @@ private:
     primitive.wiggle_angle_rad = get_parameter("wiggle_angle_deg").as_double() * kDegreesToRad;
     primitive.wiggle_cycles = static_cast<int>(get_parameter("wiggle_cycles").as_int());
     primitive.rock_speed_mps = get_parameter("rock_speed").as_double();
+    primitive.rock_min_speed_mps = get_parameter("rock_min_speed").as_double();
     primitive.rock_pulse_time_s = get_parameter("rock_pulse_time").as_double();
     primitive.rock_cycles = static_cast<int>(get_parameter("rock_cycles").as_int());
     primitive.burst_speed_mps = get_parameter("burst_speed").as_double();
@@ -357,6 +360,7 @@ private:
     params.backup_tolerance_m = get_parameter("backup_tolerance").as_double();
     params.release_distance_m = get_parameter("release_distance").as_double();
     params.alarm_grace_s = get_parameter("alarm_grace").as_double();
+    params.weak_release_distance_m = get_parameter("weak_release_distance").as_double();
     params.primitive_timeout_s = get_parameter("primitive_timeout").as_double();
     params.max_attempts_per_step =
       static_cast<int>(get_parameter("max_attempts_per_step").as_int());
@@ -372,11 +376,11 @@ private:
     return true;
   }
 
-  /** Odometriyi saklar; manevra yokken pozu iz tamponuna ekler (R2 bu izi geri izler). */
+  /** Odometriyi saklar; geri izleme disinda pozu iz tamponuna ekler (R2 bu izi geri izler). */
   void onOdometry(nav_msgs::msg::Odometry::ConstSharedPtr odom)
   {
     last_odom_ = odom;
-    if (!active_goal_ && breadcrumb_) {
+    if (breadcrumb_ && !(active_goal_ && used_backtrack_)) {
       breadcrumb_->add(readPose());
     }
   }
@@ -570,10 +574,18 @@ private:
       finishGoal(false, "R5 darbe kapali (burst_enabled false)", false);
       return false;
     }
+    const auto trail = breadcrumb_->buildReversedTrail(ladder_params_.backup_distance_m);
+    if (primitive == agv_nav_core::Primitive::R2_BACKTRACK && trail.size() < 2) {
+      finishGoal(false, "R2: kayitli iz yok (son geri izlemeden beri ilerlenmedi)", false);
+      return false;
+    }
+    // Operator denemesi tek calisir; tekrar istenirse yeniden tetiklenir (yontem karsilastirmasi).
+    LadderParams single = ladder_params_;
+    single.max_attempts_per_step = 1;
     ladder_ = std::make_unique<StuckLadder>(
-      ladder_params_,
+      single,
       std::vector<agv_nav_core::Primitive>{primitive, agv_nav_core::Primitive::R7_HELP},
-      breadcrumb_->buildReversedTrail(ladder_params_.backup_distance_m));
+      trail);
     is_single_primitive_ = true;
     return true;
   }
@@ -636,6 +648,8 @@ private:
     input.dt_s = dt_s;
     const LadderStep step = ladder_->update(input);
     last_primitive_ = static_cast<uint8_t>(step.primitive);
+    used_backtrack_ =
+      used_backtrack_ || step.primitive == agv_nav_core::Primitive::R2_BACKTRACK;
     if (step.started_step) {
       RCLCPP_INFO(get_logger(), "basamak: %s (deneme %d)", step.message.c_str(), step.attempt);
     }
@@ -647,11 +661,15 @@ private:
     feedback->turned_rad = static_cast<float>(step.turned_rad);
     active_goal_->publish_feedback(feedback);
     if (step.is_finished) {
-      // Geri gelme ve sallama sonrasi iz artik gecilen yolu anlatmaz.
-      breadcrumb_->clear();
+      // Geri izlemeden sonra iz tuketilmistir; diger manevralarda hareket de ize eklenir.
+      if (used_backtrack_) {
+        breadcrumb_->clear();
+      }
       const bool is_plain_end = is_single_primitive_ && !step.freed;
-      finishGoal(step.freed, is_plain_end ? "manevra bitti (kurtulma olculmedi)" : step.message,
-        false);
+      finishGoal(
+        step.freed,
+        is_plain_end ? "manevra tamamlandi; yer degistirme ile kurtulma dogrulanamadi" :
+        step.message, false);
     }
   }
 
@@ -693,6 +711,7 @@ private:
     ladder_.reset();
     gate_pass_.reset();
     is_single_primitive_ = false;
+    used_backtrack_ = false;
   }
 
   /** Twist komutu yayinlar. */
@@ -774,6 +793,7 @@ private:
   double gate_exit_speed_mps_{0.10};                         /**< Gecit cikis hizi [m/s]. */
   std::string map_frame_{"map"};                             /**< Gecit uclarinin cercevesi. */
   bool is_single_primitive_{false};                          /**< Operatorun tek manevrasi mi. */
+  bool used_backtrack_{false};                               /**< Suren hedefte R2 calisti mi. */
   std::unique_ptr<agv_nav_core::Breadcrumb> breadcrumb_;     /**< Son gecilen yol (odom). */
   rclcpp::Subscription<agv_nav_msgs::msg::MotionHealth>::SharedPtr health_sub_;  /**< Takilma. */
   agv_nav_msgs::msg::MotionHealth::ConstSharedPtr last_health_;  /**< Son takilma bilgisi. */
