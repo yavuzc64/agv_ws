@@ -19,11 +19,13 @@ bakilir. Cevre referansli artik (slip) onden yaklasan bir cisimde negatife duser
 olani (teker cevreden hizli) patinaj sayilir.
 """
 
+from collections import deque
 from dataclasses import dataclass, replace
 
 CLASS_STALL = 1       # agv_nav_msgs/MotionHealth CLASS_* ile ayni
 CLASS_SLIP_ONE = 2
 CLASS_SLIP_BOTH = 4
+MAX_STEP_S = 0.2      # iki ornek arasinda alarma sayilan en uzun sure
 
 
 @dataclass
@@ -61,23 +63,29 @@ def is_wheel_untrusted(sample: HealthSample, linear_min: float, yaw_min: float) 
 
 
 class StuckConfirmer:
-    """Takilma ya da iki tekerde patinaj confirm_s boyunca surunce bir kez onaylar."""
+    """Takilma ya da patinaj son window_s icinde toplam confirm_s surerse bir kez onaylar.
+
+    Kesintisizlik aranmaz: tarama olcumu bir an gecersiz kalinca sayac sifirlanmamalidir.
+    """
 
     def __init__(self, classes: int, confirm_s: float, linear_min: float,
-                 yaw_min: float) -> None:
+                 yaw_min: float, window_s: float = 1.5) -> None:
         """Onaylayiciyi kurar.
 
         Args:
             classes: Gorevi kesebilen sinif bitleri.
-            confirm_s: Alarmin kesintisiz surmesi gereken sure [s].
+            confirm_s: Pencerede toplanmasi gereken alarm suresi [s].
             linear_min: Anlamli sayilan dogrusal artik [m/s].
             yaw_min: Anlamli sayilan donme artigi [rad/s].
+            window_s: Alarm suresinin toplandigi kayan pencere [s].
         """
         self.yaw_min = yaw_min
         self.classes = classes
         self.confirm_s = confirm_s
+        self.window_s = max(window_s, confirm_s)
         self.linear_min = linear_min
-        self._since_s = None
+        self._spans = deque()
+        self._last_s = None
 
     def step(self, now_s: float, sample: HealthSample) -> bool:
         """Yeni olcumu isler.
@@ -89,17 +97,20 @@ class StuckConfirmer:
         Returns:
             Takilma bu adimda onaylandiysa True; sayac sifirlanir.
         """
+        previous_s, self._last_s = self._last_s, now_s
+        while self._spans and self._spans[0][0] <= now_s - self.window_s:
+            self._spans.popleft()
         active = replace(sample, classification=sample.classification & self.classes)
         if not is_wheel_untrusted(active, self.linear_min, self.yaw_min):
-            self._since_s = None
             return False
-        if self._since_s is None:
-            self._since_s = now_s
-        if now_s - self._since_s < self.confirm_s:
+        span_s = 0.0 if previous_s is None else min(now_s - previous_s, MAX_STEP_S)
+        self._spans.append((now_s, span_s))
+        if sum(span for _, span in self._spans) < self.confirm_s - 1e-6:
             return False
-        self._since_s = None
+        self.reset()
         return True
 
     def reset(self) -> None:
-        """Surus durdugunda sayaci sifirlar."""
-        self._since_s = None
+        """Surus durdugunda toplanan sureyi sifirlar."""
+        self._spans.clear()
+        self._last_s = None

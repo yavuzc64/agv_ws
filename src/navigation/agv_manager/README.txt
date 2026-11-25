@@ -20,6 +20,7 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
   Askıdaki hedefi bırakma: ros2 service call /agv_manager/cancel std_srvs/srv/Trigger
   Kurtarma testi (arayüzde "Kurtarma" paneli): görevi beklet ya da "takılınca beklet", manevrayı
   tetikle, "Devam et". Ölçümler: ~/.ros/agv_manager/recovery_trials.jsonl
+  Sürüş sırasında hareket sağlığı kaydı: ~/.ros/agv_manager/health/health_<zaman>.csv
   Yardım çağrısını kapatma: ros2 service call /agv_manager/acknowledge std_srvs/srv/Trigger
 
 ARAYÜZ

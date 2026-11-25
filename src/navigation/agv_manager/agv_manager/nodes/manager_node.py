@@ -33,6 +33,7 @@ from agv_manager.core.gate_route import (
     gate_containing, GateCrossing, plan_crossing, plan_exit)
 from agv_manager.core.health_gate import (
     CLASS_SLIP_BOTH, HealthSample, is_wheel_untrusted, StuckConfirmer)
+from agv_manager.core.health_log import HealthLog
 from agv_manager.core.motor_power import (
     MotorEvent, MotorInputs, MotorPowerConfig, MotorPowerMonitor)
 from agv_manager.core.nav_startup import NavStartup, StartupAction, StartupConfig, StartupInputs
@@ -164,7 +165,8 @@ class ManagerNode(Node):
             hold_on_stuck=self._value('recovery_test_mode')))
         self.stuck_confirmer = StuckConfirmer(
             self._value('stuck_classes'), self._value('stuck_confirm_s'),
-            self._value('slip_linear_min'), self._value('slip_yaw_min'))
+            self._value('slip_linear_min'), self._value('slip_yaw_min'),
+            self._value('stuck_confirm_window_s'))
         self.search_window = SearchWindow(
             xy_range_m=self._value('relocalize_xy_range_m'),
             yaw_range_rad=math.radians(self._value('relocalize_yaw_range_deg')))
@@ -229,6 +231,7 @@ class ManagerNode(Node):
         self.monitor_state: Optional[int] = None
         self.monitor_seen_s = float('-inf')
         self.stuck_class = 0
+        self.health_log = HealthLog(self._value('health_log_dir'))
         self.stuck_seen_s = float('-inf')
         self.was_stuck = False
         self.health = HealthSample()
@@ -317,6 +320,10 @@ class ManagerNode(Node):
         self._declare('max_stuck_recoveries', 2, 'Bir hedef icin en fazla takilma kurtarmasi')
         self._declare('slip_linear_min', 0.08, 'Anlamli dogrusal artik [m/s]; motion_health nu')
         self._declare('slip_yaw_min', 0.08, 'Anlamli donme artigi [rad/s]; motion_health nu')
+        self._declare('stuck_confirm_window_s', 1.5,
+                      'Takilma alarm suresinin toplandigi kayan pencere [s]')
+        self._declare('health_log_dir', '~/.ros/agv_manager/health',
+                      'Surus sirasinda motion_health kaydi klasoru; bos = kapali')
         self._declare('odom_hold_topic', '/odom_hold',
                       'Kurtarmada patinaj varken teker ileri hizi sifirlansin (odom_fusion)')
         self._declare('post_recovery_check_s', 5.0,
@@ -576,6 +583,13 @@ class ManagerNode(Node):
         self.stuck_seen_s = time.monotonic()
         self.health = HealthSample(
             message.classification, message.r_stall, message.r_yaw, message.r_slip)
+        if self.task.is_active or self.operator.is_busy:
+            self.health_log.write((
+                f'{time.time():.3f}', self.task.state.name, message.classification,
+                f'{message.r_stall:.3f}', f'{message.r_yaw:.3f}', f'{message.r_slip:.3f}',
+                f'{message.g_stall:.3f}', f'{message.g_yaw:.3f}', f'{message.g_slip:.3f}',
+                int(message.v_ref_valid), f'{self.wheel_twist[0]:.3f}',
+                f'{self.wheel_twist[1]:.3f}'))
 
     def on_amcl_pose(self, message: PoseWithCovarianceStamped) -> None:
         """Poz kovaryansindan lokalizasyonun oturup oturmadigini cikarir; oturmus pozu kaydeder.

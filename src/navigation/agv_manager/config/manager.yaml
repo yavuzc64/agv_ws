@@ -168,6 +168,10 @@ agv_manager:
     stuck_action_enabled: true
     stuck_classes: 5                           # 1 takilma + 4 iki tekerde patinaj
     stuck_confirm_s: 0.6                       # [s] TAHMIN; uzadikca odometri daha cok kayar
+    stuck_confirm_window_s: 1.5                # [s] TAHMIN; alarm bu pencerede toplam stuck_confirm_s surmeli
+    # Surus sirasinda her motion_health olcumu (sinif, artiklar, tarama gecerliligi, teker hizi);
+    # esikler bu kayitla secilir. Bos = kapali.
+    health_log_dir: "~/.ros/agv_manager/health"
     stuck_window_s: 30.0                       # [s] TAHMIN
     max_stuck_recoveries: 2
     slip_linear_min: 0.08                      # [m/s] TAHMIN; motion_health cusum_slip_nu

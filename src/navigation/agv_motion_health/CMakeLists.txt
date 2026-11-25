@@ -46,6 +46,8 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_scan_motion_estimator test/unit/test_scan_motion_estimator.cpp)
   target_link_libraries(test_scan_motion_estimator ${PROJECT_NAME}_core)
+  ament_add_gtest(test_health_logic test/unit/test_health_logic.cpp)
+  target_link_libraries(test_health_logic ${PROJECT_NAME}_core)
 endif()
 
 ament_package()

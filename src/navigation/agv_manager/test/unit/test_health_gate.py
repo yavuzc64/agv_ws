@@ -28,16 +28,23 @@ def test_wheel_untrusted_needs_class_and_current_residual() -> None:
     assert not is_wheel_untrusted(HealthSample(0, r_slip=0.5), 0.08, 0.08)
 
 
-def test_confirmer_requires_continuous_alarm_of_selected_class() -> None:
-    """Alarm kesintisiz surmeli; onaydan sonra sayac sifirlanir."""
-    confirmer = StuckConfirmer(5, 1.0, 0.08, 0.08)
+def _run(confirmer: StuckConfirmer, pattern: str) -> list:
+    """Her karakter 0.1 s: x patinaj, . temiz; onay anlarinin sirasini dondurur."""
     slipping = HealthSample(4, r_slip=0.2)
-    assert not confirmer.step(0.0, slipping)
-    assert not confirmer.step(0.5, HealthSample())
-    assert not confirmer.step(0.6, slipping)
-    assert not confirmer.step(1.5, slipping)
-    assert confirmer.step(1.7, slipping)
-    assert not confirmer.step(1.8, slipping)
+    return [index for index, mark in enumerate(pattern)
+            if confirmer.step(0.1 * index, slipping if mark == 'x' else HealthSample())]
+
+
+def test_confirmer_adds_up_interrupted_alarm_inside_window() -> None:
+    """Kesintili alarm pencere icinde toplanir; onaydan sonra sayac sifirlanir."""
+    assert _run(StuckConfirmer(5, 0.6, 0.08, 0.08, 1.5), '.xxx..xxx.') == [8]
+    assert _run(StuckConfirmer(5, 0.6, 0.08, 0.08, 1.5), '.xxxxxxxx') == [6]
+
+
+def test_confirmer_forgets_alarm_older_than_window() -> None:
+    """Seyrek kisa alarmlar birikmez."""
+    pattern = ('.xx' + '.' * 15) * 4
+    assert _run(StuckConfirmer(5, 0.6, 0.08, 0.08, 1.5), pattern) == []
 
 
 def test_confirmer_ignores_single_wheel_class_by_default() -> None:

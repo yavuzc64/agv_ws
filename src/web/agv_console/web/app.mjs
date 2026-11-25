@@ -424,6 +424,24 @@ function renderTask(snap) {
   modes.append(el('dt', '', 'Hokuyo modu'), dd);
   reason.append(el('dt', '', 'Mod nedeni'), el('dd', '', field ? field.reason : '-'));
   kv.append(modes, reason);
+  appendHealth(kv, snap.health);
+}
+
+function healthName(bits) {
+  const names = [[1, 'takılma'], [2, 'tek teker patinajı'], [4, 'iki teker patinajı'], [8, 'eğim']];
+  return names.filter(([bit]) => bits & bit).map(([, name]) => name).join(' + ') || 'normal';
+}
+
+function appendHealth(kv, health) {
+  const rows = health ? [
+    ['Hareket', `${health.class} · ${healthName(health.class)}`],
+    ['Artıklar', `takılma ${num(health.r_stall)} · patinaj ${num(health.r_slip)} m/s · dönüş ${num(health.r_yaw)} rad/s`],
+    ['Tarama ölçümü', health.ref_valid ? 'geçerli' : 'geçersiz (patinaj ölçülemiyor)'],
+    ['Son alarm', health.alarm ? `${healthName(health.alarm.class)} · ${new Date(health.alarm.t * 1000).toLocaleTimeString('tr-TR')}` : '-'],
+  ] : [['Hareket', 'veri yok']];
+  for (const [name, value] of rows) {
+    const row = el('div', 'kv'); row.append(el('dt', '', name), el('dd', 'mono', value)); kv.append(row);
+  }
 }
 
 function renderHold(manager) {

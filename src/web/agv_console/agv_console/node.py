@@ -33,6 +33,7 @@ from agv_console.core.system_stats import SystemStats
 from agv_console.http_server import make_server
 from agv_nav_msgs.msg import (
     AddressList, Decision, FieldMode, ManagerState, RecoveryHistory)
+from agv_nav_msgs.msg import MotionHealth
 from agv_nav_msgs.srv import GoToAddress, RunRecovery
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
@@ -72,6 +73,9 @@ def finite(value: float) -> Optional[float]:
     return value if math.isfinite(value) else None
 
 
+HEALTH_STALE_S = 1.0   # bundan eski motion_health gosterilmez
+
+
 class ConsoleNode(Node):
     """ROS'tan durum toplayan, komutlari manager'a ileten ve HTTP sunan dugum."""
 
@@ -84,6 +88,8 @@ class ConsoleNode(Node):
         self.history = TaskHistory()
         self.manager: Optional[ManagerState] = None
         self.field: Optional[FieldMode] = None
+        self.health = None
+        self.health_alarm = None
         self.plc_state = ''
         self.amcl: Optional[PoseWithCovarianceStamped] = None
         self.amcl_stamp_s = float('-inf')
@@ -133,7 +139,8 @@ class ConsoleNode(Node):
                 (RecoveryHistory, '/agv_manager/recovery_history', self.on_recoveries, latched),
                 (AddressList, '/agv_manager/addresses', self.on_addresses, latched),
                 (Odometry, '/odometry/filtered', self.on_odom, 10),
-                (Odometry, '/wheel_odom', self.on_wheel, qos_profile_sensor_data)):
+                (Odometry, '/wheel_odom', self.on_wheel, qos_profile_sensor_data),
+                (MotionHealth, '/motion_health', self.on_health, 10)):
             self.create_subscription(message_type, topic, callback, qos)
         self.initial_pose_pub = self.create_publisher(
             PoseWithCovarianceStamped, '/initialpose', 10)
@@ -223,6 +230,34 @@ class ConsoleNode(Node):
         with self.lock:
             self.recoveries = records
 
+    def on_health(self, message: MotionHealth) -> None:
+        """Hareket sagligini ve son alarmi saklar.
+
+        Args:
+            message: motion_health cikisi.
+        """
+        now_s = time.monotonic()
+        with self.lock:
+            self.health = (message, now_s)
+            if message.classification:
+                self.health_alarm = {'class': message.classification, 't': time.time()}
+
+    def _health_view(self, now_s: float) -> Optional[dict]:
+        """Hareket sagliginin JSON gorunumu (kilit altinda cagrilir).
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Sozluk; veri yoksa ya da bayatsa None.
+        """
+        if self.health is None or now_s - self.health[1] > HEALTH_STALE_S:
+            return None
+        message = self.health[0]
+        return {'class': message.classification, 'r_stall': finite(message.r_stall),
+                'r_yaw': finite(message.r_yaw), 'r_slip': finite(message.r_slip),
+                'ref_valid': message.v_ref_valid, 'alarm': self.health_alarm}
+
     def on_addresses(self, message: AddressList) -> None:
         """Adres tablosunu saklar.
 
@@ -267,6 +302,7 @@ class ConsoleNode(Node):
                 'motor_power': (now_s - self.wheel_odom_s
                                 < self.get_parameter('motor_silent_s').value),
                 'plc': self._plc_view(),
+                'health': self._health_view(now_s),
                 'path': self.path,
                 'decisions': list(self.decisions),
                 'recoveries': list(self.recoveries),

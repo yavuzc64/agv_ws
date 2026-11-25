@@ -69,7 +69,10 @@ HealthOutput HealthLogic::step(const HealthInput & input)
   }
   if (yaw_.isAlarm()) {
     output.classification |= kClassSlipOne;
-  } else if (slip_.isAlarm()) {
+  }
+  // Cevreye gore patinaj tek teker alarmindan bagimsiz bildirilir: esikte iki teker esit
+  // donmeyince ikisi birlikte yanar ve biri digerini gizlememelidir.
+  if (slip_.isAlarm()) {
     output.classification |= kClassSlipBoth;
   }
   if (updateTiltAlarm(input.tilt_rad, input.dt_s)) {
