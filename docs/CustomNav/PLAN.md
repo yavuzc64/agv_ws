@@ -12,6 +12,8 @@
 | 22 | Geçitten kontrollü çıkış kurtarması | kod bitti (`REASON_GATE_EXIT`); sahada denenecek (SAHA 4.6) |
 | 23 | Kapanış | yapılmadı |
 
+Saha testlerinin sade ve adım adım anlatımı: `SAHA_TESTLERI_V4.md` (fazların kısa tabloları `SAHA_TESTLERI.md` içinde de durur).
+
 ## Bağlam
 
 - **Kapsam:** tek katta çalışmak ve hedefe gitmek. Çalışılan kat `deneme_4_temiz`.
