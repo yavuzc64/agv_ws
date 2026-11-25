@@ -67,11 +67,7 @@ MonitorOutput MonitorLogic::step(const MonitorInput & input)
   const bool wants_pivot = std::abs(command.linear_mps) < params_.pivot_linear_threshold_mps &&
     std::abs(command.angular_rad_s) > params_.arc.angular_epsilon_rad_s;
   output.pivot_requested = wants_pivot;
-  if (isHeldByFieldMode(input, command, wants_pivot)) {
-    output.status = agv_nav_core::MonitorStatus::NOMINAL;
-    output.scale = 1.0;
-    return output;
-  }
+  const bool is_held = isHeldByFieldMode(input, command, wants_pivot);
   limitToFieldCap(input, command);
   // Yerinde donuste robot ilerlemez; carpisma yalniz govdenin supurdugu alanda olur. PLC sasinin
   // sekizgenine gore algiladigi icin donus, profil ne olursa olsun sekizgen + PLC seviyesindeki
@@ -121,6 +117,12 @@ MonitorOutput MonitorLogic::step(const MonitorInput & input)
   if (band.has_nearest && (band.is_blocking || !commanded.has_point)) {
     output.critical_point = band.nearest;
     output.has_critical_point = true;
+  }
+  // Alan modu beklenirken yalniz komut sifirlanir; durum engele gore bildirilir. Aksi halde engelli
+  // bir donus beklerken NOMINAL gorunur, mod gelince STOPPED olur ve gorev BLOCKED ile FOLLOW
+  // arasinda gidip gelir (bekleme sayaclari hic dolmaz).
+  if (is_held) {
+    output.command = {};
   }
   return output;
 }

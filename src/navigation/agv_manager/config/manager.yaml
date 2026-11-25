@@ -25,6 +25,13 @@ agv_manager:
     field_pivot_release_s: 1.0        # [s] TAHMIN; pivot istegi darbeli gelebilir
     field_pivot_max_s: 30.0           # [s] TAHMIN; pivot modunda kalma siniri (PLC zaman asimi bilinmiyor)
     field_speed_tolerance: 0.03       # [m/s] TAHMIN
+    # Genis mod yalniz hizli bolgede VE hizli, duz suruste (kullanici, 2026-11-25): yavasken ya da donerken
+    # uzun alan secilmez. Giris/cikis farkli (histerezis); esikler TAHMIN, sahada ayarlanir.
+    field_wide_enter_speed: 0.30      # [m/s] normal tavan (0.40) altinda olmali, yoksa genis mod hic acilmaz
+    field_wide_exit_speed: 0.25       # [m/s]
+    field_wide_enter_omega: 0.10      # [rad/s]
+    field_wide_exit_omega: 0.20       # [rad/s]
+    field_wide_enter_delay_s: 1.0     # [s]
     field_refresh_s: 1.0              # [s] plc.yaml field_mode_pivot_timeout (5 s) altinda kalmali
 
     # MOTOR: surucu, kol, twist_mux ve PLC. Hiz tavani normal_speed 0.40 m/s (kullanici, 2026-11-18; guvenli

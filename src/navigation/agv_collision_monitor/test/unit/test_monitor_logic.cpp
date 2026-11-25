@@ -324,3 +324,18 @@ TEST(MonitorLogic, GateCanBeDisabled)
   const MonitorOutput output = runSteps(logic, makeFieldInput(FieldMode::NORMAL, 0.0, 0.5, 0.4), 3);
   EXPECT_NEAR(output.command.angular_rad_s, 0.5, 1e-6);
 }
+
+/** Mod beklenirken donus yonunde engel varsa durum STOPPED kalir, yalniz komut sifirdir. */
+TEST(MonitorLogic, HeldPivotStillReportsObstacleAsStopped)
+{
+  MonitorLogic logic(makeParams());
+  MonitorInput input = makeFieldInput(FieldMode::NORMAL, 0.0, 0.5, 0.4);
+  // Sekizgenin pah kosesinin supurdugu alandaki engel (EscapePivotStillChecksRealBody ile ayni).
+  input.points = {{0.20, 0.31}, {0.205, 0.305}, {0.195, 0.315}};
+  const MonitorOutput held = runSteps(logic, input, 40);
+  EXPECT_EQ(held.status, MonitorStatus::STOPPED);
+  EXPECT_DOUBLE_EQ(held.command.angular_rad_s, 0.0);
+  input.field_mode = FieldMode::PIVOT;
+  const MonitorOutput released = runSteps(logic, input, 40);
+  EXPECT_EQ(released.status, MonitorStatus::STOPPED);
+}

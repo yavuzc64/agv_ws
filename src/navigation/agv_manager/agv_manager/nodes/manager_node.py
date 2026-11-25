@@ -180,7 +180,12 @@ class ManagerNode(Node):
             pivot_linear_max_mps=self._value('field_pivot_linear_max'),
             pivot_release_s=self._value('field_pivot_release_s'),
             pivot_max_s=self._value('field_pivot_max_s'),
-            speed_tolerance_mps=self._value('field_speed_tolerance')))
+            speed_tolerance_mps=self._value('field_speed_tolerance'),
+            wide_enter_speed_mps=self._value('field_wide_enter_speed'),
+            wide_exit_speed_mps=self._value('field_wide_exit_speed'),
+            wide_enter_omega_rad_s=self._value('field_wide_enter_omega'),
+            wide_exit_omega_rad_s=self._value('field_wide_exit_omega'),
+            wide_enter_delay_s=self._value('field_wide_enter_delay_s')))
         self.plc_field_state = ''
         self.pivot_requested = False
         self.in_fast_zone = False
@@ -389,6 +394,11 @@ class ManagerNode(Node):
         self._declare('field_pivot_max_s', 30.0, 'Pivot modunun en uzun suresi [s]')
         self._declare('field_speed_tolerance', 0.03,
                       'Alan kuculmeden once hizin normal tavan ustundeki payi [m/s]')
+        self._declare('field_wide_enter_speed', 0.30, 'Genis moda giris dogrusal hizi [m/s]')
+        self._declare('field_wide_exit_speed', 0.25, 'Genis moddan cikis dogrusal hizi [m/s]')
+        self._declare('field_wide_enter_omega', 0.10, 'Genis moda giriste en buyuk donus [rad/s]')
+        self._declare('field_wide_exit_omega', 0.20, 'Genis moddan cikis donus hizi [rad/s]')
+        self._declare('field_wide_enter_delay_s', 1.0, 'Genis moda giris icin kesintisiz sure [s]')
         self._declare('field_refresh_s', 1.0, 'Pivot istegini PLC surucusune yenileme araligi [s]')
         self._declare('buzzer_topic', '/plc/buzzer', 'plc_driver siren konusu')
         for mode in Mode:
@@ -1679,7 +1689,8 @@ class ManagerNode(Node):
             wants_wide=wants_wide,
             linear_speed_mps=abs(self.wheel_twist[0]),
             is_navigating=(mode in (Mode.NAVIGATING, Mode.RECOVERING)
-                           or self.operator.is_busy)))
+                           or self.operator.is_busy),
+            angular_speed_rad_s=self.wheel_twist[1]))
         key = (decision.requested, decision.confirmed, round(decision.linear_cap_mps, 3),
                decision.reason)
         is_pivot = decision.requested is FieldMode.PIVOT

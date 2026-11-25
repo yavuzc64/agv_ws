@@ -160,6 +160,8 @@ Dosya izleme yoktur (olay tetiklemeli).
 4. Parametre `pivot_requires_field_mode`. Kapalıyken bugünkü davranış sürer.
 5. `agv_recovery`'nin dönüş manevraları (R8, R9) için manager, Recover hedefini göndermeden önce pivot modunu açar.
 
+**19b ek (kullanıcı, 2026-11-25):** Geniş mod yalnız hızlı bölgede VE hızlı, düz sürüşte seçilir (giriş v ≥ 0.30 m/s, |ω| ≤ 0.10 rad/s, 1 s; çıkış v < 0.25 ya da |ω| > 0.20). Yavaşken, dönerken ve bölge dışında normal. Kapalı (pivot) mod yalnız tam pivotta; manuel sürüşte normal.
+
 **19d. Sıralama kuralları (durum makinesinde):**
 - **Hızlanma:** Önce `wide` yazılır; onay ve `field_mode_switch_time_s` dolmadan tavan yükselmez.
 - **Yavaşlama:** Önce tavan düşer; ölçülen hız yeni tavanın altına inince `normal` yazılır.

@@ -18,13 +18,13 @@ from agv_manager.core.field_mode import (
     FieldInputs, FieldMode, FieldModeConfig, FieldModeController, is_in_any_polygon,
     is_point_in_polygon)
 
-CONFIG = FieldModeConfig(pivot_release_s=1.0, pivot_max_s=10.0)
+CONFIG = FieldModeConfig(pivot_release_s=1.0, pivot_max_s=10.0, wide_enter_delay_s=0.0)
 
 
 def make_inputs(plc_state: str = 'normal', pivot: bool = False, wide: bool = False,
-                speed: float = 0.0, navigating: bool = True) -> FieldInputs:
+                speed: float = 0.0, navigating: bool = True, omega: float = 0.0) -> FieldInputs:
     """Varsayilan degerli girdi uretir."""
-    return FieldInputs(plc_state, pivot, wide, speed, navigating)
+    return FieldInputs(plc_state, pivot, wide, speed, navigating, omega)
 
 
 def make_controller(plc_state: str = 'normal') -> FieldModeController:
@@ -45,12 +45,12 @@ def test_starts_restrictive_until_plc_state_known() -> None:
 def test_wide_requested_first_cap_rises_after_confirmation() -> None:
     """Hizli bolgede once genis mod istenir; tavan PLC onayindan sonra yukselir."""
     controller = make_controller('normal')
-    decision = controller.step(1.0, make_inputs('normal', wide=True))
+    decision = controller.step(1.0, make_inputs('normal', wide=True, speed=0.35))
     assert decision.requested is FieldMode.WIDE
     assert decision.linear_cap_mps == CONFIG.normal_speed_mps
-    decision = controller.step(1.1, make_inputs('switching', wide=True))
+    decision = controller.step(1.1, make_inputs('switching', wide=True, speed=0.35))
     assert decision.linear_cap_mps == CONFIG.normal_speed_mps
-    decision = controller.step(2.2, make_inputs('wide', wide=True))
+    decision = controller.step(2.2, make_inputs('wide', wide=True, speed=0.35))
     assert decision.confirmed is FieldMode.WIDE and decision.linear_cap_mps == 0.60
 
 
@@ -136,3 +136,58 @@ def test_point_in_polygon() -> None:
     assert not is_point_in_polygon(3.0, 1.0, square)
     assert is_in_any_polygon(1.0, 1.0, [[[5, 5], [6, 5], [6, 6]], square])
     assert not is_in_any_polygon(9.0, 9.0, [square])
+
+
+def test_wide_needs_speed_even_in_fast_zone() -> None:
+    """Hizli bolgede yavas ya da duran robot genis alan istemez."""
+    controller = make_controller('normal')
+    for time_s, speed in ((1.0, 0.0), (2.0, 0.15), (3.0, 0.29)):
+        decision = controller.step(time_s, make_inputs(wide=True, speed=speed))
+        assert decision.requested is FieldMode.NORMAL
+
+
+def test_wide_needs_straight_driving() -> None:
+    """Hizli ama donen robot genis alan istemez."""
+    controller = make_controller('normal')
+    decision = controller.step(1.0, make_inputs(wide=True, speed=0.38, omega=0.3))
+    assert decision.requested is FieldMode.NORMAL
+    decision = controller.step(2.0, make_inputs(wide=True, speed=0.38, omega=0.05))
+    assert decision.requested is FieldMode.WIDE
+
+
+def test_wide_entry_waits_for_delay_and_resets_when_interrupted() -> None:
+    """Giris kosullari sure boyunca kesintisiz saglanmali; kesilirse sayac sifirlanir."""
+    controller = FieldModeController(FieldModeConfig(wide_enter_delay_s=1.0))
+    controller.step(0.0, make_inputs('normal'))
+    fast = make_inputs(wide=True, speed=0.35)
+    assert controller.step(1.0, fast).requested is FieldMode.NORMAL
+    controller.step(1.5, make_inputs(wide=True, speed=0.1))
+    assert controller.step(2.0, fast).requested is FieldMode.NORMAL
+    assert controller.step(2.9, fast).requested is FieldMode.NORMAL
+    assert controller.step(3.0, fast).requested is FieldMode.WIDE
+
+
+def test_wide_has_hysteresis_and_drops_when_turning_or_slow() -> None:
+    """Genis modda cikis esikleri gevsektir; asilinca tavan duser ve alan kuculur."""
+    controller = make_controller('wide')
+    controller.step(1.0, make_inputs('wide', wide=True, speed=0.35))
+    kept = controller.step(2.0, make_inputs('wide', wide=True, speed=0.27, omega=0.15))
+    assert kept.requested is FieldMode.WIDE and kept.linear_cap_mps == 0.60
+    turning = controller.step(3.0, make_inputs('wide', wide=True, speed=0.35, omega=0.4))
+    assert turning.requested is FieldMode.NORMAL and turning.linear_cap_mps == 0.40
+    controller = make_controller('wide')
+    controller.step(1.0, make_inputs('wide', wide=True, speed=0.35))
+    slow = controller.step(2.0, make_inputs('wide', wide=True, speed=0.1))
+    assert slow.requested is FieldMode.NORMAL
+
+
+def test_pivot_in_fast_zone_stays_pivot_then_normal_until_fast_again() -> None:
+    """Hizli bolgede pivot sonrasi robot hizlanmadan genis alana donulmez."""
+    controller = make_controller('normal')
+    controller.step(1.0, make_inputs(pivot=True, wide=True))
+    pivot = controller.step(2.2, make_inputs('pivot', pivot=True, wide=True, omega=0.5))
+    assert pivot.requested is FieldMode.PIVOT
+    after = controller.step(4.0, make_inputs('pivot', wide=True, speed=0.0))
+    assert after.requested is FieldMode.NORMAL
+    start = controller.step(5.5, make_inputs('normal', wide=True, speed=0.1))
+    assert start.requested is FieldMode.NORMAL

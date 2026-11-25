@@ -144,11 +144,21 @@ Mod değerleri (PLC register 0):
 
 Ön koşul: Editörde `role: fast` bir bölge çizip yayınla. Bölge uzun ve düz bir koridorda olsun.
 
+Geniş mod yalnız şu dört koşul birlikte sağlanınca açılır:
+- robot hızlı bölgede,
+- hız en az 0.30 m/s,
+- dönüş hızı en fazla 0.10 rad/s,
+- bu durum 1 saniye boyunca kesintisiz.
+
+Hız 0.25'in altına inerse ya da dönüş 0.20'yi geçerse alan normale döner.
+
 | # | Ne yap | Ne görmelisin | ✔ |
 |---|---|---|---|
-| 19.13 | Önce 0.50 m/s ile dene. Bölgeye giden bir hedef ver. | Bölgeye girince önce alan `WIDE` olur. Sonra hız tavanı yükselir. | |
+| 19.13 | Önce 0.50 m/s ile dene. Bölgeye giden bir hedef ver. | Robot hızlanıp düz giderken yaklaşık 1 sn sonra alan `WIDE` olur. Sonra hız tavanı yükselir. | |
 | 19.14 | Hızı yavaş yavaş 0.60'a çıkar. | Robot 0.60 m/s'ye çıkar. Sarsıntı yok. | |
 | 19.15 | Bölgeden çık. | Önce tavan 0.40'a düşer. Hız inince alan `NORMAL` olur. | |
+| 19.15b | Hızlı bölgede dur, yerinde dön, yavaş ilerle. | Alan `WIDE` olmaz. Dönüşte `PIVOT`, yavaşken `NORMAL`. | |
+| 19.15c | Hızlı bölgede viraj al. | Dönüş belirginleşince alan `NORMAL`'e döner. Sık sık gidip gelmemeli. | |
 | 19.16 | Bölgede ani engel çıkar (kutuyu kaydır). | Monitör durdurur. **Fren mesafesini ölç** (metre). | |
 | 19.17 | Gamepad ile test et: L2 boost. | Hız en fazla 0.60 m/s olur. | |
 

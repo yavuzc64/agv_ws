@@ -16,7 +16,9 @@
 
 Manager tek karar noktasidir. Mod su kurallarla secilir:
   - Pivot istegi (monitor yerinde donus komutu gordu) ve dogrusal hiz ~0 ise PIVOT.
-  - Gorev FollowPath ile ilerliyor ve robot hizli bolgedeyse WIDE, aksi halde NORMAL.
+  - Genis mod yalniz hizli VE duz giderken secilir: gorev FollowPath ile ilerliyor, robot hizli
+    bolgede, dogrusal hiz esigin ustunde ve donus hizi kucuk (histerezisli, giriste kisa bekleme).
+    Yavasken, donerken ya da bolge disinda NORMAL.
   - PLC'ye ulasilamiyor ya da geri okuma tutmuyorsa (FAULT) en kisitlayici davranis: mod NORMAL
     istenir, genis mod ve yuksek hiz kullanilmaz.
 Siralama kurallari: hizlanmadan once genis moda gecilir (tavan onaydan sonra yukselir); alan
@@ -27,7 +29,7 @@ Kaynak: docs/CustomNav/PLAN.md Faz 19.
 
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import List, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 PLC_STATE_FAULT_PREFIX = 'fault'
 PLC_STATE_SWITCHING = 'switching'
@@ -59,6 +61,12 @@ class FieldModeConfig:
         pivot_max_s: Pivot modunun en uzun suresi; dolarsa normale donulur [s].
         speed_tolerance_mps: Alan kuculmeden once hizin normal tavanin ne kadar ustunde
             olabilecegi [m/s].
+        wide_enter_speed_mps: Genis moda girmek icin en az dogrusal hiz [m/s]; normal tavandan
+            kucuk olmali (normal modda hiz tavani asilamaz).
+        wide_exit_speed_mps: Genis moddan cikilan dogrusal hiz [m/s].
+        wide_enter_omega_rad_s: Genis moda girerken en buyuk donus hizi [rad/s].
+        wide_exit_omega_rad_s: Genis moddan cikilan donus hizi [rad/s].
+        wide_enter_delay_s: Giris kosullari bu kadar kesintisiz saglanmali [s].
     """
 
     normal_speed_mps: float = 0.40
@@ -68,6 +76,11 @@ class FieldModeConfig:
     pivot_release_s: float = 1.0
     pivot_max_s: float = 30.0
     speed_tolerance_mps: float = 0.03
+    wide_enter_speed_mps: float = 0.30
+    wide_exit_speed_mps: float = 0.25
+    wide_enter_omega_rad_s: float = 0.10
+    wide_exit_omega_rad_s: float = 0.20
+    wide_enter_delay_s: float = 1.0
 
 
 @dataclass
@@ -77,9 +90,10 @@ class FieldInputs:
     Attributes:
         plc_state: plc_driver durumu: normal, wide, pivot, switching, fault:<neden>; bos = yok.
         pivot_requested: Monitor yerinde donus komutu goruyor.
-        wants_wide: Gorev hizli bolgede FollowPath ile ilerliyor.
+        wants_wide: Gorev hizli bolgede FollowPath ile ilerliyor (hiz kosulu ayrica bakilir).
         linear_speed_mps: Olculen dogrusal hiz buyuklugu [m/s].
         is_navigating: Sistem modu NAVIGATING ya da RECOVERING (aksi halde yalniz NORMAL).
+        angular_speed_rad_s: Olculen donus hizi [rad/s].
     """
 
     plc_state: str
@@ -87,6 +101,7 @@ class FieldInputs:
     wants_wide: bool
     linear_speed_mps: float
     is_navigating: bool
+    angular_speed_rad_s: float = 0.0
 
 
 @dataclass
@@ -123,6 +138,7 @@ class FieldModeController:
         self._pivot_started_s = float('-inf')
         self._pivot_locked = False
         self._wide_wanted = False
+        self._fast_since_s: Optional[float] = None
 
     def step(self, now_s: float, inputs: FieldInputs) -> FieldDecision:
         """Girdilerden istenen modu, onayli modu ve hiz tavanini hesaplar.
@@ -179,9 +195,38 @@ class FieldModeController:
             return FieldMode.NORMAL, 'pivot modu zaman asimi'
         if self._wants_pivot_mode(now_s, inputs):
             return FieldMode.PIVOT, 'yerinde donus'
-        if inputs.wants_wide and self.config.wide_enabled:
-            return FieldMode.WIDE, 'hizli bolgede duz yol'
+        if self._is_fast_and_straight(now_s, inputs):
+            return FieldMode.WIDE, 'hizli bolgede duz ve hizli surus'
         return FieldMode.NORMAL, 'normal surus'
+
+    def _is_fast_and_straight(self, now_s: float, inputs: FieldInputs) -> bool:
+        """Genis mod kosulu: hizli bolgede, yeterince hizli ve duz surus.
+
+        Genis modda iken cikis esikleri (daha gevsek) kullanilir; girerken kosullar
+        wide_enter_delay_s boyunca saglanmalidir, boylece her viraj ve kalkis alani degistirmez.
+
+        Args:
+            now_s: Tekduze saat [s].
+            inputs: Bu adimin girdileri.
+
+        Returns:
+            Genis mod isteniyorsa True.
+        """
+        config = self.config
+        is_wide = self.requested is FieldMode.WIDE
+        min_speed = config.wide_exit_speed_mps if is_wide else config.wide_enter_speed_mps
+        max_omega = config.wide_exit_omega_rad_s if is_wide else config.wide_enter_omega_rad_s
+        is_met = (config.wide_enabled and inputs.wants_wide
+                  and inputs.linear_speed_mps >= min_speed
+                  and abs(inputs.angular_speed_rad_s) <= max_omega)
+        if not is_met:
+            self._fast_since_s = None
+            return False
+        if is_wide:
+            return True
+        if self._fast_since_s is None:
+            self._fast_since_s = now_s
+        return now_s - self._fast_since_s >= config.wide_enter_delay_s
 
     def _is_pivot_timed_out(self, now_s: float) -> bool:
         """Pivot modu pivot_max_s'den uzun surdu mu.

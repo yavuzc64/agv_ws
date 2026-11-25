@@ -133,7 +133,7 @@ PLC'ye her yazımdan önce sorulur. Motorlu adımlarda hız ve e-stop hazırlı�
 | 4.3.2 | Gerçek yığın: hedefe giderken yerinde dönüş gereken bir hedef (0.40 m/s, e-stop elde) | `/agv_manager/field_mode` pivot; dönüş ~1.3 s gecikmeyle başlar; pivot bitince 1 s içinde normal; dönerken ve sonrasında BOXED_IN yok (`pivot_stall_time` 3 s) | |
 | 4.3.3 | Pivot modunda iken ileri komut (örn. hedef iptal sonrası yeni hedef) | monitör ilerlemeyi mod normale dönene kadar tutar | |
 | 4.3.4 | PLC ağ kablosunu çek (motor gücü kapalı) | mod fault, tavan normal, geniş mod yok; pivot yine yapılır (alan normal); takılma yok | |
-| 4.3.5 | Editörde `role: fast` bölge çiz, yayınla, reload; hızlı bölgede duz yol (0.40 → 0.60 m/s, e-stop elde, ilk deneme 0.50) | bölgeye girince önce geniş mod, onaydan sonra tavan 0.60; çıkışta önce tavan 0.40, hız inince normal; fren mesafesi ölçülür | |
+| 4.3.5 | Editörde `role: fast` bölge çiz, yayınla, reload; hızlı bölgede duz yol (0.40 → 0.60 m/s, e-stop elde, ilk deneme 0.50) | yalnız bölgede, hız ≥ 0.30, dönüş ≤ 0.10 rad/s ve 1 s sonra geniş mod; onaydan sonra tavan 0.60; yavaşlayınca, dönünce ya da çıkınca önce tavan 0.40, hız inince normal; fren mesafesi ölçülür | |
 
 ## v4 Faz 20: Web konsolu (SAHA 4.4)
 
