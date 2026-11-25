@@ -1,0 +1,26 @@
+version: 1
+map_id: zemin
+floor: '0'
+source:
+  editor_map: zemin
+  revision: r0003
+bundle_sha: bdac2a4bf5dea96b3a9fa177a1600b6b863edfc7d0d41c38391c3a3652ad1d7b
+files:
+  addresses.yaml: 3bfc9b2d8bfea8e3ce48388462b05db9cd24d60800773a992bcefef38ed4f18c
+  gates.yaml: 9f64f7c3007c0adabd2f18d2f5bf7853267026a04c3621824e2e1c203ac28dae
+  keepout.pgm: 55b4048e45a73d37dcfaf0798cc4e67681a641a4b5ab598b2ddd7ba11195d5be
+  keepout.yaml: 1c4c699f91afab3462708204a26c6113adb0bc8bc9c79c71d8c7be6db536a07c
+  map.pgm: 74401d7b7332444075d644fb73d063481b0d75caeb69950ba486812440afb1a9
+  map.yaml: 4101379cee21ceb888fd58e53087e61b7d7406c3f7db87b267e1850be98ba7a0
+  speed.pgm: 56133b230cd0219ff196bee44b02baec0323ce962bc8a979636915fcfc9dbc60
+  speed.yaml: 5fb273ddc199afe597327cedda081d21d343ea983c2c103b84136373674c8447
+  zones.yaml: f812fb3de2f79fd99cea61a4dda0e4fddcb23d07880e7dba8413f0734f3714fa
+roles:
+  keepout:
+  - girilmez_bolge
+  - masa2
+  speed:
+  - yavas_bolge
+  fast:
+  - guvenli_bolge
+  gate: []

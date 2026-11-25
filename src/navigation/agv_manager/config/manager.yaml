@@ -10,7 +10,7 @@ agv_manager:
     groups: ["drive", "lidar", "camera_imu", "description", "localization", "navigation", "detour"]
 
     # Etkin harita: yayinlanmis paket maps_root/<map_id>/ (navigasyonun tek harita kaynagi).
-    map_id: "deneme_4_temiz"
+    map_id: "zemin"
     maps_root: "~/agv_ws/maps/nav"
 
     # Hokuyo alan modu (Faz 19): PLC holding register 0 (plc.yaml). Manager tek karar noktasidir.
