@@ -55,7 +55,7 @@ from agv_nav_msgs.srv import GoToAddress, SetMonitorProfile
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav2_msgs.action import ComputePathToPose, FollowPath, NavigateToPose
-from nav2_msgs.srv import ManageLifecycleNodes
+from nav2_msgs.srv import ClearEntireCostmap, ManageLifecycleNodes
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from navigation.core.map_bundle import (
     BundleError, find_address, load_bundle, MapBundle)
@@ -526,6 +526,8 @@ class ManagerNode(Node):
         self.create_service(Trigger, '~/acknowledge', self.on_acknowledge)
         self.create_service(Trigger, '~/cancel', self.on_cancel)
         self.create_service(SetBool, '~/hold', self.on_hold)
+        self.local_clear_client = self.create_client(
+            ClearEntireCostmap, '/local_costmap/clear_entirely_local_costmap')
         self.create_service(SetBool, '~/recovery_test_mode', self.on_recovery_test_mode)
         self.create_service(Trigger, '~/reload_map', self.on_reload_map)
         self.create_service(GoToAddress, '~/go_to_address', self.on_go_to_address)
@@ -1016,6 +1018,7 @@ class ManagerNode(Node):
             self.dispatch(Event.FOLLOW_FAILED)
             return
         self.active_path_pub.publish(self.path)
+        self.clear_local_costmap()
         request = FollowPath.Goal(
             path=self.path, controller_id=self.controller_id,
             goal_checker_id=self.goal_checker_id,
@@ -1024,6 +1027,15 @@ class ManagerNode(Node):
         self.follow_handle = None
         self.follow_client.send_goal_async(request).add_done_callback(
             lambda future: self._on_follow_accepted(future, sequence))
+
+    def clear_local_costmap(self) -> None:
+        """Local costmap'i temizler; keepout filtresi guncel pozla sonraki dongude yeniden yazar.
+
+        Local costmap'te temizleyen katman yoktur: konum duzeltilince eski pozla yazilmis yasak
+        hucreler kalir ve robot bos yerde tikali sayilir (saha 2026-11-25).
+        """
+        if self.local_clear_client.service_is_ready():
+            self.local_clear_client.call_async(ClearEntireCostmap.Request())
 
     def _on_follow_accepted(self, future: Future, sequence: int) -> None:
         """Kabul edilen FollowPath tutamacini saklar; gorev degistiyse hemen iptal eder.

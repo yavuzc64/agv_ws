@@ -47,6 +47,8 @@ using agv_nav_core::Twist2D;
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
 constexpr double kSameGoalTolerance_m = 0.01;
 constexpr double kMotionEpsilon = 1e-4;
+/** Tikanma sayaci ancak komut bu kadar kesintisiz serbest kalinca sifirlanir [s]. */
+constexpr double kBlockedResetTime_s = 0.5;
 
 /** Quaternion'dan z ekseni etrafindaki donmeyi (yaw) cikarir [rad]. */
 double extractYaw(const geometry_msgs::msg::Quaternion & q)
@@ -385,10 +387,20 @@ Twist2D AgvController::guardAgainstCostmap(const Twist2D & command, const StepCo
 {
   const bool is_moving = std::abs(command.linear_mps) > kMotionEpsilon ||
     std::abs(command.angular_rad_s) > kMotionEpsilon;
-  if (!is_moving || !isArcBlocked(command, context.costmap_pose)) {
+  if (!is_moving) {
     blocked_elapsed_s_ = 0.0;
     return command;
   }
+  if (!isArcBlocked(command, context.costmap_pose)) {
+    // Tek serbest adim sayaci sifirlamaz: kucuk komut serbest, ivmelenen bir sonraki komut tikali
+    // olabilir; sayac sifirlanirsa robot hata vermeden yerinde kalir (saha 2026-11-25).
+    free_elapsed_s_ += control_period_s_;
+    if (free_elapsed_s_ >= kBlockedResetTime_s) {
+      blocked_elapsed_s_ = 0.0;
+    }
+    return command;
+  }
+  free_elapsed_s_ = 0.0;
   blocked_elapsed_s_ += control_period_s_;
   if (blocked_elapsed_s_ > params_.blocked_timeout_s) {
     blocked_elapsed_s_ = 0.0;

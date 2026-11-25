@@ -121,6 +121,7 @@ private:
   rclcpp::Subscription<agv_nav_msgs::msg::FieldMode>::SharedPtr field_mode_sub_;  /**< Alan modu. */
   double control_period_s_{0.05};                   /**< Kontrol periyodu [s]. */
   double blocked_elapsed_s_{0.0};                   /**< Yolun tikali kaldigi sure [s]. */
+  double free_elapsed_s_{0.0};                      /**< Komutun kesintisiz serbest suresi [s]. */
   bool needs_reset_{true};                          /**< Yeni yolda durum sifirlanacak. */
   double pivot_stall_elapsed_s_{0.0};               /**< Pivota ragmen donmeme suresi [s]. */
   /** Zorlanan pivot yonu: 0 kisa yol, +1 sola, -1 saga (uzun yol). */
