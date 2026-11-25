@@ -36,3 +36,17 @@ def test_back_search_finds_pose_lost_behind_the_estimate() -> None:
     assert near.ratio < back.ratio
     assert abs(back.x_m - true_x) < 0.15
     assert back.ratio > 0.9
+
+
+def test_search_never_places_robot_in_wall_or_unknown() -> None:
+    """En iyi uyum duvar dibinde ya da bilinmeyen alandaysa o poz secilmez."""
+    grid = np.zeros((80, 120), dtype=np.int16)
+    grid[:, 60] = 100
+    grid[:, 61:] = -1
+    matcher = OccupancyMatcher(grid.ravel(), 120, 80, 0.05, 0.0, 0.0, 0.05)
+    points = np.column_stack((np.full(40, 1.0), np.linspace(-1.0, 1.0, 40)))
+    # Taramayi duvara tam oturtan merkez x = 2.0 m; x = 4.0 m (bilinmeyen alan) aday olamaz.
+    inside = search_best_pose(matcher, points, 2.3, 2.0, 0.0, SearchWindow())
+    assert abs(inside.x_m - 2.0) < 0.1 and matcher.can_stand(inside.x_m, inside.y_m)
+    outside = search_best_pose(matcher, points, 4.5, 2.0, 0.0, SearchWindow())
+    assert outside.ratio == 0.0 and outside.x_m == 4.5

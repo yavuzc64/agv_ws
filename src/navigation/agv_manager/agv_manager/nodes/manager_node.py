@@ -349,7 +349,13 @@ class ManagerNode(Node):
                       'Motor gucu uzun sure kesikken kapatilan gruplar, kapatma sirasiyla')
         self._declare('relocalize_enabled', True,
                       'Yeniden plandan once robot dururken konumu kontrol et ve duzelt')
-        self._declare('loc_min_match', 0.4, 'Durgun kontrolde konum dogru sayilan tarama uyumu')
+        self._declare('relocalize_wall_clearance_m', 0.25,
+                      'Aranan pozun duvara en az uzakligi [m]')
+        self._declare('relocalize_jump_m', 0.3, 'Bundan uzak duzeltme sicrama sayilir [m]')
+        self._declare('relocalize_jump_min_match', 0.55, 'Sicrama icin gereken en az uyum')
+        self._declare('odom_hold_in_follow', False,
+                      'Normal suruste patinajda teker hizini tut (yanlis alarm konumu bozar)')
+        self._declare('loc_min_match', 0.25, 'Durgun kontrolde konum dogru sayilan tarama uyumu')
         self._declare('loc_check_timeout_s', 3.0,
                       'Robotun durmasi ve AMCL guncellemesi icin en uzun bekleme [s]')
         self._declare('loc_stationary_linear', 0.01, 'Durmus sayilan teker ileri hizi [m/s]')
@@ -1438,7 +1444,8 @@ class ManagerNode(Node):
         info = message.info
         self.matcher = OccupancyMatcher(
             message.data, info.width, info.height, info.resolution, info.origin.position.x,
-            info.origin.position.y, self._value('pose_match_tolerance_m'))
+            info.origin.position.y, self._value('pose_match_tolerance_m'),
+            self._value('relocalize_wall_clearance_m'))
 
     def _check_saved_pose(self, saved: Optional[SavedPose]) -> tuple:
         """Kayitli pozun yasina, haritasina ve taramanin haritaya uyumuna bakar.
@@ -1481,7 +1488,7 @@ class ManagerNode(Node):
             self.is_pose_searched = True
             best = search_best_pose(self.matcher, points, saved.x_m, saved.y_m, saved.yaw_rad,
                                     self.search_window)
-            if best.ratio >= self._value('loc_min_match'):
+            if best.ratio >= self._required_match(best.x_m - saved.x_m, best.y_m - saved.y_m):
                 self.searched_pose = SavedPose(
                     saved.map_file, best.x_m, best.y_m, best.yaw_rad, saved.stamp_s)
             self.get_logger().warning(
@@ -1693,6 +1700,20 @@ class ManagerNode(Node):
                                      scan.range_min, scan.range_max, self.lidar_mount)
         return self.matcher.match_ratio(points, *estimate), points, estimate
 
+    def _required_match(self, dx_m: float, dy_m: float) -> float:
+        """Bulunan pozun kabulu icin gereken uyum: uzaga atlama daha guclu kanit ister.
+
+        Args:
+            dx_m: Tahmine gore x farki [m].
+            dy_m: Tahmine gore y farki [m].
+
+        Returns:
+            En az uyum orani.
+        """
+        if math.hypot(dx_m, dy_m) > self._value('relocalize_jump_m'):
+            return self._value('relocalize_jump_min_match')
+        return self._value('loc_min_match')
+
     def _search_and_publish(self, measurement: tuple) -> bool:
         """Tahmin cevresinde en iyi pozu arar; uyumu yeterince artiriyorsa AMCL'ye verir.
 
@@ -1705,12 +1726,14 @@ class ManagerNode(Node):
         ratio, points, (x_m, y_m, yaw_rad) = measurement
         # Patinajda teker odometrisi ileri kacar: yakin cevrede bulunamazsa geride aranir.
         windows = [self.search_window]
-        if self.back_window.back_range_m > 0.0:
+        # Uyum zaten yeterliyken uzak geri arama yapilmaz: benzer bir yere atlayabilir.
+        if self.back_window.back_range_m > 0.0 and ratio < self._value('loc_min_match'):
             windows.append(self.back_window)
         for window in windows:
             best = search_best_pose(self.matcher, points, x_m, y_m, yaw_rad, window)
             # Kazanc sarti, tahmin zaten iyiyken gurultuden kaynaklanan kucuk atlamalari onler.
-            is_better = (best.ratio >= self._value('loc_min_match')
+            required = self._required_match(best.x_m - x_m, best.y_m - y_m)
+            is_better = (best.ratio >= required
                          and best.ratio >= ratio + self._value('relocalize_min_gain'))
             if is_better:
                 break
@@ -1718,7 +1741,7 @@ class ManagerNode(Node):
             f'yerel arama: uyum %{ratio * 100:.0f} -> %{best.ratio * 100:.0f} '
             f'(dx={best.x_m - x_m:+.2f}, dy={best.y_m - y_m:+.2f}, '
             f'dyaw={math.degrees(best.yaw_rad - yaw_rad):+.0f} derece)'
-            + ('; poz verildi' if is_better else '; yetersiz'))
+            + ('; poz verildi' if is_better else '; poz degismedi'))
         if is_better:
             change = f'%{ratio * 100:.0f} -> %{best.ratio * 100:.0f}'
             self.operator.decide('recovery', f'konum duzeltildi: uyum {change}')
@@ -2005,8 +2028,8 @@ class ManagerNode(Node):
     def _publish_odom_hold(self, sample: HealthSample) -> None:
         """Teker odometrisi yaniltiyorsa EKF'nin teker ileri hizini tutmasini ister.
 
-        Tarama ile olculen patinaj (iki teker) her modda tutulur; takilma ve tek teker artiklari
-        yalniz kurtarma surerken (normal suruste yanlis alarm odometriyi bozmasin).
+        Yalniz kurtarma surerken; odom_hold_in_follow aciksa tarama ile olculen iki teker
+        patinaji normal suruste de tutulur.
 
         Args:
             sample: Taze motion_health olcumu (yoksa bos).
@@ -2015,6 +2038,8 @@ class ManagerNode(Node):
                          or (self.task.state is TaskState.RELOCALIZE
                              and self.task.is_relocalize_turning))
         if not is_recovering:
+            if not self._value('odom_hold_in_follow'):
+                return
             sample = replace(sample, classification=sample.classification & CLASS_SLIP_BOTH)
         if is_wheel_untrusted(
                 sample, self._value('slip_linear_min'), self._value('slip_yaw_min')):

@@ -48,11 +48,35 @@ class LidarMount:
     upside_down: bool
 
 
+def _dilate(mask: np.ndarray, radius: int) -> np.ndarray:
+    """Maskeyi hucre cinsinden yaricap kadar (daire) genisletir.
+
+    Args:
+        mask: (yukseklik, genislik) bool dizi.
+        radius: Yaricap [hucre]; 0 ya da negatif genisletmez.
+
+    Returns:
+        Genisletilmis kopya.
+    """
+    height, width = mask.shape
+    dilated = mask.copy()
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            if dx * dx + dy * dy > radius * radius:
+                continue
+            shifted = np.zeros_like(mask)
+            shifted[max(dy, 0):height + min(dy, 0), max(dx, 0):width + min(dx, 0)] = \
+                mask[max(-dy, 0):height + min(-dy, 0), max(-dx, 0):width + min(-dx, 0)]
+            dilated |= shifted
+    return dilated
+
+
 class OccupancyMatcher:
     """Haritanin dolu hucrelerini toleransla genisletip tutar; poz basina uyum orani verir."""
 
     def __init__(self, data, width: int, height: int, resolution_m: float,
-                 origin_x_m: float, origin_y_m: float, tolerance_m: float) -> None:
+                 origin_x_m: float, origin_y_m: float, tolerance_m: float,
+                 clearance_m: float = 0.25) -> None:
         """Genisletilmis doluluk maskesini kurar.
 
         Args:
@@ -63,20 +87,14 @@ class OccupancyMatcher:
             origin_x_m: Harita kokeni x [m] (koken yonu 0 kabul edilir).
             origin_y_m: Harita kokeni y [m].
             tolerance_m: Noktanin dolu hucreye en fazla uzakligi [m].
+            clearance_m: Robot merkezinin dolu hucreye en az uzakligi; daha yakin ya da bos
+                olmayan hucre poz adayi olamaz [m].
         """
         grid = np.asarray(data, dtype=np.int16).reshape(height, width)
         occupied = grid >= OCCUPIED_THRESHOLD
-        radius = max(0, int(math.ceil(tolerance_m / resolution_m)))
-        dilated = occupied.copy()
-        for dy in range(-radius, radius + 1):
-            for dx in range(-radius, radius + 1):
-                if dx * dx + dy * dy > radius * radius:
-                    continue
-                shifted = np.zeros_like(occupied)
-                shifted[max(dy, 0):height + min(dy, 0), max(dx, 0):width + min(dx, 0)] = \
-                    occupied[max(-dy, 0):height + min(-dy, 0), max(-dx, 0):width + min(-dx, 0)]
-                dilated |= shifted
-        self.near_occupied = dilated
+        self.near_occupied = _dilate(occupied, int(math.ceil(tolerance_m / resolution_m)))
+        is_free = (grid >= 0) & (grid < OCCUPIED_THRESHOLD)
+        self.standable = is_free & ~_dilate(occupied, int(math.ceil(clearance_m / resolution_m)))
         self.resolution_m = resolution_m
         self.origin = (origin_x_m, origin_y_m)
 
@@ -110,12 +128,38 @@ class OccupancyMatcher:
         Returns:
             Ayni sekilde bool dizi; harita disi False.
         """
+        return self._lookup(self.near_occupied, world_x, world_y)
+
+    def can_stand(self, world_x: np.ndarray, world_y: np.ndarray) -> np.ndarray:
+        """Robot merkezi bu noktalarda olabilir mi: haritanin bos alani ve duvardan uzak.
+
+        Args:
+            world_x: x [m] (map); herhangi bir sekil.
+            world_y: y [m] (map); world_x ile ayni sekil.
+
+        Returns:
+            Ayni sekilde bool dizi; harita disi False.
+        """
+        return self._lookup(self.standable, world_x, world_y)
+
+    def _lookup(self, mask: np.ndarray, world_x: np.ndarray,
+                world_y: np.ndarray) -> np.ndarray:
+        """Maskeyi harita noktalarinda okur.
+
+        Args:
+            mask: Hucre maskesi.
+            world_x: x [m] (map).
+            world_y: y [m] (map).
+
+        Returns:
+            Maske degerleri; harita disi False.
+        """
         col = np.floor((world_x - self.origin[0]) / self.resolution_m).astype(int)
         row = np.floor((world_y - self.origin[1]) / self.resolution_m).astype(int)
-        height, width = self.near_occupied.shape
+        height, width = mask.shape
         inside = (col >= 0) & (col < width) & (row >= 0) & (row < height)
         result = np.zeros(np.shape(world_x), dtype=bool)
-        result[inside] = self.near_occupied[row[inside], col[inside]]
+        result[inside] = mask[row[inside], col[inside]]
         return result
 
 
@@ -207,7 +251,12 @@ def search_best_pose(matcher: OccupancyMatcher, points_base: np.ndarray, x_m: fl
     # edilerek mesafeye cevrilir.
     displacement = (offset_x[None, :] ** 2 + offset_y[None, :] ** 2
                     + yaw_offsets[:, None] ** 2)
-    candidates = ratios >= ratios.max() - window.tie_tolerance
+    # Harita disina, bilinmeyen alana ya da duvarin icine poz verilmez.
+    allowed = matcher.can_stand(x_m + offset_x, y_m + offset_y)
+    if not allowed.any():
+        return PoseMatch(0.0, x_m, y_m, yaw_rad)
+    ratios = np.where(allowed[None, :], ratios, -1.0)
+    candidates = (ratios >= ratios.max() - window.tie_tolerance) & allowed[None, :]
     yaw_index, xy_index = np.unravel_index(
         np.argmin(np.where(candidates, displacement, np.inf)), ratios.shape)
     return PoseMatch(float(ratios[yaw_index, xy_index]), x_m + float(offset_x[xy_index]),

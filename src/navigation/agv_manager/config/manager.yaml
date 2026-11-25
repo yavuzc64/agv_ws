@@ -215,7 +215,15 @@ agv_manager:
     # her adimdan sonra durup yeniden aranir (en fazla max_relocalize_turns). Duzelince yeniden plan,
     # duzelmezse yardim. /scan'e yalniz bu kontrol ve acilistaki poz kontrolu sirasinda abone olunur.
     relocalize_enabled: true
-    loc_min_match: 0.4                         # TAHMIN; sahada dogru pozdaki tipik uyum gunlukten okunur
+    # Saha 2026-11-25 (haritada olmayan esyalar): dogru pozda uyum %30-66 olculdu; arama %42-48 uyumla
+    # duvarin icine ve harita disina atladi. Esik dusuruldu, uzaga atlama icin yuksek uyum istenir.
+    loc_min_match: 0.25                        # TAHMIN; altinda konum kayip sayilir
+    relocalize_jump_m: 0.3                     # [m] TAHMIN; bundan uzak duzeltme sicrama sayilir
+    relocalize_jump_min_match: 0.55            # TAHMIN; sicrama icin gereken en az uyum
+    relocalize_wall_clearance_m: 0.25          # [m] aranan poz bos alanda ve duvardan bu kadar uzakta olmali
+    # Normal suruste patinajda teker ileri hizini tutma: sahada surusun %7'sinde tetiklendi ve konumu
+    # geride birakir; yalniz kurtarma surerken tutulur.
+    odom_hold_in_follow: false
     loc_check_timeout_s: 3.0                   # [s] robot durmaz ya da AMCL yanit vermezse kontrol atlanir
     loc_stationary_linear: 0.01                # [m/s]
     loc_stationary_angular: 0.01               # [rad/s]
