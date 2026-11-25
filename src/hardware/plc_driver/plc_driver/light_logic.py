@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Isik komutu metnini kirmizi/yesil/mavi cikis durumlarina ceviren, ROS'suz mantik."""
+"""ROS'suz cikis mantigi: isik komutunu renk cikislarina cevirir, buzzer'i aralikli caldirir."""
 
 from typing import NamedTuple
 
@@ -61,3 +61,37 @@ def parse_light(text: str) -> Light:
                 f'bilinmeyen isik adi {token!r}; gecerli: red, green, blue, white, off '
                 f"('{TOKEN_SEPARATOR}' ile birlestirilir)")
     return Light(*(name in enabled for name in CHANNEL_NAMES))
+
+
+class BuzzerPulse:
+    """Istek surdukce buzzer'i sinirli sure caldirip susturur; kesintisiz otmesine izin vermez."""
+
+    def __init__(self, on_s: float, off_s: float) -> None:
+        """Calma ve susma surelerini alir.
+
+        Args:
+            on_s: Bir turda calma suresi [s].
+            off_s: Calmadan sonraki zorunlu susma [s].
+        """
+        self.on_s = on_s
+        self.period_s = on_s + off_s
+        self.start_s = None
+
+    def sample(self, is_requested: bool, now_s: float) -> bool:
+        """Bobinin o anki degerini verir.
+
+        Istek kesilip tur bitmeden yeniden gelirse yeni tur baslamaz; boylece sik mod degisimi
+        susma suresini atlatamaz.
+
+        Args:
+            is_requested: Buzzer isteniyor mu.
+            now_s: Monoton zaman [s].
+
+        Returns:
+            Buzzer calsin mi.
+        """
+        if not is_requested:
+            return False
+        if self.start_s is None or now_s - self.start_s >= self.period_s:
+            self.start_s = now_s
+        return now_s - self.start_s < self.on_s

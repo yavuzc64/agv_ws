@@ -14,7 +14,7 @@
 
 """light_logic birim testleri."""
 
-from plc_driver.light_logic import Light, parse_light
+from plc_driver.light_logic import BuzzerPulse, Light, parse_light
 import pytest
 
 
@@ -37,3 +37,22 @@ def test_parse_light_invalid(text: str) -> None:
     """Bos, bilinmeyen ya da off ile birlesen komut ValueError verir."""
     with pytest.raises(ValueError):
         parse_light(text)
+
+
+def test_buzzer_sounds_then_sleeps_while_requested() -> None:
+    """Istek surerken 3 s calar, 7 s susar, sonra yeni tura baslar."""
+    pulse = BuzzerPulse(3.0, 7.0)
+    samples = [pulse.sample(True, t) for t in (100.0, 102.9, 103.0, 109.9, 110.0, 112.9, 113.0)]
+    assert samples == [True, True, False, False, True, True, False]
+
+
+def test_buzzer_rerequest_cannot_skip_sleep() -> None:
+    """Istek kapanip hemen acilirsa susma suresi bitmeden yeniden calmaz."""
+    pulse = BuzzerPulse(3.0, 7.0)
+    assert pulse.sample(True, 0.0)
+    assert not pulse.sample(False, 1.0)
+    assert pulse.sample(True, 2.0)
+    assert not pulse.sample(True, 4.0)
+    assert not pulse.sample(False, 5.0)
+    assert not pulse.sample(True, 6.0)
+    assert pulse.sample(True, 10.0)

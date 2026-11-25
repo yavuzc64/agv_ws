@@ -71,12 +71,12 @@ def test_mode_is_written_once_and_confirmed(node: Tuple[PlcNode, FakeClient]) ->
     """Istenen mod yalniz degisince yazilir; geri okuma tutunca onayli durum olur."""
     plc, fake = node
     plc._sync_field_mode()
-    assert fake.writes == [3] and plc.field_state == 'normal'
+    assert fake.writes == [0] and plc.field_state == 'normal'
     plc._sync_field_mode()
-    assert fake.writes == [3]
+    assert fake.writes == [0]
     request(plc, 'wide')
     plc._sync_field_mode()
-    assert fake.writes == [3, 1] and plc.field_state == 'wide'
+    assert fake.writes == [0, 1] and plc.field_state == 'wide'
 
 
 def test_readback_mismatch_is_fault(node: Tuple[PlcNode, FakeClient]) -> None:
@@ -99,7 +99,7 @@ def test_write_failure_is_fault_and_retried(node: Tuple[PlcNode, FakeClient]) ->
     assert plc.field_state.startswith('fault:')
     fake.fail = False
     plc._sync_field_mode()
-    assert plc.field_state == 'normal' and fake.writes == [3]
+    assert plc.field_state == 'normal' and fake.writes == [0]
 
 
 def test_unknown_mode_is_ignored(node: Tuple[PlcNode, FakeClient]) -> None:

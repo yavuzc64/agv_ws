@@ -12,7 +12,8 @@ HIZLI BAŞLANGIÇ
 ARAYÜZ
   plc/light    std_msgs/String   giriş: red, green, blue, white (üçü), off; '+' ile birleşir (red+green)
   plc/buzzer   std_msgs/Bool     giriş: True = buzzer'a izin (yalnızca enable_buzzer: true iken yazılır)
-  plc/field_mode        String   giriş: pivot, normal, wide (Hokuyo alan modu; register 0: 2, 3, 1)
+                                      kesintisiz ötmez: 3 s çalar, 7 s susar (buzzer_on/off_time)
+  plc/field_mode        String   giriş: pivot, normal, wide (Hokuyo alan modu; register 0: 2, 0, 1)
   plc/field_mode_state  String   çıkış (transient_local): normal, wide, pivot, switching, fault:<neden>
   Modbus TCP   192.168.1.20:502  bobin 0 kırmızı, 1 yeşil, 2 mavi, 3 buzzer, 4 heartbeat
   parametreler bringup/config/plc.yaml
@@ -29,4 +30,4 @@ KISITLAR
   Komut gelmezse son ışık korunur; zaman aşımı yoktur.
   Alan modu yalnız değişince yazılır, geçiş süresinden (1 s) sonra geri okunur; uymazsa fault.
   Pivot istegi 5 s yenilenmezse sürücü normale döner (PLC'nin kendi zaman aşımı bilinmiyor).
-  Açılış ve kapanışta normal (3) yazılır. Pivot modunda PLC güvenlik alanı kapalıdır.
+  Açılış ve kapanışta normal (0) yazılır. Pivot modunda PLC güvenlik alanı kapalıdır.

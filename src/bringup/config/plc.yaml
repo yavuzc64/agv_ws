@@ -16,12 +16,15 @@ plc_driver:
     coil_blue: 2
     coil_buzzer: 3
     coil_heartbeat: 4            # held true every cycle as the "I am alive" signal
-    enable_buzzer: false         # old script had the buzzer write commented out
+    enable_buzzer: true          # user, 2026-11-25: sound in HELP and recovery (old script had it commented out)
+    buzzer_on_time: 3.0          # s, sounds this long while requested (user, 2026-11-25) ...
+    buzzer_off_time: 7.0         # s, ... then stays quiet this long before sounding again
     initial_light: green         # light shown from start until the first /plc/light message
-    # Hokuyo alan modu (holding register). Degerler sahada denendi (kullanici, 2026-11-23).
+    # Hokuyo alan modu (holding register). Sahada lidar alaniyla dogrulandi (kullanici, 2026-11-25):
+    # 0, 1, 2 lidar alanini secer; 3 ve 4 alani degistirmez, onceki alan kalir.
     field_mode_register: 0
     field_mode_value_pivot: 2    # alan kapali; PLC guvenligi yok, yalniz yazilimdaki monitor korur
-    field_mode_value_normal: 3   # yavas surus alani (~30 cm)
+    field_mode_value_normal: 0   # yavas surus alani (~30 cm)
     field_mode_value_wide: 1     # genis alan, hizli duz yol
     field_mode_readback: true    # yazilan deger 03 ile geri okunur; uymazsa fault
     field_mode_switch_time: 1.0  # s, Hokuyo gecisi (kullanici)

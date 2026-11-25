@@ -24,7 +24,7 @@ yenilenmezse kendiliginden normal moda doner.
 import time
 from typing import List, Union
 
-from plc_driver.light_logic import Light, parse_light
+from plc_driver.light_logic import BuzzerPulse, Light, parse_light
 from plc_driver.modbus_tcp import ModbusError, ModbusTcpClient
 from rcl_interfaces.msg import FloatingPointRange, IntegerRange, ParameterDescriptor
 import rclpy
@@ -74,6 +74,10 @@ class PlcNode(Node):
         # Eski betikte buzzer yazimi yorum satiriydi; PLC kendi sesini veriyor, bu yuzden kapali.
         self.buzzer_enabled = self._declare(
             'enable_buzzer', False, 'Buzzer bobinini yaz (eski betikte kapaliydi)')
+        # Kesintisiz otmez (kullanici, 2026-11-25): istek surdukce calar, susar, yine calar.
+        self.buzzer_pulse = BuzzerPulse(
+            self._declare('buzzer_on_time', 3.0, 'Buzzer calma suresi [s]', 0.1, 10.0),
+            self._declare('buzzer_off_time', 7.0, 'Calmadan sonraki susma [s]', 1.0, 600.0))
         self.light = parse_light(self._declare(
             'initial_light', 'green', 'Acilista isik: red, green, blue, white, off, red+green'))
         self.buzzer = False
@@ -146,7 +150,8 @@ class PlcNode(Node):
             self._set_field_state(f'{FAULT_PREFIX}PLC baglantisi yok')
             return
         try:
-            self._write_outputs(self.light, self.buzzer, heartbeat=True)
+            buzzer = self.buzzer_pulse.sample(self.buzzer, time.monotonic())
+            self._write_outputs(self.light, buzzer, heartbeat=True)
         except OSError as error:
             self.get_logger().warning(f'PLC yazimi basarisiz, baglanti kapatildi: {error}')
             return
@@ -157,11 +162,11 @@ class PlcNode(Node):
         self.field_register = self._declare(
             'field_mode_register', 0, 'Hokuyo alan modu holding register adresi',
             0, MAX_COIL_ADDRESS)
-        # Degerler sahada denendi (kullanici, 2026-11-23): 1 genis, 2 kapali (pivot), 3 yavas.
+        # Sahada lidar alaniyla dogrulandi (kullanici, 2026-11-25): 0 yavas, 1 genis, 2 pivot.
         self.field_values = {
             mode: self._declare(f'field_mode_value_{mode}', value,
                                 f'{mode} modu icin register degeri', 0, MAX_REGISTER_VALUE)
-            for mode, value in (('pivot', 2), ('normal', 3), ('wide', 1))}
+            for mode, value in (('pivot', 2), ('normal', 0), ('wide', 1))}
         self.field_readback = self._declare(
             'field_mode_readback', True, 'Yazilan modu 03 ile geri oku ve dogrula')
         # Hokuyo alan degisimi 1 s suruyor (kullanici); onay bu sure dolunca verilir.
