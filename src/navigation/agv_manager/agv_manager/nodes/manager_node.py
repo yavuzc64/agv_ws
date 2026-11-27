@@ -21,6 +21,7 @@ from dataclasses import replace
 import math
 import os
 import re
+import signal
 import time
 from typing import Dict, List, Optional
 
@@ -51,6 +52,7 @@ from agv_manager.core.system_fsm import (
 from agv_manager.nodes.detour_client import DetourClient
 from agv_manager.nodes.operator_api import OperatorApi, REASON_NAMES
 from agv_manager.nodes.process_runner import SubprocessRunner
+from agv_manager.nodes.leftover import find_conflicts
 from agv_nav_msgs.action import Recover
 from agv_nav_msgs.msg import (
     Address, AddressList, FieldMode as FieldModeMsg, ManagerState, MonitorState, MotionHealth)
@@ -145,7 +147,8 @@ class ManagerNode(Node):
         self._declare_parameters()
         self.bundle: Optional[MapBundle] = None
         self._load_bundle()
-        self.runner = SubprocessRunner()
+        self.runner = SubprocessRunner(
+            lambda text: self.get_logger().error(text))
         self.group_rules: Dict[str, dict] = {}
         self.supervisor = Supervisor(self._read_groups(), self.runner)
         self.task = NavTaskFsm(TaskConfig(
@@ -290,10 +293,30 @@ class ManagerNode(Node):
 
     def _declare(self, name: str, default, description: str) -> None:
         """Aciklamali bir parametre tanimlar.
+        self._refuse_leftovers()
 
         Args:
             name: Parametre adi.
             default: Varsayilan deger; tipi parametrenin tipini belirler.
+    def _refuse_leftovers(self) -> None:
+        """Gruplarin acacagi dugumlerden biri zaten calisiyorsa acilisi reddeder.
+
+        Raises:
+            RuntimeError: Cakisan surec varsa; pid ve komutlari gunluge yazilir.
+        """
+        names = [node for rules in self.group_rules.values() for node in rules['required_nodes']]
+        commands = [self.get_parameter(f'{name}.command').value for name in self.supervisor.names]
+        launches = [(words[2], words[3]) for words in commands
+                    if len(words) > 3 and words[:2] == ['ros2', 'launch']]
+        found = find_conflicts(names, launches, os.environ.get('ROS_DOMAIN_ID', '0'))
+        if not found:
+            return
+        for pid, command in found:
+            self.get_logger().fatal(f'cakisan surec: pid {pid}: {command[:160]}')
+        raise RuntimeError(
+            f'{len(found)} cakisan surec calisiyor (onceki oturum kapanmamis olabilir); sistem '
+            'acilmadi. Once bu surecleri kapatin.')
+
             description: ASCII Turkce aciklama.
         """
         self.declare_parameter(name, default, ParameterDescriptor(description=description))
@@ -2232,7 +2255,14 @@ def main(args: List[str] = None) -> None:
         args: Komut satiri argumanlari; None ise sys.argv.
     """
     rclpy.init(args=args)
-    node = ManagerNode()
+    try:
+        node = ManagerNode()
+    except RuntimeError as error:
+        rclpy.logging.get_logger('agv_manager').fatal(str(error))
+        rclpy.try_shutdown()
+        raise SystemExit(1) from error
+    # SSH baglantisi koparsa SIGHUP gelir: surecleri kapatarak cikilmalidir.
+    signal.signal(signal.SIGHUP, lambda *_: rclpy.try_shutdown())
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
@@ -2245,3 +2275,6 @@ def main(args: List[str] = None) -> None:
 
 if __name__ == '__main__':
     main()
+        # Ikinci bir Ctrl+C ya da launch'in SIGTERM'i kapatmayi yarida kesmemelidir.
+        for signal_number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(signal_number, signal.SIG_IGN)

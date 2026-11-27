@@ -43,7 +43,8 @@ KISITLAR
   Takılma (stuck_*), lokalizasyon eşikleri ve ışık renkleri TAHMİN. Takılma kararı lidar ölçümüne
   dayanır; düz koridorda yalnız "komut var, teker dönmüyor" koşulu çalışır.
   Kat şimdilik parametre (floor: "0"); asansör görevi yazılınca o güncelleyecek.
-  Manager çökerse grupları da kapanır; autonomy.launch.py'yi yeniden başlatmak gerekir.
+  Manager çökerse ya da SSH koparsa bekçi süreç (process_guard) grupları kapatır; autonomy.launch.py
+  yeniden başlatılır.
 
 AYRINTI
   docs/DAVRANIS.md                  modlar, kol, e-stop, lokalizasyon kaybı, açılış

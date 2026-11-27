@@ -50,5 +50,8 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument('params_file', default_value=default_params,
                               description='agv_manager parametre dosyasi'),
         Node(package='agv_manager', executable='agv_manager', name='agv_manager',
-             output='screen', parameters=[LaunchConfiguration('params_file')]),
+             output='screen', parameters=[LaunchConfiguration('params_file')],
+             # Manager gruplarini kapatmak icin 17 s'ye kadar surebilir; launch varsayilani (5 s)
+             # onu yarida oldurup surecleri sahipsiz birakir.
+             sigterm_timeout='25', sigkill_timeout='5'),
     ])
