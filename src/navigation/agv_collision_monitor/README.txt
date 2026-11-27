@@ -36,6 +36,7 @@ KISITLAR
   Lidar önde: arka taraf kör, pivotta arka köşelerin süpürdüğü yay görülmez (tasarım 5.8).
   Pay bandındaki engel: noktaya yaklaştıran öteleme durur; uzaklaşan ya da dönen komut gerçek gövde
   + escape_margin ile denetlenir. Yerinde dönüş her profilde sekizgen + recovery paylarıyla denetlenir.
+  Recovery profilinde ilerlerken ön pay en az recovery_drive_margin_front (0.35 m).
   Sekizgen kenar ölçüleri (robot.yaml front_edge_length, side_edge_length) TAHMİN, ölçülecek.
   Açılışta ve arızadan sonra clear_time kadar durur, sonra ölçek k_rise_rate ile yükselir.
   Komut cmd_timeout'tan eskiyse sıfır sayılır (FAULT değil); tarama ya da TF yoksa FAULT.

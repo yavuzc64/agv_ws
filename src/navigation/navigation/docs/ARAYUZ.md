@@ -13,7 +13,7 @@ gamepad_udp_sender → udp_teleop ─────── /cmd_vel_teleop ──�
 | Konu | Tip | Yayınlayan → okuyan | Not |
 |---|---|---|---|
 | `/cmd_vel_nav` | Twist | controller_server → monitör | monitör nav profilinde geri komutu sıfırlar |
-| `/cmd_vel_recovery` | Twist | agv_recovery → monitör | kurtarma profili: sekizgen gövde, PLC'ye yakın paylar, geri açık |
+| `/cmd_vel_recovery` | Twist | agv_recovery → monitör | kurtarma profili: sekizgen gövde, geri açık; yan, arka ve dönüş payları PLC'ye yakın, ilerlerken ön pay 0,35 m |
 | `/cmd_vel_auto` | Twist | monitör → twist_mux | öncelik 10, zaman aşımı 0.3 s |
 | `/cmd_vel_teleop` | Twist | udp_teleop → twist_mux, agv_manager | öncelik 100, zaman aşımı 0.2 s; tazeyse mod MANUAL ve görev askıya alınır (`TASK_SUSPENDED`); konu `manual_resume_delay_s` susunca görev yeniden planlanıp sürer |
 | `/cmd_vel` | Twist | twist_mux → roboteq_driver, agv_motion_health | |

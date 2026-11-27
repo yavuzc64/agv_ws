@@ -31,8 +31,10 @@ using agv_nav_core::Twist2D;
 /** Mantigi verilen ayarlarla kurar; olcek yoneticisi kapali baslar. */
 MonitorLogic::MonitorLogic(const MonitorParams & params)
 : params_(params), governor_(params.governor),
-  inflated_footprint_(params.nav.body)
+  inflated_footprint_(params.nav.body), recovery_drive_(params.recovery)
 {
+  recovery_drive_.margin_front_m =
+    std::max(params.recovery.margin_front_m, params.recovery_drive_margin_front_m);
 }
 
 /** Olcek yoneticisini durma kilidine geri alir. */
@@ -75,7 +77,10 @@ MonitorOutput MonitorLogic::step(const MonitorInput & input)
   const bool is_pivot = params_.pivot_uses_recovery_body &&
     std::abs(command.linear_mps) < params_.pivot_linear_threshold_mps &&
     std::abs(input.measured.linear_mps) < params_.pivot_linear_threshold_mps;
-  const ProfileParams & geometry = is_pivot ? params_.recovery : profile;
+  // Kurtarmada ilerleme PLC mesafesinden once durdurulur; yerinde donus kucuk payda kalir.
+  const ProfileParams & driving =
+    input.profile == Profile::RECOVERY ? recovery_drive_ : profile;
+  const ProfileParams & geometry = is_pivot ? params_.recovery : driving;
   // Toplam gecikme: taramanin yasi + islem ve surucu gecikmesi. Tarama ag uzerinden gec
   // geldiginde monitor kendiliginden daha temkinli olur (tasarim 5.4).
   const double reaction_time_s = input.scan_age_s + params_.actuation_delay_s;

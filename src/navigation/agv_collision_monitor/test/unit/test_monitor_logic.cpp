@@ -339,3 +339,24 @@ TEST(MonitorLogic, HeldPivotStillReportsObstacleAsStopped)
   const MonitorOutput released = runSteps(logic, input, 40);
   EXPECT_EQ(released.status, MonitorStatus::STOPPED);
 }
+
+/** Kurtarmada ilerleme genis on payla durur; yerinde donus ve geri hareket etkilenmez. */
+TEST(MonitorLogic, RecoveryDriveKeepsWiderFrontMargin)
+{
+  MonitorParams params = makeParams();
+  params.recovery_drive_margin_front_m = 0.35;
+  MonitorLogic logic(params);
+  MonitorInput input;
+  input.profile = Profile::RECOVERY;
+  input.points = makeObstacle(0.55);
+  input.dt_s = 0.05;
+  input.command = {0.2, 0.0};
+  EXPECT_EQ(runSteps(logic, input, 5).status, MonitorStatus::STOPPED);
+  for (const agv_nav_core::Twist2D command : {agv_nav_core::Twist2D{-0.2, 0.0},
+      agv_nav_core::Twist2D{0.0, 0.5}})
+  {
+    logic.reset();
+    input.command = command;
+    EXPECT_EQ(runSteps(logic, input, 5).status, MonitorStatus::NOMINAL);
+  }
+}

@@ -78,6 +78,8 @@ struct MonitorParams
   agv_nav_core::GovernorParams governor;  /**< Olcek histerezisi. */
   ProfileParams nav;                      /**< Normal surus profili. */
   ProfileParams recovery;                 /**< Kurtarma profili. */
+  /** Kurtarmada ilerlerken (yerinde donus degil) en az on pay [m]; 0 = recovery on payi. */
+  double recovery_drive_margin_front_m{0.0};
 };
 
 /** Bir kontrol adiminin girdileri. */
@@ -152,6 +154,7 @@ private:
   MonitorParams params_;                    /**< Ayarlar. */
   agv_nav_core::ScaleGovernor governor_;    /**< Olcek histerezisi durumu. */
   agv_nav_core::Polygon inflated_footprint_;  /**< Son adimda kullanilan payli cokgen. */
+  ProfileParams recovery_drive_;  /**< Recovery profili, ilerleme on payiyla. */
 };
 
 }  // namespace agv_collision_monitor

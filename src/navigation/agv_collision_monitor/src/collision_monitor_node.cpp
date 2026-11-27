@@ -116,6 +116,9 @@ void CollisionMonitorNode::declareParameters()
   declareDouble(
     *this, "recovery_max_linear", 0.0, "recovery profili hiz tavani [m/s]; 0 = yok", 0.0, 3.0);
   declareDouble(*this, "recovery_margin_front", 0.05, "recovery profili on pay [m]", 0.0, 2.0);
+  declareDouble(
+    *this, "recovery_drive_margin_front", 0.35, "recovery profilinde ilerlerken on pay [m]",
+    0.0, 2.0);
   declareDouble(*this, "recovery_margin_rear", 0.03, "recovery profili arka pay [m]", 0.0, 2.0);
   declareDouble(*this, "recovery_margin_side", 0.03, "recovery profili yan pay [m]", 0.0, 2.0);
   declarePlain<bool>(
@@ -180,6 +183,8 @@ MonitorParams CollisionMonitorNode::readMonitorParams()
     get_parameter("recovery_margin_front").as_double(),
     get_parameter("recovery_margin_rear").as_double(),
     get_parameter("recovery_margin_side").as_double()};
+  params.recovery_drive_margin_front_m =
+    get_parameter("recovery_drive_margin_front").as_double();
   return params;
 }
 

@@ -45,7 +45,10 @@ agv_collision_monitor:
     # recovery profili (agv_recovery komutlari): govde sasinin sekizgeni, paylar PLC seviyesine yakin. PLC
     # sekizgene gore algiladigi icin son koruma yine PLC'dedir; pahli koseler dar kosede donmeyi saglar.
     # front_edge_length / side_edge_length launch'ta robot.yaml'dan verilir.
-    recovery_margin_front: 0.05   # [m] TAHMIN
+    recovery_margin_front: 0.05   # [m] TAHMIN; yerinde donus
+    # Kurtarmada ilerlerken (R4, R6, cikis) on pay: nav margin_front ile ayni; 5 cm ile R4 duvara
+    # cok yaklasti (saha 2026-11-27).
+    recovery_drive_margin_front: 0.35   # [m]
     # Kullanici kurali (2026-11-18): PLC mesafesinde carpisma yoksa robot doner. Yerinde donus (dogrusal
     # hiz pivot_linear_threshold altinda) her profilde sekizgen + recovery_margin_* ile denetlenir.
     pivot_uses_recovery_body: true
