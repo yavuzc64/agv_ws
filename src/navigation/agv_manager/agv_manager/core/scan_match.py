@@ -143,6 +143,18 @@ class OccupancyMatcher:
         """
         return self._lookup(self.standable, world_x, world_y)
 
+    def can_stand_at(self, x_m: float, y_m: float) -> bool:
+        """Tek nokta icin can_stand.
+
+        Args:
+            x_m: x [m] (map).
+            y_m: y [m] (map).
+
+        Returns:
+            Robot merkezi bu noktada olabiliyorsa True.
+        """
+        return bool(self.can_stand(np.array([x_m]), np.array([y_m]))[0])
+
     def is_free(self, world_x: np.ndarray, world_y: np.ndarray) -> np.ndarray:
         """Noktalarin haritanin bos hucresinde olup olmadigini dondurur.
 
@@ -325,6 +337,8 @@ def find_better_pose(matcher: OccupancyMatcher, points_base: np.ndarray, estimat
                      ratio: float, windows: list, rules: SearchRules) -> tuple:
     """Pencereleri sirayla arar; kurallari saglayan ilk poz kabul edilir.
 
+    Tahmin duvarin icinde ya da dibindeyse uyumu yuksek olsa da yanlistir: kazanc sarti aranmaz.
+
     Args:
         matcher: Harita eslestiricisi.
         points_base: (N, 2) tarama noktalari base_link cercevesinde [m].
@@ -338,12 +352,14 @@ def find_better_pose(matcher: OccupancyMatcher, points_base: np.ndarray, estimat
     """
     x_m, y_m, yaw_rad = estimate
     best, is_better = PoseMatch(0.0, x_m, y_m, yaw_rad), False
+    is_possible = matcher.can_stand_at(x_m, y_m)
     for window in windows:
         best = search_best_pose(matcher, points_base, x_m, y_m, yaw_rad, window)
         needed = required_match(math.hypot(best.x_m - x_m, best.y_m - y_m), rules.min_match,
                                 rules.jump_m, rules.jump_min_match)
         # Kazanc sarti, tahmin zaten iyiyken gurultuden kaynaklanan kucuk atlamalari onler.
-        is_better = best.ratio >= needed and best.ratio >= ratio + rules.min_gain
+        is_better = best.ratio >= needed and (
+            not is_possible or best.ratio >= ratio + rules.min_gain)
         if is_better:
             break
     return best, is_better

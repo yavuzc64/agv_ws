@@ -226,6 +226,8 @@ agv_manager:
     # poz /initialpose'a verilip yeniden olculur. Olmazsa agv_recovery 90 derecelik adimlarla doner;
     # her adimdan sonra durup yeniden aranir (en fazla max_relocalize_turns). Duzelince yeniden plan,
     # duzelmezse yardim. /scan'e yalniz bu kontrol ve acilistaki poz kontrolu sirasinda abone olunur.
+    # Tahmin duvara relocalize_wall_clearance_m'den yakinsa ya da bos alanda degilse uyum ne olursa
+    # olsun konum kayip sayilir: planlayici oradan baslayamaz (saha 2026-11-27, uyum %59, poz duvarda).
     relocalize_enabled: true
     # Saha 2026-11-25 (haritada olmayan esyalar): dogru pozda uyum %30-66 olculdu; arama %42-48 uyumla
     # duvarin icine ve harita disina atladi. Esik dusuruldu, uzaga atlama icin yuksek uyum istenir.

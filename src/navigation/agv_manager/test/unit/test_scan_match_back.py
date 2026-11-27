@@ -71,3 +71,18 @@ def test_better_pose_needs_gain_and_stronger_match_for_jumps() -> None:
     _, is_gain = find_better_pose(
         matcher, points, (2.0, 2.0, 0.0), 0.5, [SearchWindow()], rules)
     assert not is_gain
+
+
+def test_pose_inside_wall_is_replaced_without_gain():
+    """Duvardaki tahmin icin uyum artmasa da durulabilen yakin poz kabul edilir."""
+    grid = np.zeros((100, 100), dtype=np.int16)
+    grid[60, :] = 100
+    matcher = OccupancyMatcher(grid.ravel(), 100, 100, 0.05, 0.0, 0.0, 0.1)
+    # Duvar, yarim metre yanindan bakan pozda taramaya oturur.
+    points = np.array([[0.1 * i, -0.5] for i in range(-10, 11)])
+    rules = SearchRules(min_match=0.25, jump_m=0.6, jump_min_match=0.55, min_gain=0.1)
+    window = SearchWindow(xy_range_m=0.5)
+    assert not matcher.can_stand_at(2.5, 3.0)
+    best, is_better = find_better_pose(matcher, points, (2.5, 3.0, 0.0), 1.0, [window], rules)
+    assert is_better
+    assert matcher.can_stand_at(best.x_m, best.y_m)

@@ -1917,26 +1917,34 @@ class ManagerNode(Node):
             self.get_logger().warning('konum kontrolu yapilamadi; yeniden plana geciliyor')
             self.dispatch(Event.LOC_OK)
             return
-        ratio = measurement[0]
-        is_good = ratio >= self._value('loc_min_match')
+        ratio, _, estimate = measurement
+        is_good = (ratio >= self._value('loc_min_match')
+                   and self.matcher.can_stand_at(*estimate[:2]))
         if refine if is_good else search:
             self._start_search(measurement)
             return
-        self._report_match(ratio)
+        self._report_match(ratio, estimate)
 
-    def _report_match(self, ratio: float) -> None:
+    def _report_match(self, ratio: float, estimate: tuple) -> None:
         """Olculen uyuma gore goreve konum dogru ya da kayip bilgisini verir.
 
         Args:
             ratio: Tahmin pozunda tarama uyumu.
+            estimate: Tahmin pozu (x, y, yaw).
         """
-        if ratio >= self._value('loc_min_match'):
+        is_possible = self.matcher.can_stand_at(*estimate[:2])
+        if is_possible and ratio >= self._value('loc_min_match'):
             self.get_logger().info(f'konum kontrolu: uyum %{ratio * 100:.0f}, dogru')
             self.operator.decide('recovery', f'konum kontrolu: uyum %{ratio * 100:.0f}, dogru')
             self.dispatch(Event.LOC_OK)
-        else:
-            self.get_logger().warning(f'konum kontrolu: uyum %{ratio * 100:.0f}, kayip')
-            self.dispatch(Event.LOC_LOST)
+            return
+        text = f'konum kontrolu: uyum %{ratio * 100:.0f}, kayip'
+        if not is_possible:
+            text += (f' (poz x={estimate[0]:.2f} y={estimate[1]:.2f} duvarin icinde, dibinde '
+                     'ya da haritanin bos alaninda degil)')
+        self.get_logger().warning(text)
+        self.operator.decide('recovery', text)
+        self.dispatch(Event.LOC_LOST)
 
     def _measure_match(self) -> Optional[tuple]:
         """Son taramanin son AMCL pozunda haritaya uyumunu olcer (robot dururken).
@@ -1966,10 +1974,12 @@ class ManagerNode(Node):
             measurement: _measure_match ciktisi.
         """
         ratio, points, estimate = measurement
+        is_wrong = (ratio < self._value('loc_min_match')
+                    or not self.matcher.can_stand_at(*estimate[:2]))
         # Patinajda teker odometrisi ileri kacar: yakin cevrede bulunamazsa geride aranir.
         windows = [self.search_window]
         # Uyum zaten yeterliyken uzak geri arama yapilmaz: benzer bir yere atlayabilir.
-        if self.back_window.back_range_m > 0.0 and ratio < self._value('loc_min_match'):
+        if self.back_window.back_range_m > 0.0 and is_wrong:
             windows.append(self.back_window)
         matcher, rules = self.matcher, self._search_rules()
         self.search_job.start(
@@ -1981,10 +1991,11 @@ class ManagerNode(Node):
         done = self.search_job.take()
         if done is None:
             return
-        found, error, (ratio, (x_m, y_m, yaw_rad)) = done
+        found, error, (ratio, estimate) = done
+        x_m, y_m, yaw_rad = estimate
         if error is not None:
             self.get_logger().error(f'yerel arama basarisiz: {error}')
-            self._report_match(ratio)
+            self._report_match(ratio, estimate)
             return
         best, is_better = found
         self.get_logger().warning(
@@ -1993,7 +2004,7 @@ class ManagerNode(Node):
             f'dyaw={math.degrees(best.yaw_rad - yaw_rad):+.0f} derece)'
             + ('; poz verildi' if is_better else '; poz degismedi'))
         if not is_better:
-            self._report_match(ratio)
+            self._report_match(ratio, estimate)
             return
         change = f'%{ratio * 100:.0f} -> %{best.ratio * 100:.0f}'
         self.operator.decide('recovery', f'konum duzeltildi: uyum {change}')
