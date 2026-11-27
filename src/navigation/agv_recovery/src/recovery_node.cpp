@@ -777,6 +777,10 @@ private:
     feedback->attempt = static_cast<uint8_t>(step.attempt);
     feedback->distance_m = static_cast<float>(step.distance_m);
     feedback->turned_rad = static_cast<float>(step.turned_rad);
+    for (const auto primitive : ladder_->ladder()) {
+      feedback->ladder.push_back(static_cast<uint8_t>(primitive));
+    }
+    feedback->last_step_lidar_m = static_cast<float>(step.lidar_distance_m.value_or(-1.0));
     active_goal_->publish_feedback(feedback);
     if (step.is_finished) {
       finishLadder(step);

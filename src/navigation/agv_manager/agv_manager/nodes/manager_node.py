@@ -43,6 +43,8 @@ from agv_manager.core.nav_startup import NavStartup, StartupAction, StartupConfi
 from agv_manager.core.nav_task_fsm import Action, Event, NavTaskFsm, TaskConfig, TaskState
 from agv_manager.core.peripherals import PeripheralTable
 from agv_manager.core.pose_store import is_restorable, load_pose, save_pose, SavedPose
+from agv_manager.core.recovery_report import (
+    health_text, reason_text, RecoveryNarrator, stuck_text)
 from agv_manager.core.scan_match import (
     find_better_pose, LidarMount, OccupancyMatcher, required_match, scan_points_in_base,
     search_best_pose, SearchRules, SearchWindow)
@@ -187,6 +189,7 @@ class ManagerNode(Node):
             noprogress_window_s=self._value('stuck_noprogress_window_s'),
             min_wheel_mps=self._value('stuck_min_wheel_speed')))
         self.confirmed_stuck_class = 0    # son onaylanan takilma; kurtarma merdiveni bunu alir
+        self.narrator = RecoveryNarrator()
         self.search_window = SearchWindow(
             xy_range_m=self._value('relocalize_xy_range_m'),
             yaw_range_rad=math.radians(self._value('relocalize_yaw_range_deg')))
@@ -1004,9 +1007,10 @@ class ManagerNode(Node):
         Args:
             event: Olay.
         """
-        before = self.task.state
+        before, before_message = self.task.state, self.task.message
         actions = self.task.handle(event, time.monotonic())
-        if self.task.state is not before:
+        # Ayni durumda yeni neden de karardir (kurtarma icinde son R4 gibi).
+        if self.task.state is not before or self.task.message != before_message:
             self.get_logger().info(
                 f'gorev: {before.name} -> {self.task.state.name} ({self.task.message})')
             self.operator.decide(
@@ -1207,9 +1211,11 @@ class ManagerNode(Node):
                 allow_backtrack=not self.task.backtrack_used)
             if self.task.is_last_chance:
                 goal.primitive = Recover.Result.PRIMITIVE_R4_ROCK
-        self.operator.record_recovery(
-            REASON_NAMES.get(int(self.task.recover_reason), str(int(self.task.recover_reason))),
-            'task')
+        reason = REASON_NAMES.get(
+            int(self.task.recover_reason), str(int(self.task.recover_reason)))
+        detail = reason_text(reason, self.task.is_path_blocked, self.task.is_last_chance)
+        self.get_logger().info(detail)
+        self.operator.record_recovery(reason, 'task', detail)
         is_ladder = goal.reason == Recover.Goal.REASON_STUCK
         is_reverse_exit = goal.reason == Recover.Goal.REASON_GATE_EXIT and goal.gate_reverse
         if not is_ladder and not is_reverse_exit:
@@ -1230,8 +1236,47 @@ class ManagerNode(Node):
             self.get_logger().error('gecit cikisi iptal: arkada yer yok')
             self.dispatch(Event.RECOVER_FAILED)
             return
-        self.recover_client.send_goal_async(goal).add_done_callback(
+        self.send_recover_goal(goal).add_done_callback(
             lambda future: self._on_recover_accepted(future, sequence))
+
+    def send_recover_goal(self, goal: Recover.Goal) -> Future:
+        """Kurtarma hedefini gonderir; basamaklar karar gunlugune yazilir.
+
+        Args:
+            goal: Recover hedefi.
+
+        Returns:
+            Hedef kabul cevabinin gelecegi.
+        """
+        self.narrator.reset()
+        return self.recover_client.send_goal_async(
+            goal, feedback_callback=self._on_recover_feedback)
+
+    def _on_recover_feedback(self, message) -> None:
+        """Yeni bir basamak ya da manevra baslayinca ne yapildigini ve sagligi yazar.
+
+        Args:
+            message: Recover geri bildirimi.
+        """
+        feedback = message.feedback
+        text = self.narrator.step(
+            feedback.primitive, list(feedback.ladder), feedback.last_step_lidar_m)
+        if text:
+            self._report_recovery(f'{text} | {health_text(self._fresh_health())}')
+
+    def _fresh_health(self) -> Optional[HealthSample]:
+        """Taze motion_health olcumunu dondurur; yoksa None."""
+        age_s = time.monotonic() - self.stuck_seen_s
+        return self.health if age_s < self._value('motion_health_timeout_s') else None
+
+    def _report_recovery(self, text: str) -> None:
+        """Kurtarma anlatimini gunluge ve karar kaydina yazar.
+
+        Args:
+            text: Aciklama.
+        """
+        self.get_logger().info(text)
+        self.operator.decide('recovery', text)
 
     def gate_exit_goal(self) -> Optional[Recover.Goal]:
         """Robotun icinde bulundugu gecitten kontrollu cikis icin Recover hedefini uretir.
@@ -1294,9 +1339,12 @@ class ManagerNode(Node):
         freed = wrapped.status == GoalStatus.STATUS_SUCCEEDED and wrapped.result.freed
         is_ladder = (self.task.state is TaskState.RECOVER
                      and int(self.task.recover_reason) == Recover.Goal.REASON_STUCK)
+        next_step = '; simdi haritada dogrulaniyor' if is_ladder else ''
+        text = (f'manevra bitti: {wrapped.result.message} | '
+                f'{health_text(self._fresh_health())}{next_step}')
         if not freed:
-            self.get_logger().warning(
-                f'kurtarma basarisiz: {wrapped.result.message}; {self.describe_monitor()}')
+            text += f' | {self.describe_monitor()}'
+        self._report_recovery(text)
         if is_ladder:
             # Merdivenin kendi olcumu yetmez: karar haritadaki dogrulamanindir.
             self.recovery_flow.verify(lambda escaped: self._on_escape_checked(escaped, sequence))
@@ -2242,9 +2290,7 @@ class ManagerNode(Node):
         if not confirmed:
             return
         self.confirmed_stuck_class = confirmed
-        text = (f'takilma onaylandi: sinif {confirmed}, teker {sample.wheel_mps:.2f} m/s, '
-                f'r_stall={sample.r_stall:.2f} r_yaw={sample.r_yaw:.2f} '
-                f'r_slip={sample.r_slip:.2f}')
+        text = stuck_text(confirmed, sample, self.stuck_confirmer.evidence)
         self.get_logger().warning(text)
         self.operator.decide('recovery', text)
         if self._value('stuck_action_enabled'):

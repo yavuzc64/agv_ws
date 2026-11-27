@@ -42,3 +42,5 @@ uint8 primitive
 uint8 attempt
 float32 distance_m          # manevra basindan beri bagimsiz olculen yer degistirme [m]
 float32 turned_rad          # manevra basindan beri donulen aci [rad]
+uint8[] ladder              # takilma merdiveninin basamak sirasi (PRIMITIVE_*); diger nedenlerde bos
+float32 last_step_lidar_m -1.0  # son biten basamagin lidarla olculen yer degistirmesi [m]; -1: yok

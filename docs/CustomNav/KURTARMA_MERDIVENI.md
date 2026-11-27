@@ -47,6 +47,10 @@ Onaylanan takılmada "dur ve yeniden dene" yoktur: merdiven hemen başlar. Hedef
 
 R1 (yeniden deneme), R3 (salınım) ve R5 (darbe) 2026-11-27 saha denemesinden sonra kaldırıldı. R4'ün yeni sırası (2026-11-27, kullanıcı; bekleme süresi tahmin) ve bütün doğrulama eşikleri tahmindir (`recovery.yaml`, `manager.yaml`).
 
+## Karar günlüğü
+
+Konsoldaki günlük her kurtarmada sırayla şunları yazar: takılmanın adı, ölçümler (teker hızı, lidar ilerlemesi, komut-teker ve teker-gyro farkı) ve sağlanan koşul; takılma noktası ve arka boşluk; basamak planı; başlayan her basamak (ne yaptığı, yetmeyen bir öncekinin lidar ölçümü, anlık sağlık sınıfı); manevra sonucu; haritada doğrulama; sonraki görev adımı.
+
 ## Diğer davranışlar
 
 - **Hedefe varış:** tarama uyumu %60'ın altındaysa yakında aranır; poz 15 cm'den fazla kayarsa hedefe yeniden sürülür. 3 denemede yükselmezse hedef "konum doğruluğu düşük" uyarısıyla biter.

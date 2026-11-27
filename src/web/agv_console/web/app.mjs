@@ -487,7 +487,7 @@ function renderRecoveries(snap) {
   if (!snap.recoveries.length) $('recoveries').replaceChildren(el('li', 'muted', 'Henüz kurtarma yok'));
 }
 
-const isError = (entry) => /FAILED|FAULT|HELP|STUCK|zaman a/.test(entry.text);
+const isError = (entry) => /FAILED|FAULT|HELP|STUCK|zaman a|takilma:|kurtulamadi|basarisiz/.test(entry.text);
 function renderLog(snap) {
   const entries = snap.decisions.slice().reverse();
   $('log-body').replaceChildren(...entries.map((entry) => {

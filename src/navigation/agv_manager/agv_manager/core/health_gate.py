@@ -159,6 +159,7 @@ class StuckConfirmer:
         self._slip = _Evidence(rules.slip_confirm_s, rules.slip_window_s)
         self._noprogress = _Evidence(rules.noprogress_confirm_s, rules.noprogress_window_s)
         self._last_s = None
+        self.evidence = ''   # son onayin saglanan kosulu (karar gunlugu icin)
 
     def step(self, now_s: float, sample: HealthSample) -> int:
         """Yeni olcumu isler.
@@ -187,11 +188,23 @@ class StuckConfirmer:
         still = self._noprogress.add(now_s, span_s, is_still, is_one_wheel)
         if stalled:
             confirmed = CLASS_STALL
+            self.evidence = (
+                f'komut-teker farki > {rules.stall_linear_min:.2f} m/s, '
+                f'{rules.stall_window_s:.1f} s icinde {rules.stall_confirm_s:.1f} s')
         elif slipping:
             confirmed = CLASS_SLIP_BOTH
+            self.evidence = (
+                f'lidar teker hizinin %{rules.slip_ratio * 100:.0f} ve fazlasini gormuyor, '
+                f'{rules.slip_window_s:.1f} s icinde {rules.slip_confirm_s:.1f} s')
         elif still:
             is_single = self._noprogress.is_mostly_flagged()
             confirmed = CLASS_SLIP_ONE if is_single else CLASS_SLIP_BOTH
+            turn = (f'cogunda donus farki >= {rules.slip_yaw_max:.2f} rad/s' if is_single
+                    else 'donus farki kucuk')
+            self.evidence = (
+                f'lidar teker hizinin %{rules.noprogress_ratio * 100:.0f} ve fazlasini gormuyor, '
+                f'{rules.noprogress_window_s:.1f} s icinde {rules.noprogress_confirm_s:.1f} s; '
+                f'{turn}')
         else:
             return 0
         self.reset()

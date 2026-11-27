@@ -28,6 +28,7 @@ import os
 import time
 
 from agv_manager.core.event_log import DecisionLog, RecoveryEntry, RecoveryHistory
+from agv_manager.core.recovery_report import reason_text
 from agv_manager.core.recovery_trial import describe, RecoveryTrial
 from agv_manager.core.system_fsm import Mode
 from agv_nav_msgs.action import Recover
@@ -121,12 +122,13 @@ class OperatorApi:
         if category in ('mode', 'task'):
             self.last_reason = f'{entry.category}: {text}'
 
-    def record_recovery(self, reason: str, source: str) -> None:
+    def record_recovery(self, reason: str, source: str, detail: str = '') -> None:
         """Kurtarmayi neden, saat ve konumla gecmise ekler.
 
         Args:
             reason: Kurtarma nedeni.
             source: task ya da operator.
+            detail: Karar gunlugu metni; bos ise nedenden uretilir.
         """
         bundle = self.node.bundle
         entry = RecoveryEntry(
@@ -141,7 +143,7 @@ class OperatorApi:
             self.history.add(entry)
         except OSError as error:
             self.node.get_logger().warning(f'kurtarma gecmisi yazilamadi: {error}')
-        self.decide('recovery', f'{reason} ({source})')
+        self.decide('recovery', f'{detail or reason_text(reason)} ({source})')
         self.publish_history()
 
     def publish_history(self) -> None:
@@ -306,7 +308,7 @@ class OperatorApi:
         if goal.gate_reverse and not goal.allow_reverse:
             self._finish('arkada yer yok: gecit cikisi calistirilmadi')
             return
-        self.node.recover_client.send_goal_async(goal).add_done_callback(self._on_turn_accepted)
+        self.node.send_recover_goal(goal).add_done_callback(self._on_turn_accepted)
 
     def _on_turn_accepted(self, future) -> None:
         """Donus hedefi kabul edildiyse sonucunu bekler.

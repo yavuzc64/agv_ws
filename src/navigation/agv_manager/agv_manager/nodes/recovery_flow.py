@@ -255,6 +255,8 @@ class RecoveryFlow:
             return
         # Geri gidisten once cevredekiler uyarilir; manevra uyari bitince baslar.
         self.is_warning = True
+        seconds = value('reverse_warning_s')
+        self._say(f'geri gidis var: buzzer {seconds:.0f} s calacak, sonra manevra')
         self._warn = (time.monotonic() + value('reverse_warning_s'), lambda: send(goal))
 
     def _on_verified(self, check, report: Callable[[bool], None]) -> None:
