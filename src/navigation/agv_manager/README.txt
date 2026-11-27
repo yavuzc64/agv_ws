@@ -33,6 +33,7 @@ YAPI (agv_manager/)
   core/  supervisor (gruplar), nav_task_fsm (görev), system_fsm (mod), motor_power (e-stop),
          scan_match (tarama uyumu ve yerel arama), nav_startup,
          health_gate (takılma), recovery_check (takılma noktası, doğrulama, arka boşluk),
+         keepout_exit (yasak bölgeden düz çıkış),
          background (arka plan araması), pose_store (son poz). ROS'suz.
   nodes/ manager_node (ROS arayüzleri), recovery_flow (kurtarma ve varış denetimi), process_runner (SIGINT, SIGTERM, SIGKILL),
          process_guard (manager ölünce kalan süreçleri kapatır),

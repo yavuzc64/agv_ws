@@ -25,12 +25,15 @@ import time
 from typing import Callable, Optional
 
 from agv_manager.core.background import BackgroundJob
+from agv_manager.core.keepout_exit import (
+    ExitRules, find_exit, is_near_keepout, straight_points)
 from agv_manager.core.recovery_check import (
     find_anchor, heading_to_path, is_rear_clear, PoseBuffer, verify_escape)
 from agv_manager.core.scan_match import (
     OccupancyMatcher, scan_points_in_base, search_best_pose, SearchWindow)
 from agv_nav_msgs.action import Recover
 from ament_index_python.packages import get_package_share_directory
+from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import OccupancyGrid
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_srvs.srv import Empty
@@ -152,6 +155,46 @@ class RecoveryFlow:
             return ratio, search_best_pose(matcher, points, *estimate, window), ratio
 
         self._measure(job, lambda found: self._on_arrival(found, report))
+
+    def keepout_exit(self, goal: PoseStamped) -> list:
+        """Robot yasak bolgede ya da dibindeyse duz cikis parcasini uretir.
+
+        Args:
+            goal: Plan hedefi.
+
+        Returns:
+            Guncel konumdan cikis noktasina pozlar; gerekmiyorsa ya da bulunamazsa bos.
+        """
+        value = self.node._value
+        pose = self._current_pose()
+        if (not value('keepout_exit_enabled') or pose is None or self._keepout is None
+                or self.node.matcher is None):
+            return []
+        rules = ExitRules(
+            value('keepout_exit_trigger_m'), value('keepout_exit_clearance_m'),
+            value('keepout_exit_wall_m'), value('keepout_exit_corridor_m'),
+            value('keepout_exit_max_m'))
+        start = pose[:2]
+        if not is_near_keepout(self._keepout, start, rules.trigger_m):
+            return []
+        target = (goal.pose.position.x, goal.pose.position.y)
+        end = find_exit(self._keepout, self.node.matcher, start, target, rules)
+        if end is None:
+            self._say('yasak bolgedeyim: duvara girmeyen duz cikis bulunamadi', warn=True)
+            return []
+        yaw_rad = math.atan2(end[1] - start[1], end[0] - start[0])
+        self._say(f'yasak bolgede ya da dibindeyim: once {math.dist(start, end):.2f} m duz cikis '
+                  f'(x={end[0]:.2f} y={end[1]:.2f}), plan oradan baslayacak', warn=True)
+        prefix = []
+        for x_m, y_m in straight_points(start, end, 0.05):
+            item = PoseStamped()
+            item.header.frame_id = goal.header.frame_id
+            item.header.stamp = self.node.get_clock().now().to_msg()
+            item.pose.position.x, item.pose.position.y = x_m, y_m
+            item.pose.orientation.z = math.sin(yaw_rad / 2.0)
+            item.pose.orientation.w = math.cos(yaw_rad / 2.0)
+            prefix.append(item)
+        return prefix
 
     def step(self, now_s: float) -> None:
         """Bekleyen tarama, arka plan isi ve uyari suresini ilerletir.

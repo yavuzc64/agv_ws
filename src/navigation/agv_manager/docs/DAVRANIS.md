@@ -57,4 +57,6 @@ Kayıtlı poz (aynı kat ve harita, 10 günden yeni, tarama o pozda %20 oturuyor
 
 ## Takılma ve varış
 
+Gövde merkezi yasak bölgeye 38 cm'den yakınsa planlayıcı yol üretemez: manager en yakın çıkış noktasına (duvara girmeyen) düz bir parça ekler ve planı oradan alır. Bunu yalnız yasak bölge tetikler; canlı engel denetimi çarpışma izleyicide kalır.
+
 Takılmada beklenmeden kurtarma merdiveni çalışır; kurtulma haritada takılma noktasından uzaklaşınca kabul edilir. Hedefe varışta tarama uyumu %60 altındaysa konum yeniden aranır. Buzzer yalnız geri gidişten önce 3 s çalar. Ayrıntı: `docs/CustomNav/KURTARMA_MERDIVENI.md`.

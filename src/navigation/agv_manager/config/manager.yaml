@@ -256,6 +256,15 @@ agv_manager:
     # 2 Hz saklanir (son 5 s); takilinca taramayi haritaya en iyi oturtan poz takilma noktasidir.
     # Manevradan sonra robot ancak uyumu verify_min_match'i gecen bir poz takilma noktasindan
     # escape_min_distance_m uzaktaysa kurtulmus sayilir; degilse yardim. Esikler TAHMIN.
+    # Yasak bolgeden cikis (yalniz keepout; duvar durumu farkli, kullanici 2026-11-27): govde merkezi
+    # yasak hucreye trigger'dan yakinsa planlayici baslayamaz; en yakin cikis noktasina duz parca
+    # eklenir, plan oradan alinir. trigger planlama footprint yarisindan (0.35 m) buyuk olmali.
+    keepout_exit_enabled: true
+    keepout_exit_trigger_m: 0.38     # [m]
+    keepout_exit_clearance_m: 0.45   # [m] TAHMIN
+    keepout_exit_wall_m: 0.40        # [m] TAHMIN
+    keepout_exit_corridor_m: 0.30    # [m] TAHMIN
+    keepout_exit_max_m: 2.0          # [m] TAHMIN
     pose_buffer_period_s: 0.5
     pose_buffer_size: 10
     anchor_xy_range_m: 0.3                     # [m]

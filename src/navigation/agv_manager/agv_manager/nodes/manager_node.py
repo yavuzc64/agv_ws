@@ -426,6 +426,12 @@ class ManagerNode(Node):
         self._declare('relocalize_back_step_m', 0.1, 'Geri aramanin konum adimi [m]')
         self._declare('relocalize_xy_std', 0.1, 'Bulunan pozun xy belirsizligi [m]')
         self._declare('relocalize_yaw_std', 0.05, 'Bulunan pozun yaw belirsizligi [rad]')
+        self._declare('keepout_exit_enabled', True, 'Yasak bolge dibindeyken duz cikisla planla')
+        self._declare('keepout_exit_trigger_m', 0.38, 'Merkez yasak hucreye bundan yakinsa [m]')
+        self._declare('keepout_exit_clearance_m', 0.45, 'Cikis noktasi yasak bolge payi [m]')
+        self._declare('keepout_exit_wall_m', 0.40, 'Cikis noktasi duvar payi [m]')
+        self._declare('keepout_exit_corridor_m', 0.30, 'Cikis parcasi duvar payi [m]')
+        self._declare('keepout_exit_max_m', 2.0, 'Cikis noktasi en buyuk uzaklik [m]')
         self._declare('pose_buffer_period_s', 0.5, 'Suruste poz kayit araligi [s]')
         self._declare('pose_buffer_size', 10, 'Saklanan son poz sayisi')
         self._declare('anchor_xy_range_m', 0.3, 'Takilma noktasi aramasi, her pozun cevresi [m]')
@@ -1054,16 +1060,20 @@ class ManagerNode(Node):
             return
         request = ComputePathToPose.Goal(
             goal=self.goal, planner_id=self._value('planner_id'), use_start=False)
+        prefix = self.recovery_flow.keepout_exit(self.goal)
+        if prefix:
+            request.use_start, request.start = True, prefix[-1]
         sequence = self.sequence
         self.plan_client.send_goal_async(request).add_done_callback(
-            lambda future: self._on_plan_accepted(future, sequence))
+            lambda future: self._on_plan_accepted(future, sequence, prefix))
 
-    def _on_plan_accepted(self, future: Future, sequence: int) -> None:
+    def _on_plan_accepted(self, future: Future, sequence: int, prefix: list) -> None:
         """Plan istegi kabul edildiyse sonucunu bekler.
 
         Args:
             future: Hedef kabul cevabi.
             sequence: Istegin ait oldugu gorev sirasi.
+            prefix: Yasak bolgeden cikis parcasi; yoksa bos.
         """
         handle = future.result()
         if sequence != self.sequence:
@@ -1072,20 +1082,22 @@ class ManagerNode(Node):
             self.dispatch(Event.PLAN_FAILED)
             return
         handle.get_result_async().add_done_callback(
-            lambda result: self._on_plan_result(result, sequence))
+            lambda result: self._on_plan_result(result, sequence, prefix))
 
-    def _on_plan_result(self, future: Future, sequence: int) -> None:
+    def _on_plan_result(self, future: Future, sequence: int, prefix: list) -> None:
         """Plan sonucunu gorev makinesine bildirir.
 
         Args:
             future: Action sonucu.
             sequence: Istegin ait oldugu gorev sirasi.
+            prefix: Yasak bolgeden cikis parcasi; yola basa eklenir.
         """
         if sequence != self.sequence:
             return
         wrapped = future.result()
         if wrapped.status == GoalStatus.STATUS_SUCCEEDED and wrapped.result.path.poses:
             self.path = wrapped.result.path
+            self.path.poses = prefix[:-1] + list(self.path.poses)
             self.dispatch(Event.PLAN_OK)
         else:
             self.dispatch(Event.PLAN_FAILED)
