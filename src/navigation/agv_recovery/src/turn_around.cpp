@@ -165,7 +165,7 @@ ForwardExit::ForwardExit(const ForwardExitParams & params, const agv_nav_core::P
 {
 }
 
-/** Bir adim: yol tamamlandiysa, on doluysa ya da sure dolduysa biter; yoksa duz ilerler. */
+/** Bir adim: yol tamamlandiysa, ondeki yer bittiyse ya da sure dolduysa biter; yoksa ilerler. */
 ForwardExitStep ForwardExit::update(
   const agv_nav_core::Pose2D & pose, double front_free_m, double dt_s)
 {
@@ -174,7 +174,7 @@ ForwardExitStep ForwardExit::update(
   step.travelled_m = std::hypot(pose.x_m - start_.x_m, pose.y_m - start_.y_m);
   const double remaining_m = params_.distance_m - step.travelled_m;
   if (remaining_m <= 0.0 || elapsed_s_ >= params_.timeout_s ||
-    front_free_m < remaining_m + params_.clearance_m)
+    front_free_m <= params_.clearance_m + params_.stop_margin_m)
   {
     step.is_finished = true;
     return step;

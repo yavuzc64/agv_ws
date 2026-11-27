@@ -327,6 +327,7 @@ private:
     declareDouble("turn_exit_speed", 0.40, "Duz cikis hizi [m/s]", 0.05, 0.5);
     declareDouble("turn_exit_clearance", 0.35, "Cikis sonunda onde kalacak bosluk [m]", 0.05, 2.0);
     declareDouble("turn_exit_timeout", 8.0, "Duz cikisin en uzun suresi [s]", 1.0, 30.0);
+    declareDouble("turn_exit_stop_margin", 0.10, "Cikista durma yolu payi [m]", 0.0, 0.5);
     declareDouble(
       "relocalize_turn_deg", 90.0, "Yeniden konumlanma donus adimi [derece]", 10.0, 360.0);
     declareDouble("relocalize_rate_max", 0.3, "Yeniden konumlanma donus hizi [rad/s]", 0.05, 2.0);
@@ -484,7 +485,8 @@ private:
       get_parameter("turn_exit_distance").as_double(),
       get_parameter("turn_exit_speed").as_double(),
       get_parameter("turn_exit_clearance").as_double(),
-      get_parameter("turn_exit_timeout").as_double()};
+      get_parameter("turn_exit_timeout").as_double(),
+      get_parameter("turn_exit_stop_margin").as_double()};
     side_margin_m_ = get_parameter("clearance_margin_side").as_double();
     relocalize_params_ = makeRelocalizeParams(
       params, get_parameter("relocalize_turn_deg").as_double() * kDegreesToRad,
@@ -743,8 +745,8 @@ private:
       finishGoal(true, "donus tamamlandi; tarama yok, ilerlenmedi", false);
       return;
     }
-    const ForwardExitStep step =
-      forward_exit_->update(readPose(), readFrontFreeDistance(side_margin_m_), dt_s);
+    const double front_free_m = readFrontFreeDistance(side_margin_m_);
+    const ForwardExitStep step = forward_exit_->update(readPose(), front_free_m, dt_s);
     publishCommand(step.command);
     auto feedback = std::make_shared<Recover::Feedback>();
     feedback->primitive = last_primitive_;
@@ -753,7 +755,8 @@ private:
     if (step.is_finished) {
       const int travelled_cm = static_cast<int>(std::lround(step.travelled_m * 100.0));
       finishGoal(
-        true, "donus tamamlandi; duz cikis " + std::to_string(travelled_cm) + " cm", false);
+        true, "donus tamamlandi; duz cikis " + std::to_string(travelled_cm) + " cm, onde " +
+        std::to_string(static_cast<int>(std::lround(front_free_m * 100.0))) + " cm bosluk", false);
     }
   }
 

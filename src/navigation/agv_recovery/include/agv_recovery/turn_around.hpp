@@ -83,8 +83,9 @@ struct ForwardExitParams
 {
   double distance_m{0.0};   /**< Gidilecek yol; 0 = cikis yok [m]. */
   double speed_mps{0.0};    /**< Ileri hiz [m/s]. */
-  double clearance_m{0.0};  /**< Yol bittiginde onde kalmasi gereken bosluk [m]. */
+  double clearance_m{0.0};  /**< Robot durunca onde kalmasi gereken bosluk [m]. */
   double timeout_s{0.0};    /**< Alan modu beklemesi dahil en uzun sure [s]. */
+  double stop_margin_m{0.0};  /**< Durma yolu: bosluga bu kadar kala komut kesilir [m]. */
 };
 
 /** Duz cikisin bir adimi. */
@@ -96,8 +97,8 @@ struct ForwardExitStep
 };
 
 /**
- * Yerinde donusten sonra onu bossa robotu kisa bir mesafe duz ilerletir; boylece yeni plan engelin
- * dibinden baslamaz. Onde kalan yol + clearance kadar bosluk yoksa hic baslamaz ya da durur.
+ * Yerinde donusten sonra robotu onde yer oldugu kadar (en fazla distance) duz ilerletir; boylece
+ * yeni plan engelin dibinden baslamaz. Onde clearance kadar bosluk kalacak sekilde durur.
  */
 class ForwardExit
 {

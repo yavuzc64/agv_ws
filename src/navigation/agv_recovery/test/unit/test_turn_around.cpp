@@ -146,13 +146,18 @@ TEST(ForwardExit, DrivesRequestedDistanceWhenFrontIsClear)
   EXPECT_DOUBLE_EQ(step.command.linear_mps, 0.0);
 }
 
-/** Onde kalan yol + bosluk kadar yer yoksa ilerlemez; sure dolunca da biter. */
-TEST(ForwardExit, StaysPutWhenBlockedAndStopsOnTimeout)
+/** Yer azsa yettigi kadar ilerler, bosluk sinirinda durur; sure dolunca da biter. */
+TEST(ForwardExit, DrivesAsFarAsSpaceAllowsAndStopsOnTimeout)
 {
-  agv_recovery::ForwardExit blocked({0.30, 0.4, 0.35, 8.0}, {0.0, 0.0, 0.0});
-  const auto step = blocked.update({0.0, 0.0, 0.0}, 0.6, 0.05);
+  agv_recovery::ForwardExit partial({0.30, 0.4, 0.35, 8.0, 0.1}, {0.0, 0.0, 0.0});
+  auto step = partial.update({0.0, 0.0, 0.0}, 0.6, 0.05);
+  EXPECT_FALSE(step.is_finished);
+  EXPECT_DOUBLE_EQ(step.command.linear_mps, 0.4);
+  step = partial.update({0.15, 0.0, 0.0}, 0.44, 0.05);
   EXPECT_TRUE(step.is_finished);
-  EXPECT_DOUBLE_EQ(step.command.linear_mps, 0.0);
+  EXPECT_NEAR(step.travelled_m, 0.15, 1e-12);
+  agv_recovery::ForwardExit blocked({0.30, 0.4, 0.35, 8.0, 0.1}, {0.0, 0.0, 0.0});
+  EXPECT_TRUE(blocked.update({0.0, 0.0, 0.0}, 0.4, 0.05).is_finished);
   agv_recovery::ForwardExit held({0.30, 0.4, 0.35, 1.0}, {0.0, 0.0, 0.0});
   EXPECT_FALSE(held.update({0.0, 0.0, 0.0}, 2.0, 0.5).is_finished);
   EXPECT_TRUE(held.update({0.0, 0.0, 0.0}, 2.0, 0.5).is_finished);

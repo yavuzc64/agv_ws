@@ -34,13 +34,15 @@ agv_recovery:
     stopped_rate: 0.03            # [rad/s]
     max_direction_changes: 1      # donus kesilirse bir kez ters yone denenir
     timeout: 40.0                 # [s]
-    # Donus kurtarmasi (R8) bitince onu bossa kisa duz cikis (kullanici, 2026-11-25: 30 cm): onde
-    # kalan yol + turn_exit_clearance kadar bosluk varsa ilerler (govde eni + clearance_margin_side
-    # koridorunda). Boslugu PLC kesmesi (on 30 cm) ve monitor icin TAHMIN. Hiz kurtarma tabani 0.4.
+    # Donus kurtarmasi (R8) bitince kisa duz cikis (kullanici, 2026-11-25: 30 cm): onde yer oldugu
+    # kadar ilerler (kullanici, 2026-11-27), govde eni + clearance_margin_side koridorunda. Onde
+    # turn_exit_clearance kalacak sekilde durur; PLC kesmesi (on 30 cm) ve monitor icin TAHMIN.
+    # turn_exit_stop_margin: komut kesildikten sonra alinan yol (TAHMIN). Hiz kurtarma tabani 0.4.
     turn_exit_distance: 0.30      # [m] 0 = kapali
     turn_exit_speed: 0.40         # [m/s]
     turn_exit_clearance: 0.35     # [m] TAHMIN
     turn_exit_timeout: 8.0        # [s] pivot modundan cikis beklemesi dahil
+    turn_exit_stop_margin: 0.10   # [m]
     # Yeniden konumlanma (REASON_RELOCALIZE): manager yerel aramada poz bulamazsa robot bir adim
     # doner ki lidar yeni duvarlar gorsun; manager durunca yeniden olcer, gerekirse yeni adim ister.
     # Engel donus acisini uzatmaz; carpismayi monitor (sekizgen) denetler.
