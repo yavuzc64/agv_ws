@@ -74,6 +74,7 @@ def finite(value: float) -> Optional[float]:
 
 
 HEALTH_STALE_S = 1.0   # bundan eski motion_health gosterilmez
+MANAGER_STALE_S = 3.0  # manager her dongude yayinlar; bu kadar susarsa kapali sayilir
 
 
 class ConsoleNode(Node):
@@ -87,6 +88,7 @@ class ConsoleNode(Node):
         self.stats = SystemStats()
         self.history = TaskHistory()
         self.manager: Optional[ManagerState] = None
+        self.manager_stamp_s = float('-inf')
         self.field: Optional[FieldMode] = None
         self.health = None
         self.health_alarm = None
@@ -164,7 +166,7 @@ class ConsoleNode(Node):
         """
         goal = message.goal.pose.position
         with self.lock:
-            self.manager = message
+            self.manager, self.manager_stamp_s = message, time.monotonic()
             self.history.update(time.monotonic(), message.task_state, (goal.x, goal.y))
 
     def on_field(self, message: FieldMode) -> None:
@@ -294,16 +296,18 @@ class ConsoleNode(Node):
         """
         now_s = time.monotonic()
         with self.lock:
+            # Kapanan manager'in son durumu, alan modu, PLC durumu ve yolu gecerli sayilmaz.
+            is_alive = now_s - self.manager_stamp_s < MANAGER_STALE_S
             snapshot = {
-                'manager': self._manager_view(),
-                'field_mode': self._field_view(),
+                'manager': self._manager_view() if is_alive else None,
+                'field_mode': self._field_view() if is_alive else None,
                 'pose': self._pose_view(now_s),
                 'speed': {'linear': round(self.speed[0], 3), 'angular': round(self.speed[1], 3)},
                 'motor_power': (now_s - self.wheel_odom_s
                                 < self.get_parameter('motor_silent_s').value),
-                'plc': self._plc_view(),
+                'plc': self._plc_view() if is_alive else {'state': 'durum yok', 'ok': False},
                 'health': self._health_view(now_s),
-                'path': self.path,
+                'path': self.path if is_alive else [],
                 'decisions': list(self.decisions),
                 'recoveries': list(self.recoveries),
                 'tasks': self.history.entries(),
