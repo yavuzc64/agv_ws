@@ -40,7 +40,8 @@ KISITLAR
   Hız, ivme ve gecikme değerleri TAHMİN; fren mesafesi ölçülünce güncellenir.
   Normal sürüşte geri gitme yok; drive_reverse yalnız ayrı bir profilde açılır (asansörden çıkış).
   Canlı engelleri görmez (local costmap yalnız keepout); canlı engel agv_collision_monitor'ün işi.
-  escape_from_lethal: robot ölümcül hücrede görünüyorsa (poz kayması) komut engellenmez.
+  escape_from_lethal: robot ölümcül hücrede görünüyorsa komut engellenmez; hücre dönüş çemberi içindeyse
+  yerinde dönüş ve uzaklaşan hareket de engellenmez (dönerken gövde köşesi yasak bölgeye girebilir).
   ElevatorApproach yol üzerinde pivot yapmaz: yol kapıya dik ve düz verilmelidir.
   Köşe modu (stop_and_pivot) ve cost limiti yazılmadı (tasarım v2).
   Maske orijini dönmesiz varsayılır.

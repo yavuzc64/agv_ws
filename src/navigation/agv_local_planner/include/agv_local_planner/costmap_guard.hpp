@@ -29,7 +29,7 @@ struct ArcCheckParams
 {
   double sim_time_s{1.0};         /**< Komutun izlendigi sure [s]. */
   int sim_steps{5};               /**< O suredeki ornek sayisi. */
-  /** Robot simdiden olumcul hucredeyse (lokalizasyon kaymasi) komut engellenmez. */
+  /** Robot olumcul hucrede ya da dibindeyse, uzaklasan ve yerinde donen komut engellenmez. */
   bool escape_from_lethal{true};
 };
 
@@ -37,6 +37,8 @@ struct ArcCheckParams
  * Komutla sim_time boyunca izlenecek yayda footprint olumcul hucreye giriyor mu. Baslangic pozu
  * zaten olumculse ve escape_from_lethal aciksa false doner: robot gercekte orada olamaz, poz
  * kaymistir; kilitlenmek yerine yol izlenir, fiziksel carpismayi canli lidarla monitor denetler.
+ * Olumcul hucre footprint'in donus cemberi icindeyse ve komut merkezi ona yaklastirmiyorsa da
+ * false doner: yerinde donus ve sinirdan cikis kilitlenmez.
  * Cagiran costmap kilidini tutmalidir.
  */
 bool isArcBlockedOnCostmap(
