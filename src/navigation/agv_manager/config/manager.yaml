@@ -161,9 +161,8 @@ agv_manager:
     settle_max_yaw_variance: 0.05              # [rad^2] TAHMIN
     monitor_state_timeout_s: 1.0               # [s] monitor durumu bu surede gelmezse monitor yok sayilir
     motion_health_timeout_s: 1.0               # [s]
-    # Takilma (v4): asagidaki kosullardan biri onaylanirsa robot durur, konum kontrol edilir ve yeniden
-    # planlanir; stuck_window_s icinde yinelenirse agv_recovery merdiveni (hedef basina
-    # max_stuck_recoveries, sonra yardim). Kosullar (saha 2026-11-25: karar lidarla olculen ilerlemeye dayanir):
+    # Takilma (v4): asagidaki kosullardan biri onaylanirsa agv_recovery merdiveni hemen baslar (hedef
+    # basina max_stuck_recoveries, sonra yardim); durup yeniden deneme yoktur (kullanici, 2026-11-27). Kosullar (saha 2026-11-25: karar lidarla olculen ilerlemeye dayanir):
     #   takilma        komut - teker farki (motion_health sinifi 1)              -> sinif 1 merdiveni
     #   iki teker      r_slip >= stuck_slip_ratio * teker hizi, donme farki kucuk -> sinif 4 merdiveni
     #   ilerleme yok   r_slip >= stuck_noprogress_ratio * teker hizi, uzun sure   -> donme farki cogunlukla
@@ -253,6 +252,36 @@ agv_manager:
     relocalize_yaw_std: 0.05                   # [rad]
     map_frame: "map"
 
+    # Kurtarma oncesi ve sonrasi harita denetimi (kullanici, 2026-11-27). Normal suruste pozlar
+    # 2 Hz saklanir (son 5 s); takilinca taramayi haritaya en iyi oturtan poz takilma noktasidir.
+    # Manevradan sonra robot ancak uyumu verify_min_match'i gecen bir poz takilma noktasindan
+    # escape_min_distance_m uzaktaysa kurtulmus sayilir; degilse yardim. Esikler TAHMIN.
+    pose_buffer_period_s: 0.5
+    pose_buffer_size: 10
+    anchor_xy_range_m: 0.3                     # [m]
+    anchor_yaw_range_deg: 15.0
+    anchor_min_gain: 0.05
+    verify_xy_range_m: 1.0                     # [m]
+    verify_yaw_range_deg: 20.0
+    verify_min_match: 0.5                      # sahada dogru pozda %36-70 olculdu
+    escape_min_distance_m: 0.25                # [m]
+    check_settle_s: 0.5                        # [s]
+    # Geri gidis (R2, R4, gecit geri cikisi) yalniz harita ve yasak bolge maskesine gore govdenin
+    # arkasi bu kadar bossa calisir; manevranin basinda buzzer calar, sure dolunca baslar.
+    reverse_clearance_m: 0.6                   # [m] kullanici
+    reverse_warning_s: 3.0                     # [s] kullanici; plc.yaml buzzer_on_time ile ayni
+    keepout_mask_topic: "/keepout_filter_mask"
+    # R4 ileri hamleleri yolun bu kadar ilerisine yonelir.
+    rock_lookahead_m: 1.0                      # [m] TAHMIN
+    rock_max_heading_offset: 0.6               # [rad] TAHMIN
+    # Hedefe varista tarama uyumu arrival_min_match altindaysa yakinda aranir; poz
+    # arrival_replan_shift_m'den fazla kayarsa hedefe yeniden surulur. Deneme hakki bitince hedef
+    # "konum dogrulugu dusuk" uyarisiyla tamamlanir.
+    arrival_check_enabled: true
+    arrival_min_match: 0.6                     # kullanici
+    arrival_replan_shift_m: 0.15               # [m] TAHMIN
+    max_arrival_checks: 3
+
     # Engelden dolasma (detour grubu): monitor robotu durdurdu ve engel dodge_after_s kalkmadiysa dolasma
     # planlayicisi etkinlestirilir, costmap'i temizlenir, detour_settle_s taramalar islenir, hedefe yol
     # istenir ve planlayici yeniden kapatilir. Yol, robottan hedefe kalan eski yolun detour_max_ratio
@@ -306,6 +335,8 @@ agv_manager:
     buzzer_idle: false
     buzzer_manual: false
     buzzer_navigating: false
-    buzzer_recovering: true
-    buzzer_help: true
+    # Buzzer yalniz geri gidis oncesi uyarida calar (reverse_warning_s); mod basina kapali
+    # (kullanici, 2026-11-27: motor gucu kesilince otmesin).
+    buzzer_recovering: false
+    buzzer_help: false
     buzzer_fault: false

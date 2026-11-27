@@ -8,10 +8,13 @@ uint8 REASON_GATE_EXIT = 4  # gecit icinde sorun: gate_from (eksene iz dusum) ->
 uint8 REASON_GATE_PASS = 3  # gecit: lidarla sol-sag engelin ortasindan gate_from -> gate_to duz gecis (pivot yok)
 uint8 reason
 uint8 classification        # REASON_STUCK icin MotionHealth.classification
-# REASON_STUCK ile yalniz bu manevra calisir (operator): 1 R1, 2 R2, 3 R3, 4 R4, 5 R5, 6 R6.
-# 255 = takilma sinifina gore merdiven (varsayilan, agv_manager gorevi). R5 burst_enabled ister.
+# REASON_STUCK ile yalniz bu manevra calisir (operator): 2 R2, 4 R4, 6 R6.
+# 255 = takilma sinifina gore merdiven (varsayilan, agv_manager gorevi).
 uint8 primitive 255
 bool allow_backtrack true   # REASON_STUCK merdiveninde R2 (izden geri) calisabilir; hedef basina bir kez
+bool allow_reverse true     # false: arkada yer yok; geri giden manevralar (R2, R4) calismaz
+# REASON_STUCK: R4 ileri hamlelerinde yonelinecek yol yonu, manevra basindaki yone gore [rad].
+float32 heading_offset 0.0
 # REASON_GATE_PASS: gecidin iki ucu, map cercevesinde [m]; gate_speed 0 = agv_recovery gate_speed parametresi.
 geometry_msgs/Point gate_from
 geometry_msgs/Point gate_to
@@ -21,11 +24,8 @@ bool gate_reverse           # REASON_GATE_EXIT: robot cikisa ters bakiyor, eksen
 # Result
 uint8 PRIMITIVE_NONE = 255
 uint8 PRIMITIVE_R0_STOP = 0       # dur ve yeniden degerlendir
-uint8 PRIMITIVE_R1_RETRY = 1      # yumusak yeniden deneme
 uint8 PRIMITIVE_R2_BACKTRACK = 2  # iz uzerinden kismi geri gelme
-uint8 PRIMITIVE_R3_WIGGLE = 3     # caster hizalama salinimi
 uint8 PRIMITIVE_R4_ROCK = 4       # sallama
-uint8 PRIMITIVE_R5_BURST = 5      # yuksek hizli darbe
 uint8 PRIMITIVE_R6_WHEEL_TEST = 6 # tek teker cekis testi
 uint8 PRIMITIVE_R7_HELP = 7       # yardim cagir
 uint8 PRIMITIVE_R8_TURN_AROUND = 8  # sekizgen govdeyle yerinde donus: engelden sonra 100 derece, en fazla 180

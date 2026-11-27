@@ -31,5 +31,5 @@ def test_rocking_reports_net_peak_and_wheel_path() -> None:
 
 def test_missing_odometry_is_reported() -> None:
     """Hic ornek gelmediyse olcum yok denir."""
-    summary = RecoveryTrial('r1_retry', 0.0).summary(2.0)
+    summary = RecoveryTrial('r4_rock', 0.0).summary(2.0)
     assert not summary['has_data'] and 'odometri yok' in describe(summary)

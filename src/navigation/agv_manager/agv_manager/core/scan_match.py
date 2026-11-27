@@ -94,6 +94,7 @@ class OccupancyMatcher:
         occupied = grid >= OCCUPIED_THRESHOLD
         self.near_occupied = _dilate(occupied, int(math.ceil(tolerance_m / resolution_m)))
         is_free = (grid >= 0) & (grid < OCCUPIED_THRESHOLD)
+        self.occupied, self.free = occupied, is_free
         self.standable = is_free & ~_dilate(occupied, int(math.ceil(clearance_m / resolution_m)))
         self.resolution_m = resolution_m
         self.origin = (origin_x_m, origin_y_m)
@@ -141,6 +142,30 @@ class OccupancyMatcher:
             Ayni sekilde bool dizi; harita disi False.
         """
         return self._lookup(self.standable, world_x, world_y)
+
+    def is_free(self, world_x: np.ndarray, world_y: np.ndarray) -> np.ndarray:
+        """Noktalarin haritanin bos hucresinde olup olmadigini dondurur.
+
+        Args:
+            world_x: x [m] (map); herhangi bir sekil.
+            world_y: y [m] (map); world_x ile ayni sekil.
+
+        Returns:
+            Ayni sekilde bool dizi; harita disi ve bilinmeyen False.
+        """
+        return self._lookup(self.free, world_x, world_y)
+
+    def is_occupied(self, world_x: np.ndarray, world_y: np.ndarray) -> np.ndarray:
+        """Noktalarin dolu hucrede olup olmadigini dondurur.
+
+        Args:
+            world_x: x [m] (map); herhangi bir sekil.
+            world_y: y [m] (map); world_x ile ayni sekil.
+
+        Returns:
+            Ayni sekilde bool dizi; harita disi False.
+        """
+        return self._lookup(self.occupied, world_x, world_y)
 
     def _lookup(self, mask: np.ndarray, world_x: np.ndarray,
                 world_y: np.ndarray) -> np.ndarray:

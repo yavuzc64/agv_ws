@@ -50,9 +50,10 @@ from agv_manager.core.supervisor import GroupConfig, GroupHealth, GroupState, Su
 from agv_manager.core.system_fsm import (
     BLOCKING_MODES, Mode, SystemFsm, SystemInputs, TaskPolicy)
 from agv_manager.nodes.detour_client import DetourClient
+from agv_manager.nodes.leftover import find_conflicts
 from agv_manager.nodes.operator_api import OperatorApi, REASON_NAMES
 from agv_manager.nodes.process_runner import SubprocessRunner
-from agv_manager.nodes.leftover import find_conflicts
+from agv_manager.nodes.recovery_flow import RecoveryFlow
 from agv_nav_msgs.action import Recover
 from agv_nav_msgs.msg import (
     Address, AddressList, FieldMode as FieldModeMsg, ManagerState, MonitorState, MotionHealth)
@@ -168,7 +169,10 @@ class ManagerNode(Node):
             post_recovery_check_s=self._value('post_recovery_check_s'),
             stuck_window_s=self._value('stuck_window_s'),
             max_stuck_recoveries=self._value('max_stuck_recoveries'),
-            hold_on_stuck=self._value('recovery_test_mode')))
+            hold_on_stuck=self._value('recovery_test_mode'),
+            check_arrival=(self._value('relocalize_enabled')
+                           and self._value('arrival_check_enabled')),
+            max_arrival_checks=self._value('max_arrival_checks')))
         self.stuck_confirmer = StuckConfirmer(StuckRules(
             classes=self._value('stuck_classes'),
             stall_linear_min=self._value('slip_linear_min'),
@@ -274,6 +278,7 @@ class ManagerNode(Node):
         self.last_pose_note = ''
         self._create_interfaces()
         self.operator = OperatorApi(self)
+        self.recovery_flow = RecoveryFlow(self)
         self.last_mode: Optional[Mode] = None
         self.detour: Optional[DetourClient] = None
         self.detour_sequence = -1
@@ -285,19 +290,11 @@ class ManagerNode(Node):
                 self._value('detour_action'), self._value('planner_id'),
                 self._value('detour_settle_s'), self._value('detour_timeout_s'))
         self._publish_addresses()
+        self._refuse_leftovers()
         self.supervisor.start_all(time.monotonic())
         self.create_timer(TICK_PERIOD_S, self.on_tick)
         self.get_logger().info('gruplar baslatildi: ' + ', '.join(self.supervisor.names))
 
-    # ---------------------------------------------------------------- parametreler
-
-    def _declare(self, name: str, default, description: str) -> None:
-        """Aciklamali bir parametre tanimlar.
-        self._refuse_leftovers()
-
-        Args:
-            name: Parametre adi.
-            default: Varsayilan deger; tipi parametrenin tipini belirler.
     def _refuse_leftovers(self) -> None:
         """Gruplarin acacagi dugumlerden biri zaten calisiyorsa acilisi reddeder.
 
@@ -317,6 +314,14 @@ class ManagerNode(Node):
             f'{len(found)} cakisan surec calisiyor (onceki oturum kapanmamis olabilir); sistem '
             'acilmadi. Once bu surecleri kapatin.')
 
+    # ---------------------------------------------------------------- parametreler
+
+    def _declare(self, name: str, default, description: str) -> None:
+        """Aciklamali bir parametre tanimlar.
+
+        Args:
+            name: Parametre adi.
+            default: Varsayilan deger; tipi parametrenin tipini belirler.
             description: ASCII Turkce aciklama.
         """
         self.declare_parameter(name, default, ParameterDescriptor(description=description))
@@ -418,6 +423,26 @@ class ManagerNode(Node):
         self._declare('relocalize_back_step_m', 0.1, 'Geri aramanin konum adimi [m]')
         self._declare('relocalize_xy_std', 0.1, 'Bulunan pozun xy belirsizligi [m]')
         self._declare('relocalize_yaw_std', 0.05, 'Bulunan pozun yaw belirsizligi [rad]')
+        self._declare('pose_buffer_period_s', 0.5, 'Suruste poz kayit araligi [s]')
+        self._declare('pose_buffer_size', 10, 'Saklanan son poz sayisi')
+        self._declare('anchor_xy_range_m', 0.3, 'Takilma noktasi aramasi, her pozun cevresi [m]')
+        self._declare('anchor_yaw_range_deg', 15.0, 'Takilma noktasi aci penceresi')
+        self._declare('anchor_min_gain', 0.05, 'Bulunan poz uyumu bu kadar artirmali')
+        self._declare('verify_xy_range_m', 1.0, 'Kurtulma dogrulama aramasi, her yana [m]')
+        self._declare('verify_yaw_range_deg', 20.0, 'Kurtulma dogrulama aci penceresi')
+        self._declare('verify_min_match', 0.5, 'Dogrulamada konum dogru sayilan uyum')
+        self._declare('escape_min_distance_m', 0.25,
+                      'Takilma noktasindan kurtulmus sayilan uzaklik [m]')
+        self._declare('reverse_clearance_m', 0.6, 'Geri gidis icin arkada bos harita [m]')
+        self._declare('reverse_warning_s', 3.0, 'Geri gidisten once buzzer suresi [s]')
+        self._declare('keepout_mask_topic', '/keepout_filter_mask', 'Yasak bolge maskesi')
+        self._declare('rock_lookahead_m', 1.0, 'R4 yonu icin yol ileri bakisi [m]')
+        self._declare('rock_max_heading_offset', 0.6, 'R4 en buyuk yon duzeltmesi [rad]')
+        self._declare('check_settle_s', 0.5, 'Denetimden once robot dururken bekleme [s]')
+        self._declare('arrival_check_enabled', True, 'Hedefte konum dogrulugu denetimi')
+        self._declare('arrival_min_match', 0.6, 'Hedefte istenen en az tarama uyumu')
+        self._declare('arrival_replan_shift_m', 0.15, 'Poz bundan fazla kayarsa yeniden sur [m]')
+        self._declare('max_arrival_checks', 3, 'Bir hedefte en fazla varis denetimi')
         self._declare('map_frame', 'map', 'Harita cercevesi')
         self._declare('dodge_after_s', 8.0,
                       'Engel bu kadar kalkmazsa dolasma yolu istenir [s]; 0 dolasma kapali')
@@ -824,6 +849,7 @@ class ManagerNode(Node):
             return False
         self.controller_id, self.goal_checker_id = controller_id, goal_checker_id
         self.goal, self.target_goal, self.gate_route = pose, pose, None
+        self.recovery_flow.poses.clear()
         self.dispatch(Event.GOAL)
         return True
 
@@ -995,6 +1021,7 @@ class ManagerNode(Node):
             Action.CANCEL_FOLLOW: self.cancel_follow,
             Action.START_RECOVERY: self.start_recovery,
             Action.CANCEL_RECOVERY: self.cancel_recovery,
+            Action.CHECK_ARRIVAL: self.check_arrival,
             Action.SET_PROFILE_NAV:
                 lambda: self.set_profile(SetMonitorProfile.Request.PROFILE_NAV),
             Action.SET_PROFILE_RECOVERY:
@@ -1178,9 +1205,31 @@ class ManagerNode(Node):
                 classification=(CLASS_PATH_BLOCKED if self.task.is_path_blocked
                                 else self.confirmed_stuck_class),
                 allow_backtrack=not self.task.backtrack_used)
+            if self.task.is_last_chance:
+                goal.primitive = Recover.Result.PRIMITIVE_R4_ROCK
         self.operator.record_recovery(
             REASON_NAMES.get(int(self.task.recover_reason), str(int(self.task.recover_reason))),
             'task')
+        is_ladder = goal.reason == Recover.Goal.REASON_STUCK
+        is_reverse_exit = goal.reason == Recover.Goal.REASON_GATE_EXIT and goal.gate_reverse
+        if not is_ladder and not is_reverse_exit:
+            self._send_recovery(goal, sequence)
+            return
+        self.recovery_flow.prepare(goal, lambda ready: self._send_recovery(ready, sequence))
+
+    def _send_recovery(self, goal: Recover.Goal, sequence: int) -> None:
+        """Hazirlanan kurtarma hedefini gonderir; geri gidis yasaksa geri cikisi reddeder.
+
+        Args:
+            goal: Recover hedefi.
+            sequence: Istegin ait oldugu gorev sirasi.
+        """
+        if sequence != self.sequence:
+            return
+        if goal.gate_reverse and not goal.allow_reverse:
+            self.get_logger().error('gecit cikisi iptal: arkada yer yok')
+            self.dispatch(Event.RECOVER_FAILED)
+            return
         self.recover_client.send_goal_async(goal).add_done_callback(
             lambda future: self._on_recover_accepted(future, sequence))
 
@@ -1243,13 +1292,57 @@ class ManagerNode(Node):
         self.recover_handle = None
         wrapped = future.result()
         freed = wrapped.status == GoalStatus.STATUS_SUCCEEDED and wrapped.result.freed
+        is_ladder = (self.task.state is TaskState.RECOVER
+                     and int(self.task.recover_reason) == Recover.Goal.REASON_STUCK)
         if not freed:
             self.get_logger().warning(
                 f'kurtarma basarisiz: {wrapped.result.message}; {self.describe_monitor()}')
+        if is_ladder:
+            # Merdivenin kendi olcumu yetmez: karar haritadaki dogrulamanindir.
+            self.recovery_flow.verify(lambda escaped: self._on_escape_checked(escaped, sequence))
+            return
         is_turn_step = self.task.state is TaskState.RELOCALIZE
         self.dispatch(Event.RECOVER_OK if freed else Event.RECOVER_FAILED)
         if not freed and not is_turn_step:
             self.schedule_post_recovery_check()
+
+    def _on_escape_checked(self, escaped: bool, sequence: int) -> None:
+        """Haritadaki kurtulma dogrulamasini goreve bildirir.
+
+        Args:
+            escaped: Robot takilma noktasindan uzaklasti mi.
+            sequence: Istegin ait oldugu gorev sirasi.
+        """
+        if sequence != self.sequence:
+            return
+        self.dispatch(Event.RECOVER_OK if escaped else Event.RECOVER_FAILED)
+
+    def check_arrival(self) -> None:
+        """Hedefte konum dogrulugunu olcturur."""
+        sequence = self.sequence
+        self.recovery_flow.check_arrival(
+            lambda ratio, shift_m: self._on_arrival_checked(ratio, shift_m, sequence))
+
+    def _on_arrival_checked(self, ratio: Optional[float], shift_m: float,
+                            sequence: int) -> None:
+        """Varis olcumunu gorev olayina cevirir.
+
+        Args:
+            ratio: Tarama uyumu; olculemediyse None.
+            shift_m: Pozun duzeltmeyle kaydigi uzaklik [m].
+            sequence: Istegin ait oldugu gorev sirasi.
+        """
+        if sequence != self.sequence:
+            return
+        if ratio is None:
+            self.get_logger().warning('hedefte konum olculemedi')
+            self.dispatch(Event.ARRIVAL_OK)
+        elif shift_m > self._value('arrival_replan_shift_m'):
+            self.dispatch(Event.ARRIVAL_MOVED)
+        elif ratio >= self._value('arrival_min_match'):
+            self.dispatch(Event.ARRIVAL_OK)
+        else:
+            self.dispatch(Event.ARRIVAL_LOW)
 
     def describe_monitor(self) -> str:
         """Kurtarma basarisizliginin nedenini okumak icin monitorun son durumunu yazar.
@@ -1265,7 +1358,8 @@ class ManagerNode(Node):
                 f'x={point.x:.2f} y={point.y:.2f}')
 
     def cancel_recovery(self) -> None:
-        """Suren kurtarma manevrasini iptal eder."""
+        """Suren kurtarma manevrasini, hazirligini ve dogrulamasini iptal eder."""
+        self.recovery_flow.cancel()
         if self.recover_handle is not None:
             self.recover_handle.cancel_goal_async()
             self.recover_handle = None
@@ -1853,7 +1947,8 @@ class ManagerNode(Node):
 
         Python'da 40 Hz tarama cozmek surekli CPU harcar; diger zamanlarda abonelik kapalidir.
         """
-        is_needed = not self.amcl_pose_seen or self.loc_check is not None
+        is_needed = (not self.amcl_pose_seen or self.loc_check is not None
+                     or self.recovery_flow.needs_scan)
         if is_needed and self.scan_subscription is None:
             self.scan_subscription = self.create_subscription(
                 LaserScan, self._value('scan_topic'), self.on_scan, qos_profile_sensor_data)
@@ -2096,6 +2191,8 @@ class ManagerNode(Node):
         """
         self.task.config.recovery_available = self.recover_client.server_is_ready()
         self._step_localization_check(now_s)
+        self.recovery_flow.step(now_s)
+        self._record_pose(now_s)
         self._step_detour(now_s)
         monitor_fresh = now_s - self.monitor_seen_s < self._value('monitor_state_timeout_s')
         is_stopped = monitor_fresh and self.monitor_state == MonitorState.STATE_STOPPED
@@ -2121,6 +2218,18 @@ class ManagerNode(Node):
         if self.task.state is TaskState.SETTLE and self.is_localized:
             self.dispatch(Event.LOCALIZED)
         self.dispatch(Event.TICK)
+
+    def _record_pose(self, now_s: float) -> None:
+        """Surus sirasindaki pozu takilma noktasi aramasi icin saklar.
+
+        Args:
+            now_s: Tekduze saat [s].
+        """
+        if self.task.state is not TaskState.FOLLOW or self.last_amcl_message is None:
+            return
+        pose = self.last_amcl_message.pose.pose
+        self.recovery_flow.poses.add(
+            now_s, (pose.position.x, pose.position.y, yaw_of(pose.orientation)))
 
     def _confirm_stuck(self, now_s: float, sample: HealthSample) -> None:
         """Takilma onaylanirsa sinifi saklar, gunluge yazar ve (aciksa) goreve bildirir.
@@ -2202,6 +2311,8 @@ class ManagerNode(Node):
             now_s: Tekduze saat [s].
         """
         command = self.peripherals.select(mode)
+        if self.recovery_flow.is_warning:
+            command = replace(command, buzzer=True)
         is_recent = now_s - self.last_peripheral_s < PERIPHERAL_REFRESH_S
         if command == self.last_peripheral and is_recent:
             return
@@ -2268,6 +2379,9 @@ def main(args: List[str] = None) -> None:
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
+        # Ikinci bir Ctrl+C ya da launch'in SIGTERM'i kapatmayi yarida kesmemelidir.
+        for signal_number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(signal_number, signal.SIG_IGN)
         node.shut_down()
         node.destroy_node()
         rclpy.try_shutdown()
@@ -2275,6 +2389,3 @@ def main(args: List[str] = None) -> None:
 
 if __name__ == '__main__':
     main()
-        # Ikinci bir Ctrl+C ya da launch'in SIGTERM'i kapatmayi yarida kesmemelidir.
-        for signal_number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(signal_number, signal.SIG_IGN)

@@ -72,6 +72,9 @@ class Event(Enum):
     GATE_OK = 'gate_ok'              # gecit manevrasi B'ye vardi (hedef asil hedefe cevrildi)
     GATE_FAILED = 'gate_failed'      # gecit manevrasi basarisiz ya da iptal
     GATE_EXIT_NEEDED = 'gate_exit_needed'  # robot gecit bolgesinde: plandan once cikis
+    ARRIVAL_OK = 'arrival_ok'        # hedefte konum yeterince dogru (ya da olculemedi)
+    ARRIVAL_MOVED = 'arrival_moved'  # hedefte poz duzeltildi ve kaydi: yeniden hedefe sur
+    ARRIVAL_LOW = 'arrival_low'      # hedefte uyum yetersiz
 
 
 class Action(Enum):
@@ -91,6 +94,7 @@ class Action(Enum):
     REQUEST_DETOUR = 'request_detour'           # dolasma planlayicisindan yol iste
     START_GATE = 'start_gate'                   # agv_recovery'den gecit manevrasi iste
     CANCEL_GATE = 'cancel_gate'                 # suren gecit manevrasini iptal et
+    CHECK_ARRIVAL = 'check_arrival'             # hedefte konum dogrulugunu olc ve duzelt
 
 
 class RecoverReason(IntEnum):
@@ -133,10 +137,12 @@ class TaskConfig:
         max_gate_exits: Bir hedef icin en fazla gecit cikis kurtarmasi; asilirsa yardim cagrilir.
         post_recovery_check_s: Kurtarmadan sonra bu kadar surede yeni kurtarma gerekmezse konum
             kontrol edilir [s]; 0 ise kontrol yok.
-        stuck_window_s: Ilk takilma yalniz durup konum kontrolu yapar; bu sure icinde yinelenirse
-            kurtarma manevrasi baslar [s].
+        stuck_window_s: Controller yol tikanmasi bu sure icinde yinelenirse kisa geri cekilme
+            baslar [s]; ilkinde yalniz yeniden planlanir.
         max_stuck_recoveries: Bir hedef icin en fazla takilma kurtarmasi; asilirsa yardim.
         hold_on_stuck: Kurtarma testi: takilma ya da kose kilidinde manevra yerine beklet.
+        check_arrival: Hedefe varista konum dogrulugu denetlensin mi.
+        max_arrival_checks: Bir hedefte en fazla varis denetimi; asilirsa hedef uyariyla biter.
     """
 
     blocked_timeout_s: float = 30.0
@@ -157,6 +163,8 @@ class TaskConfig:
     stuck_window_s: float = 30.0
     max_stuck_recoveries: int = 2
     hold_on_stuck: bool = False
+    check_arrival: bool = False
+    max_arrival_checks: int = 3
 
 
 class NavTaskFsm:
@@ -198,7 +206,9 @@ class NavTaskFsm:
         self._last_blocked_s = float('-inf')
         self.is_check_pending = False  # basarili kurtarmadan sonra bekleyen konum kontrolu
         self._normal_since_s: Optional[float] = None
-        self._last_stuck_s = float('-inf')
+        self.is_arrival_check = False
+        self.arrival_checks = 0
+        self.is_last_chance = False    # basarisiz merdivenden sonraki ek R4 suruyor
         self.message = ''
         self.is_held = False
         self._entered_s = 0.0
@@ -252,6 +262,7 @@ class NavTaskFsm:
             message: Gecisin aciklamasi.
         """
         self.state = state
+        self.is_arrival_check = False
         self._entered_s = now_s
         self.message = message
         # Kurtarma sonrasi kontrol suresi normal surus basladiginda islemeye baslar; yeni bir
@@ -304,7 +315,7 @@ class NavTaskFsm:
         self.gate_exit_count = 0
         self.stuck_recovery_count = 0
         self.backtrack_used = False
-        self._last_stuck_s = float('-inf')
+        self.arrival_checks = 0
         self._last_blocked_s = float('-inf')
 
     def _on_gate_start(self, now_s: float) -> List[Action]:
@@ -337,6 +348,12 @@ class NavTaskFsm:
             self.gate_pending = False
             self._enter(TaskState.GATE, now_s, 'gecit girisine ulasildi, gecit manevrasi')
             return [Action.SET_PROFILE_RECOVERY, Action.START_GATE]
+        if self.config.check_arrival and self.arrival_checks < self.config.max_arrival_checks:
+            self.is_check_pending = False
+            self._enter(TaskState.RETRY, now_s, 'hedefte konum dogrulaniyor')
+            self.is_arrival_check = True
+            self.arrival_checks += 1
+            return [Action.CHECK_ARRIVAL]
         self._enter(TaskState.DONE, now_s, 'hedefe ulasildi')
         if self.is_check_pending:
             self.is_check_pending = False
@@ -667,7 +684,10 @@ class NavTaskFsm:
         return [Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
 
     def _on_stuck(self, now_s: float) -> List[Action]:
-        """Takilma: ilkinde durup konumu kontrol eder, yinelenirse kurtarma baslatir.
+        """Takilma: beklemeden kurtarma baslatir.
+
+        Durup yeniden denemek tekerleri ayni engelde dondurur ve konumu metrelerce kaydirir
+        (saha 2026-11-27).
 
         Args:
             now_s: Tekduze saat [s].
@@ -677,11 +697,6 @@ class NavTaskFsm:
         """
         if self.config.hold_on_stuck:
             return self._on_hold(now_s, 'takilma (kurtarma testi)')
-        is_repeated = now_s - self._last_stuck_s <= self.config.stuck_window_s
-        self._last_stuck_s = now_s
-        if self.config.check_localization and not is_repeated:
-            return [Action.CANCEL_FOLLOW] + self._pause_for_check(
-                now_s, 'takilma: dur, konum kontrolu')
         if not self.config.recovery_available:
             return [Action.CANCEL_FOLLOW] + self._fail(
                 now_s, 'takilma: kurtarma dugumu yok', needs_help=True)
@@ -694,6 +709,7 @@ class NavTaskFsm:
         self.stuck_recovery_count += 1
         self.recover_reason = RecoverReason.STUCK
         self.is_path_blocked = False
+        self.is_last_chance = False
         self._enter(TaskState.RECOVER, now_s, 'takilma: kurtarma manevrasi')
         return [Action.CANCEL_FOLLOW, Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
 
@@ -815,6 +831,8 @@ class NavTaskFsm:
         Returns:
             Eylemler.
         """
+        if self.is_arrival_check:
+            return self._on_arrival(event, now_s)
         if event is Event.LOC_OK:
             self.is_localization_checked = True
         if event is Event.LOC_LOST:
@@ -823,6 +841,32 @@ class NavTaskFsm:
         if event is Event.TICK and is_delay_over and self.is_localization_checked:
             self._enter(TaskState.PLAN, now_s, f'yeniden plan {self.retry_count}')
             return [Action.REQUEST_PLAN]
+        return []
+
+    def _on_arrival(self, event: Event, now_s: float) -> List[Action]:
+        """Varis denetimi: dogruysa biter, poz kaydiysa yeniden surer, yetersizse yineler.
+
+        Deneme hakki bitince hedef uyariyla tamamlanir: haritada olmayan esyalar uyumu surekli
+        dusuk tutabilir ve gorev sonsuza dek bekleyemez.
+
+        Args:
+            event: Gelen olay.
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        has_retry = self.arrival_checks < self.config.max_arrival_checks
+        if event is Event.ARRIVAL_MOVED and has_retry:
+            self._enter(TaskState.PLAN, now_s, 'hedefte konum duzeltildi, yeniden plan')
+            return [Action.REQUEST_PLAN]
+        if event is Event.ARRIVAL_LOW and has_retry:
+            self.arrival_checks += 1
+            return [Action.CHECK_ARRIVAL]
+        if event is Event.ARRIVAL_LOW:
+            self._enter(TaskState.DONE, now_s, 'hedefe ulasildi; konum dogrulugu dusuk')
+        elif event in (Event.ARRIVAL_OK, Event.ARRIVAL_MOVED):
+            self._enter(TaskState.DONE, now_s, 'hedefe ulasildi')
         return []
 
     def _in_recover(self, event: Event, now_s: float) -> List[Action]:
@@ -835,6 +879,15 @@ class NavTaskFsm:
         Returns:
             Eylemler.
         """
+        is_wheel_recovery = (self.recover_reason is RecoverReason.STUCK
+                             and not self.is_path_blocked)
+        if is_wheel_recovery and event in (Event.RECOVER_OK, Event.RECOVER_FAILED):
+            if self.is_last_chance:
+                return self._renew_goal(now_s)
+            if event is Event.RECOVER_FAILED:
+                self.is_last_chance = True
+                self._enter(TaskState.RECOVER, now_s, 'kurtulma dogrulanamadi: son bir R4')
+                return [Action.START_RECOVERY]
         if event is Event.RECOVER_OK and self.config.check_localization:
             actions = self._pause_for_check(
                 now_s, 'manevra bitti: konum duzeltiliyor', Action.REFINE_LOCALIZATION)
@@ -854,6 +907,26 @@ class NavTaskFsm:
             return [Action.SET_PROFILE_NAV] + self._fail(
                 now_s, 'kurtarma basarisiz', needs_help=True)
         return []
+
+    def _renew_goal(self, now_s: float) -> List[Action]:
+        """Son R4'ten sonra sonucu ne olursa olsun hedefe yeniden planlar.
+
+        Kurtulma bazen dogrulanamaz; hedefi yenilemek robotun kendisinin gorebilmesini saglar.
+        Gercekten takiliysa yeni takilma gelir ve hedef basina kurtarma siniri yardim cagirir.
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        self.is_last_chance = False
+        if self.config.check_localization:
+            actions = self._pause_for_check(
+                now_s, 'son R4 bitti: hedef yenileniyor', Action.REFINE_LOCALIZATION)
+            return [Action.SET_PROFILE_NAV] + actions
+        self._enter(TaskState.PLAN, now_s, 'son R4 bitti: hedef yenileniyor')
+        return [Action.SET_PROFILE_NAV, Action.REQUEST_PLAN]
 
     def _in_settle(self, event: Event, now_s: float) -> List[Action]:
         """SETTLE durumu: patinajdan sonra odometri yanlistir; poz oturmadan plan istenmez.

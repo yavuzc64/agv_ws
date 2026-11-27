@@ -1,8 +1,8 @@
 agv_recovery
 
 BLUF: agv_manager'ın istediği kurtarma manevralarını yapan lifecycle düğüm (C++): köşe kilidinde
-yerinde dönüş (sahada denendi), takılma merdiveni R1-R6, yeniden konumlanma ve geçit manevraları.
-Merdivenin 2026-11-25 sürümü yalnız benzetimde denendi.
+yerinde dönüş (sahada denendi), takılma merdiveni (R2, R4, R6), yeniden konumlanma ve geçit manevraları.
+Merdivenin 2026-11-27 sürümü sahada denenmedi.
 
 HIZLI BAŞLANGIÇ
   colcon build --symlink-install --packages-select agv_nav_core agv_nav_msgs agv_recovery
@@ -20,12 +20,12 @@ ARAYÜZ
   /agv_recovery/recover   agv_nav_msgs/action/Recover: BOXED_IN, STUCK (classification ya da primitive 1-6,
                           allow_backtrack), RELOCALIZE, GATE_PASS, GATE_EXIT
   /cmd_vel_recovery       Twist, çıkış -> agv_collision_monitor (recovery profili)
-  /ramp_override          std_msgs/Float64, çıkış -> roboteq_driver (R1-R6 sürerken geçici ivme)
+  /ramp_override          std_msgs/Float64, çıkış -> roboteq_driver (manevra sürerken geçici ivme)
   /scan, /odometry/filtered, /wheel_odom, /motion_health, /agv_manager/field_mode   girdiler
   parametreler navigation/config/recovery.yaml; gövde ve track_width launch'ta robot.yaml'dan
 
 MANEVRALAR
-  STUCK merdiveni R0-R7: sıra, mantık, mesafeler docs/CustomNav/KURTARMA_MERDIVENI.md. Başarı lidarla
+  STUCK merdiveni R0, R2, R4, R6, R7: sıra, mantık, mesafeler docs/CustomNav/KURTARMA_MERDIVENI.md. Başarı lidarla
     (basamak başı ve sonu taraması) ölçülür; ölçülemezse odometri.
   BOXED_IN (R8): engelden sonra 100°, en fazla 180° yerinde dönüş; sonra önü boşsa 30 cm düz.
   RELOCALIZE (R9): 0.3 rad/s ile 90° dönüş adımı.
@@ -34,11 +34,11 @@ MANEVRALAR
 
 TESTLER
   colcon test --packages-select agv_recovery && colcon test-result --verbose
-  test/unit: dönüş ve yön seçimi; merdiven sırası, R2 sınırı, lidar kararı, alan modu beklemesi; geçit.
+  test/unit: dönüş ve yön seçimi; merdiven sırası, R2 sınırı, R4 yönelme, lidar kararı, alan modu beklemesi; geçit.
 
 KISITLAR
   Hız, süre ve eşikler sahada ayarlanır. Lidar ölçümü düz koridorda geçersizdir (odometriye düşer).
-  R5'in fren mesafesi ve gerçek motorun 2 m/s^2 altındaki akımı ölçülmedi.
+  R4'ün yeni süreleri ve gerçek motorun 2 m/s^2 altındaki akımı ölçülmedi.
 
 AYRINTI
   ../../../docs/CustomNav/KURTARMA_MERDIVENI.md   merdiven

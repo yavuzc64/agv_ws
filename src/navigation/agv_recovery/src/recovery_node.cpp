@@ -352,27 +352,17 @@ private:
     declareDouble(
       "blocked_align_rate", 0.5, "Yol tikaliyken R2 oncesi gelis yonune donus [rad/s]", 0.0, 1.5);
     declareDouble("release_distance", 0.10, "Kurtulma icin yer degistirme [m]", 0.01, 2.0);
-    declareDouble("alarm_grace", 1.0, "Basamak basinda eski alarm yok sayilir [s]", 0.0, 10.0);
     declareDouble("weak_release_distance", 0.05, "R4 ve R6 kurtulma esigi [m]", 0.0, 2.0);
+    declareDouble("shift_range", 2.0, "Basamak yer degistirmesi arama araligi [m]", 0.2, 3.0);
     declareDouble("primitive_timeout", 15.0, "Bir basamagin en uzun suresi [s]", 1.0, 120.0);
-    declare_parameter("max_attempts_per_step", 2);
+    declare_parameter("max_attempts_per_step", 1);
     declareDouble("settle_time", 1.0, "R0 bekleme [s]", 0.0, 10.0);
-    declareDouble("retry_speed", 0.08, "R1 hizi [m/s]", 0.0, 0.5);
-    declareDouble("retry_time", 2.0, "R1 suresi [s]", 0.1, 10.0);
-    declareDouble("wiggle_speed", 0.15, "R3 salinim sirasinda ileri hiz [m/s]", 0.05, 0.5);
-    declareDouble("wiggle_rate", 0.6, "R3 donme hizi [rad/s]", 0.05, 2.0);
-    declareDouble("wiggle_segment", 0.8, "R3 bir yone donus dilimi [s]", 0.1, 3.0);
-    declare_parameter("wiggle_cycles", 2);
-    declareDouble("rock_speed", 0.12, "R4 son tur darbe hizi [m/s]", 0.01, 0.5);
-    declareDouble("rock_min_speed", 0.4, "R4 darbelerinin taban hizi [m/s]", 0.0, 0.5);
-    declareDouble("rock_pulse_time", 0.6, "R4 darbe suresi [s]", 0.1, 5.0);
-    declare_parameter("rock_cycles", 3);
-    declare_parameter("burst_enabled", false);
-    declareDouble("burst_speed", 0.3, "R5 darbe hizi [m/s]", 0.01, 1.5);
-    declareDouble("burst_time", 0.5, "R5 en uzun darbe [s]", 0.05, 3.0);
-    declareDouble("burst_detection_delay", 0.3, "R5 kurtulma algilama gecikmesi [s]", 0.0, 3.0);
-    declareDouble("burst_decel", 0.5, "R5 sonrasi fren ivmesi [m/s^2]", 0.05, 5.0);
-    declareDouble("burst_margin", 0.3, "R5 serbest mesafe payi [m]", 0.0, 3.0);
+    declareDouble("rock_speed", 0.12, "R4 darbe hizi [m/s]", 0.01, 0.5);
+    declareDouble("rock_forward_time", 1.5, "R4 ileri hamle suresi [s]", 0.1, 5.0);
+    declareDouble("rock_back_time", 0.5, "R4 geri hamle suresi [s]", 0.1, 5.0);
+    declareDouble("rock_heading_gain", 1.0, "R4 yol yonune kazanc [1/s]", 0.0, 5.0);
+    declareDouble("rock_heading_max_rate", 0.3, "R4 yonelme en buyuk donme [rad/s]", 0.0, 1.0);
+    declareDouble("rock_wait_time", 0.5, "R4 ilk ileri hamleden sonra bekleme [s]", 0.0, 5.0);
     declareDouble("wheel_test_speed", 0.1, "R6 tek teker cevre hizi [m/s]", 0.01, 0.5);
     declareDouble("wheel_test_pulse", 0.8, "R6 bir tekerin darbe suresi [s]", 0.1, 5.0);
     declareDouble("wheel_test_drive", 1.5, "R6 cekisli tekerle cikis suresi [s]", 0.1, 10.0);
@@ -393,18 +383,11 @@ private:
     LadderParams params;
     auto & primitive = params.primitive;
     primitive.settle_time_s = get_parameter("settle_time").as_double();
-    primitive.retry_speed_mps = get_parameter("retry_speed").as_double();
-    primitive.retry_time_s = get_parameter("retry_time").as_double();
-    primitive.wiggle_speed_mps = get_parameter("wiggle_speed").as_double();
-    primitive.wiggle_rate_rad_s = get_parameter("wiggle_rate").as_double();
-    primitive.wiggle_segment_s = get_parameter("wiggle_segment").as_double();
-    primitive.wiggle_cycles = static_cast<int>(get_parameter("wiggle_cycles").as_int());
     primitive.rock_speed_mps = get_parameter("rock_speed").as_double();
-    primitive.rock_min_speed_mps = get_parameter("rock_min_speed").as_double();
-    primitive.rock_pulse_time_s = get_parameter("rock_pulse_time").as_double();
-    primitive.rock_cycles = static_cast<int>(get_parameter("rock_cycles").as_int());
-    primitive.burst_speed_mps = get_parameter("burst_speed").as_double();
-    primitive.burst_time_s = get_parameter("burst_time").as_double();
+    primitive.rock_forward_time_s = get_parameter("rock_forward_time").as_double();
+    primitive.rock_back_time_s = get_parameter("rock_back_time").as_double();
+    primitive.rock_wait_time_s = get_parameter("rock_wait_time").as_double();
+    shift_search_.range_x_m = get_parameter("shift_range").as_double();
     primitive.wheel_test_speed_mps = get_parameter("wheel_test_speed").as_double();
     primitive.wheel_test_pulse_s = get_parameter("wheel_test_pulse").as_double();
     primitive.wheel_test_drive_s = get_parameter("wheel_test_drive").as_double();
@@ -418,15 +401,12 @@ private:
     params.backup_lookahead_m = get_parameter("backup_lookahead").as_double();
     params.backup_tolerance_m = get_parameter("backup_tolerance").as_double();
     params.release_distance_m = get_parameter("release_distance").as_double();
-    params.alarm_grace_s = get_parameter("alarm_grace").as_double();
     params.weak_release_distance_m = get_parameter("weak_release_distance").as_double();
     params.primitive_timeout_s = get_parameter("primitive_timeout").as_double();
     params.max_attempts_per_step =
       static_cast<int>(get_parameter("max_attempts_per_step").as_int());
-    params.burst_enabled = get_parameter("burst_enabled").as_bool();
-    params.burst_detection_delay_s = get_parameter("burst_detection_delay").as_double();
-    params.burst_decel_mps2 = get_parameter("burst_decel").as_double();
-    params.burst_margin_m = get_parameter("burst_margin").as_double();
+    params.heading_gain_per_s = get_parameter("rock_heading_gain").as_double();
+    params.heading_max_rate_rad_s = get_parameter("rock_heading_max_rate").as_double();
     params.field_wait_max_s = get_parameter("field_wait_max").as_double();
     params.pivot_linear_threshold_mps = get_parameter("pivot_linear_threshold").as_double();
     ramp_override_mps2_ = get_parameter("ramp_override").as_double();
@@ -517,7 +497,7 @@ private:
       return;
     }
     if (goal->reason == Recover::Goal::REASON_STUCK) {
-      if (goal->primitive != kLadderPrimitive && !startSinglePrimitive(goal->primitive)) {
+      if (goal->primitive != kLadderPrimitive && !startSinglePrimitive(*goal)) {
         return;
       }
       if (!ladder_) {
@@ -627,13 +607,14 @@ private:
   /** Takilma sinifinin merdivenini kurar; hedefin R2 hakki yoksa R2'yi cikarir. */
   void startFullLadder(const Recover::Goal & goal)
   {
-    auto steps = agv_nav_core::selectLadder(goal.classification, ladder_params_.burst_enabled);
+    auto steps = agv_nav_core::selectLadder(goal.classification, goal.allow_reverse);
     if (!goal.allow_backtrack) {
       steps.erase(
         std::remove(steps.begin(), steps.end(), agv_nav_core::Primitive::R2_BACKTRACK),
         steps.end());
     }
     LadderParams params = ladder_params_;
+    params.heading_offset_rad = goal.heading_offset;
     if (goal.classification & agv_nav_core::kPathBlockedBit) {
       // Yasak bolgeden ayrilmak icin birkac cm yeter: geri gidis kisa ve donusu sinirlidir.
       params.backup_distance_m = get_parameter("blocked_backup_distance").as_double();
@@ -649,20 +630,20 @@ private:
   }
 
   /**
-   * Operatorun istedigi tek manevrayi (R1-R6) kurar. R5 (darbe) fren mesafesi olculene kadar
-   * bilerek kapalidir; burst_enabled false iken istek reddedilir. Gecersiz istek hedefi bitirir.
+   * Operatorun istedigi tek manevrayi (R2, R4, R6) kurar. Arkada yer yoksa geri gidenler
+   * reddedilir. Gecersiz istek hedefi bitirir.
    */
-  bool startSinglePrimitive(uint8_t requested)
+  bool startSinglePrimitive(const Recover::Goal & goal)
   {
-    const bool is_valid = requested >= static_cast<uint8_t>(agv_nav_core::Primitive::R1_RETRY) &&
-      requested <= static_cast<uint8_t>(agv_nav_core::Primitive::R6_WHEEL_TEST);
-    if (!is_valid) {
-      finishGoal(false, "gecersiz manevra (1-6 olmali)", false);
+    const auto primitive = static_cast<agv_nav_core::Primitive>(goal.primitive);
+    const bool is_reverse = primitive == agv_nav_core::Primitive::R2_BACKTRACK ||
+      primitive == agv_nav_core::Primitive::R4_ROCK;
+    if (!is_reverse && primitive != agv_nav_core::Primitive::R6_WHEEL_TEST) {
+      finishGoal(false, "gecersiz manevra (2, 4 ya da 6 olmali)", false);
       return false;
     }
-    const auto primitive = static_cast<agv_nav_core::Primitive>(requested);
-    if (primitive == agv_nav_core::Primitive::R5_BURST && !ladder_params_.burst_enabled) {
-      finishGoal(false, "R5 darbe kapali (burst_enabled false)", false);
+    if (is_reverse && !goal.allow_reverse) {
+      finishGoal(false, "arkada yer yok: geri giden manevra calistirilmadi", false);
       return false;
     }
     const auto trail = breadcrumb_->buildReversedTrail(ladder_params_.backup_distance_m);
@@ -673,6 +654,7 @@ private:
     // Operator denemesi tek calisir; tekrar istenirse yeniden tetiklenir (yontem karsilastirmasi).
     LadderParams single = ladder_params_;
     single.max_attempts_per_step = 1;
+    single.heading_offset_rad = goal.heading_offset;
     ladder_ = std::make_unique<StuckLadder>(
       single,
       std::vector<agv_nav_core::Primitive>{primitive, agv_nav_core::Primitive::R7_HELP},
@@ -774,7 +756,6 @@ private:
     // Tek teker ve egim alarmi manevrayi basarisiz saydirmaz: yay cizerken ve esikte normaldir.
     input.is_stuck_alarm = health_fresh && (last_health_->classification &
       (agv_nav_core::kStallBit | agv_nav_core::kSlipBothBit)) != 0;
-    input.front_free_m = readFrontFreeDistance();
     input.dt_s = dt_s;
     if (wheel_time_.nanoseconds() > 0 && (stamp - wheel_time_).seconds() < health_timeout_s_) {
       input.wheel_speed_mps = wheel_speed_mps_;
@@ -867,7 +848,7 @@ private:
     const double turn_rad = std::remainder(readYaw() - shift_reference_->yaw_rad, 2.0 * M_PI);
     const auto shift = agv_nav_core::estimateScanShift(
       readPoints(), {transform_.x_m, transform_.y_m}, shift_reference_->profile, turn_rad,
-      agv_nav_core::ScanShiftSearch(), shift_params_);
+      shift_search_, shift_params_);
     if (!shift) {
       return std::nullopt;
     }
@@ -990,6 +971,7 @@ private:
 
   std::optional<ShiftReference> shift_reference_;            /**< Suren basamagin referansi. */
   agv_nav_core::ScanShiftParams shift_params_;               /**< Tarama karsilastirma esikleri. */
+  agv_nav_core::ScanShiftSearch shift_search_;               /**< Oteleme arama araligi. */
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr wheel_sub_;  /**< Teker odom. */
   rclcpp::Subscription<agv_nav_msgs::msg::FieldMode>::SharedPtr field_mode_sub_;  /**< Alan. */
   rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::Float64>::SharedPtr ramp_pub_;

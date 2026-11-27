@@ -53,11 +53,8 @@ std::string primitiveName(Primitive primitive)
 {
   switch (primitive) {
     case Primitive::R0_STOP: return "R0 dur";
-    case Primitive::R1_RETRY: return "R1 yeniden deneme";
     case Primitive::R2_BACKTRACK: return "R2 izden geri";
-    case Primitive::R3_WIGGLE: return "R3 ilerleyen salinim";
     case Primitive::R4_ROCK: return "R4 sallama";
-    case Primitive::R5_BURST: return "R5 darbe";
     case Primitive::R6_WHEEL_TEST: return "R6 tek teker testi";
     case Primitive::R7_HELP: return "R7 yardim";
   }
@@ -70,7 +67,7 @@ std::string primitiveName(Primitive primitive)
 StuckLadder::StuckLadder(
   const LadderParams & params, uint8_t classification, const std::vector<Pose2D> & reversed_trail)
 : StuckLadder(
-    params, agv_nav_core::selectLadder(classification, params.burst_enabled), reversed_trail)
+    params, agv_nav_core::selectLadder(classification, true), reversed_trail)
 {
 }
 
@@ -106,6 +103,9 @@ LadderStep StuckLadder::update(const LadderInput & input)
     return finish(false, "merdiven bitti");
   }
   LadderStep step;
+  if (!target_yaw_rad_) {
+    target_yaw_rad_ = input.pose.yaw_rad + params_.heading_offset_rad;
+  }
   if (step_pending_) {
     startStep(input.pose);
     step.started_step = true;
@@ -120,22 +120,11 @@ LadderStep StuckLadder::update(const LadderInput & input)
   turned_rad_ += wrapAngle(input.pose.yaw_rad - last_yaw_rad_);
   last_yaw_rad_ = input.pose.yaw_rad;
   max_distance_m_ = std::max(max_distance_m_, distanceBetweenPoses(start_pose_, input.pose));
-  if (input.is_stuck_alarm && elapsed_s_ > params_.alarm_grace_s) {
-    alarm_seen_ = true;
-  }
-
-  const bool is_burst_blocked = primitive == Primitive::R5_BURST &&
-    elapsed_s_ <= input.dt_s + 1e-9 &&
-    !agv_nav_core::isBurstAllowed(
-    input.front_free_m, params_.primitive.burst_speed_mps, params_.burst_detection_delay_s,
-    params_.burst_decel_mps2, params_.burst_margin_m);
   PrimitiveCommand command;
   if (primitive == Primitive::R2_BACKTRACK) {
     command = computeBacktrack(input.pose);
   } else if (primitive == Primitive::R6_WHEEL_TEST) {
     command = computeWheelTest(input);
-  } else if (is_burst_blocked) {
-    command = {{}, true};
   } else {
     command = agv_nav_core::computeOpenLoopCommand(primitive, elapsed_s_, params_.primitive);
   }
@@ -146,6 +135,9 @@ LadderStep StuckLadder::update(const LadderInput & input)
   step.turned_rad = turned_rad_;
   step.lidar_distance_m = lidar_distance_m_;
   step.message = primitiveName(primitive);
+  if (primitive == Primitive::R4_ROCK) {
+    steerTowardPath(input, &command.twist);
+  }
   if (!command.is_finished && !is_timed_out) {
     step.command = waitForFieldMode(input, command.twist);
     return step;
@@ -159,9 +151,10 @@ LadderStep StuckLadder::update(const LadderInput & input)
     params_.weak_release_distance_m : params_.release_distance_m;
   lidar_distance_m_ = measureStep(input);
   step.lidar_distance_m = lidar_distance_m_;
-  // Teker odometrisi patinajda yaniltir; lidar olcebiliyorsa karar onundur.
-  const double moved_m = lidar_distance_m_.value_or(max_distance_m_);
-  const bool freed = !isPreparationStep() && !alarm_seen_ && moved_m >= release_m;
+  // Teker odometrisi patinajda hayali ilerleme gosterir: yalniz lidar olcumu sayilir. Manevra
+  // sirasindaki gecici alarmlar (yon degisiminde teker gecikmesi) sonucu bozmaz.
+  const bool freed = !isPreparationStep() && !input.is_stuck_alarm &&
+    lidar_distance_m_.value_or(0.0) >= release_m;
   if (freed) {
     return finish(true, primitiveName(primitive) + " ile kurtuldu");
   }
@@ -187,7 +180,6 @@ void StuckLadder::startStep(const Pose2D & pose)
   last_yaw_rad_ = pose.yaw_rad;
   max_distance_m_ = 0.0;
   turned_rad_ = 0.0;
-  alarm_seen_ = false;
   trail_index_ = 0;
   is_aligned_ = false;
   wheel_path_m_ = 0.0;
@@ -258,6 +250,18 @@ PrimitiveCommand StuckLadder::computeWheelTest(const LadderInput & input)
   }
   return agv_nav_core::computeWheelTestCommand(
     elapsed_s_, params_.primitive, left_response_rad_ >= right_response_rad_);
+}
+
+/** Ileri hamlelerde robotu yol yonune cevirir; geri hamle duz kalir. */
+void StuckLadder::steerTowardPath(const LadderInput & input, Twist2D * command) const
+{
+  if (command->linear_mps <= 0.0 || params_.heading_max_rate_rad_s <= 0.0) {
+    return;
+  }
+  const double error_rad = wrapAngle(*target_yaw_rad_ - input.pose.yaw_rad);
+  command->angular_rad_s = std::clamp(
+    params_.heading_gain_per_s * error_rad, -params_.heading_max_rate_rad_s,
+    params_.heading_max_rate_rad_s);
 }
 
 /**

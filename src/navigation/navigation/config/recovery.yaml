@@ -1,9 +1,9 @@
 # agv_recovery (C++ lifecycle): kurtarma manevralari (tasarim 6.4).
 # - REASON_BOXED_IN: kose kilidinde yerinde donus.
 # - REASON_STUCK: takilma sinifina gore merdiven (docs/CustomNav/KURTARMA_MERDIVENI.md). STALL:
-#   R0 R2 R3 R4 R5 R7; SLIP_ONE: R0 R6 R2 R5 R7; SLIP_BOTH: R0 R4 R5 R7; sinif yoksa R0 R1 R7. Her
-#   basamaktan sonra kurtulma olculur: lidarla (olculemezse odometriyle) yer degistirme esigi asti ve
-#   takilma ya da iki teker alarmi gelmedi. R2 hedef basina bir kez. R7: yardim, gorev manager'da FAILED.
+#   R0 R4 R2; SLIP_ONE: R0 R6 R4 R2; SLIP_BOTH ve sinifsiz: R0 R4; yol tikali: R0 R2; sonu R7
+#   yardim. Her basamak bir kez. Basari lidarla olculur (odometri sayilmaz) ve agv_manager takilma
+#   noktasindan uzaklasildigini haritada ayrica dogrular. Arkada yer yoksa R2 ve R4 calismaz.
 # body_*, *_edge_length ve track_width launch'ta description/config/robot.yaml'dan verilir.
 # Hiz ve sureler TAHMIN; sahada once acik alanda, dusuk hizla denenir (tasarim 10.4).
 agv_recovery:
@@ -65,14 +65,13 @@ agv_recovery:
     blocked_backup_max_curvature: 2.0  # [1/m] TAHMIN; geri giderken sert donus bolgeye sokmasin
     blocked_align_rate: 0.5       # [rad/s] TAHMIN; once gelis yonune doner (az once taranan aci)
     release_distance: 0.10        # [m] TAHMIN; kurtulma icin gereken yer degistirme
-    alarm_grace: 1.0              # [s] basamak basinda onceki alarm yok sayilir
     weak_release_distance: 0.05   # [m] TAHMIN; R4 ve R6 icin kurtulma esigi
     primitive_timeout: 15.0       # [s]
-    max_attempts_per_step: 2      # R0 ve R2 tekrarlanmaz
+    max_attempts_per_step: 1      # basarisiz basamak yinelenmez (kullanici, 2026-11-27)
     settle_time: 1.0              # [s] R0
-    # Ileri manevra hizlari (R1, R4, R5) 0.4 m/s: esik gecmek icin hiz gerekir (kullanici, 2026-11-25).
-    # Yavas bolge siniri kurtarmaya uygulanmaz (hiz filtresi yalniz controller_server'dadir).
-    # Darbe etkisi: R1-R6 surerken surucuden bu ivme ve fren istenir (kullanici, 2026-11-25: 2 m/s^2);
+    # R4 hizi 0.4 m/s: esik gecmek icin hiz gerekir (kullanici, 2026-11-25). Yavas bolge siniri
+    # kurtarmaya uygulanmaz (hiz filtresi yalniz controller_server'dadir).
+    # Darbe etkisi: manevra surerken surucuden bu ivme ve fren istenir (kullanici, 2026-11-25: 2 m/s^2);
     # surucu kendi ramp_override_max degerini asmaz ve istek kesilince normale doner. 0 = istenmez.
     # Motor akimi ve raftaki yuk sahada izlenir.
     ramp_override: 2.0            # [m/s^2]
@@ -83,26 +82,17 @@ agv_recovery:
     field_wait_max: 3.0           # [s] TAHMIN
     pivot_linear_threshold: 0.05  # [m/s] collision_monitor.yaml ile ayni
     wheel_odom_topic: "/wheel_odom"
-    retry_speed: 0.40             # [m/s] R1; kullanici
-    retry_time: 1.0               # [s] R1; en fazla ~0.4 m
-    # R3 ilerleyen salinim: ileri giderken donus sirayla degisir; her an yaklasik tek teker iter
-    # (dis teker ~0.31, ic ~0 m/s). 2 turda ~0.45 m ileri, yon +-14 derece. TAHMIN.
-    wiggle_speed: 0.15            # [m/s]
-    wiggle_rate: 0.6              # [rad/s]
-    wiggle_segment: 0.8           # [s] bir yone donus (ilk ve son dilim yarim)
-    wiggle_cycles: 2
-    rock_speed: 0.40              # [m/s] R4 son tur; kullanici
-    rock_min_speed: 0.40          # [m/s] R4 her darbe; kullanici
-    # Kullanici (2026-11-25): 1.0 s. 2 m/s^2 ile ilk ileri darbe ~0.36 m, sallanma ~0.30 m ve
-    # baslangicin arkasina gecmez; son darbe ileridir.
-    rock_pulse_time: 1.0          # [s] R4
-    rock_cycles: 3
-    burst_enabled: true           # R5; kullanici acti (2026-11-25). Fren mesafesi olculmedi.
-    burst_speed: 0.40             # [m/s] kullanici
-    burst_time: 0.5               # [s]
-    burst_detection_delay: 0.3    # [s] TAHMIN
-    burst_decel: 0.5              # [m/s^2] TAHMIN
-    burst_margin: 0.3             # [m] onde serbest mesafe, tasma ustune
+    # R4 sallama (saha 2026-11-27: engelden cikaran manevra). Sira: geri - ileri - bekle - ileri -
+    # ileri (kullanici); tek geri gidis, her hamle ramp_override ivmesiyle. Serbest zeminde en fazla
+    # yaklasik 1.6 m ileri (TAHMIN); onde yaklasik 2 m bosluk gerekir.
+    rock_speed: 0.40              # [m/s] kullanici
+    rock_back_time: 0.5           # [s] kullanici
+    rock_forward_time: 1.5        # [s] kullanici
+    rock_wait_time: 0.5           # [s] TAHMIN; ikinci geri gidisin yerine bekleme
+    # Basamak yer degistirmesinin lidarla ileri-geri arandigi aralik; R4 net yolundan buyuk olmali.
+    shift_range: 2.0              # [m] TAHMIN
+    rock_heading_gain: 1.0        # [1/s] TAHMIN; ileri hamlelerde yol yonune yonelme
+    rock_heading_max_rate: 0.3    # [rad/s] TAHMIN
     wheel_test_speed: 0.3         # [m/s] R6 tek teker cevre hizi; kullanici (2026-11-25)
     wheel_test_pulse: 0.8         # [s] R6
     wheel_test_drive: 1.0         # [s] R6; ~0.15 m ve ~33 derece yay

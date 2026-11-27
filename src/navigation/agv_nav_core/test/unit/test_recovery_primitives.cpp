@@ -12,9 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <algorithm>
 #include <cmath>
-#include <limits>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -23,85 +21,67 @@
 
 using agv_nav_core::Primitive;
 
-/** Siniflara gore merdiven sirasi tasarim 6.4 ile ayni; R5 yalniz acikken girer. */
-TEST(RecoveryPrimitives, LadderOrderFollowsDesign)
+/** Siniflara gore merdiven sirasi; her sira yardimla biter. */
+TEST(RecoveryPrimitives, LadderOrderFollowsClass)
 {
   using P = Primitive;
+  using agv_nav_core::selectLadder;
   EXPECT_EQ(
-    agv_nav_core::selectLadder(agv_nav_core::kStallBit, false),
-    (std::vector<P>{P::R0_STOP, P::R2_BACKTRACK, P::R3_WIGGLE, P::R4_ROCK, P::R7_HELP}));
+    selectLadder(agv_nav_core::kStallBit, true),
+    (std::vector<P>{P::R0_STOP, P::R4_ROCK, P::R2_BACKTRACK, P::R7_HELP}));
   EXPECT_EQ(
-    agv_nav_core::selectLadder(agv_nav_core::kStallBit, true),
-    (std::vector<P>{P::R0_STOP, P::R2_BACKTRACK, P::R3_WIGGLE, P::R4_ROCK, P::R5_BURST,
-      P::R7_HELP}));
+    selectLadder(agv_nav_core::kSlipOneBit, true),
+    (std::vector<P>{P::R0_STOP, P::R6_WHEEL_TEST, P::R4_ROCK, P::R2_BACKTRACK, P::R7_HELP}));
   EXPECT_EQ(
-    agv_nav_core::selectLadder(agv_nav_core::kSlipOneBit, true),
-    (std::vector<P>{P::R0_STOP, P::R6_WHEEL_TEST, P::R2_BACKTRACK, P::R5_BURST, P::R7_HELP}));
+    selectLadder(agv_nav_core::kSlipBothBit, true),
+    (std::vector<P>{P::R0_STOP, P::R4_ROCK, P::R7_HELP}));
+  EXPECT_EQ(selectLadder(0, true), (std::vector<P>{P::R0_STOP, P::R4_ROCK, P::R7_HELP}));
+  // Yol tikali: baska sinif biti olsa da ileri manevra yoktur.
   EXPECT_EQ(
-    agv_nav_core::selectLadder(agv_nav_core::kSlipBothBit, true),
-    (std::vector<P>{P::R0_STOP, P::R4_ROCK, P::R5_BURST, P::R7_HELP}));
-  // Yol tikali: baska sinif biti olsa da ileri manevra ve darbe yoktur.
-  EXPECT_EQ(
-    agv_nav_core::selectLadder(
-      agv_nav_core::kPathBlockedBit | agv_nav_core::kStallBit, true),
+    selectLadder(agv_nav_core::kPathBlockedBit | agv_nav_core::kStallBit, true),
     (std::vector<P>{P::R0_STOP, P::R2_BACKTRACK, P::R7_HELP}));
 }
 
-/** Darbe tasmasi d = v T + v^2 / (2 a); serbest mesafe tasma + payi asmazsa darbe reddedilir. */
-TEST(RecoveryPrimitives, BurstNeedsOvershootPlusMargin)
+/** Arkada yer yoksa geri giden manevralar siraya girmez. */
+TEST(RecoveryPrimitives, LadderWithoutReverseSkipsBackwardSteps)
 {
-  const double overshoot = agv_nav_core::computeBurstOvershoot(0.4, 0.3, 0.8);
-  EXPECT_NEAR(overshoot, 0.12 + 0.1, 1e-12);
-  EXPECT_FALSE(agv_nav_core::isBurstAllowed(0.3, 0.4, 0.3, 0.8, 0.1));
-  EXPECT_TRUE(agv_nav_core::isBurstAllowed(0.35, 0.4, 0.3, 0.8, 0.1));
-  EXPECT_FALSE(
-    agv_nav_core::isBurstAllowed(std::numeric_limits<double>::infinity(), 0.4, 0.3, 0.8, 0.1));
+  using P = Primitive;
+  using agv_nav_core::selectLadder;
+  EXPECT_EQ(
+    selectLadder(agv_nav_core::kSlipOneBit, false),
+    (std::vector<P>{P::R0_STOP, P::R6_WHEEL_TEST, P::R7_HELP}));
+  EXPECT_EQ(
+    selectLadder(agv_nav_core::kStallBit, false), (std::vector<P>{P::R0_STOP, P::R7_HELP}));
 }
 
-/** Sallama genligi her turda artar, son turda rock_speed'e ulasir ve ileri-geri doner. */
-TEST(RecoveryPrimitives, RockAmplitudeGrows)
+/** Sallama sirasi: geri, ileri, bekle, ileri, ileri; tek geri gidis vardir. */
+TEST(RecoveryPrimitives, RockIsBackForwardWaitForwardForward)
 {
   agv_nav_core::PrimitiveParams params;
-  params.rock_speed_mps = 0.15;
-  params.rock_pulse_time_s = 0.5;
-  params.rock_cycles = 3;
-  const auto first = agv_nav_core::computeOpenLoopCommand(Primitive::R4_ROCK, 0.1, params);
-  const auto back = agv_nav_core::computeOpenLoopCommand(Primitive::R4_ROCK, 0.6, params);
-  const auto last = agv_nav_core::computeOpenLoopCommand(Primitive::R4_ROCK, 2.1, params);
-  EXPECT_NEAR(first.twist.linear_mps, 0.05, 1e-12);
-  EXPECT_NEAR(back.twist.linear_mps, -0.05, 1e-12);
-  EXPECT_NEAR(last.twist.linear_mps, 0.15, 1e-12);
-  // Uc turdan sonra bir ileri darbe daha vardir; manevra ileri yonde biter.
-  const auto extra = agv_nav_core::computeOpenLoopCommand(Primitive::R4_ROCK, 3.1, params);
-  EXPECT_FALSE(extra.is_finished);
-  EXPECT_NEAR(extra.twist.linear_mps, 0.15, 1e-12);
-  EXPECT_TRUE(agv_nav_core::computeOpenLoopCommand(Primitive::R4_ROCK, 3.5, params).is_finished);
-}
-
-/** Salinim ileri giderken doner, yon dilim ortalarinda degisir ve bas acisina doner. */
-TEST(RecoveryPrimitives, WiggleAdvancesAndReturnsToHeading)
-{
-  agv_nav_core::PrimitiveParams params;
-  params.wiggle_speed_mps = 0.15;
-  params.wiggle_rate_rad_s = 0.6;
-  params.wiggle_segment_s = 0.8;
-  params.wiggle_cycles = 2;
-  double heading = 0.0;
-  double largest = 0.0;
+  params.rock_speed_mps = 0.4;
+  params.rock_back_time_s = 0.5;
+  params.rock_forward_time_s = 1.5;
+  params.rock_wait_time_s = 0.5;
+  const auto speed = [&params](double elapsed_s) {
+      return agv_nav_core::computeOpenLoopCommand(
+        Primitive::R4_ROCK, elapsed_s, params).twist.linear_mps;
+    };
+  EXPECT_DOUBLE_EQ(speed(0.25), -0.4);
+  EXPECT_DOUBLE_EQ(speed(1.25), 0.4);
+  EXPECT_DOUBLE_EQ(speed(2.25), 0.0);
+  EXPECT_DOUBLE_EQ(speed(3.25), 0.4);
+  EXPECT_DOUBLE_EQ(speed(4.75), 0.4);
+  double net_m = 0.0;
   double elapsed = 0.005;
   for (; elapsed < 10.0; elapsed += 0.01) {
-    const auto command =
-      agv_nav_core::computeOpenLoopCommand(Primitive::R3_WIGGLE, elapsed, params);
+    const auto command = agv_nav_core::computeOpenLoopCommand(Primitive::R4_ROCK, elapsed, params);
     if (command.is_finished) {
       break;
     }
-    EXPECT_NEAR(command.twist.linear_mps, 0.15, 1e-12);
-    heading += command.twist.angular_rad_s * 0.01;
-    largest = std::max(largest, std::abs(heading));
+    net_m += command.twist.linear_mps * 0.01;
   }
-  EXPECT_NEAR(elapsed, 3.2, 0.02);
-  EXPECT_NEAR(largest, 0.24, 0.01);
-  EXPECT_NEAR(heading, 0.0, 0.01);
+  EXPECT_NEAR(elapsed, 5.5, 0.02);
+  EXPECT_NEAR(net_m, 1.6, 0.02);
 }
 
 /** Tek teker testi her evrede yalniz bir tekeri dondurur. */

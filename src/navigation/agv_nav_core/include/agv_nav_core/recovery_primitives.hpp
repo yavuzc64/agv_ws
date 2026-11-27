@@ -27,11 +27,8 @@ namespace agv_nav_core
 enum class Primitive : uint8_t
 {
   R0_STOP = 0,
-  R1_RETRY = 1,
   R2_BACKTRACK = 2,
-  R3_WIGGLE = 3,
   R4_ROCK = 4,
-  R5_BURST = 5,
   R6_WHEEL_TEST = 6,
   R7_HELP = 7,
 };
@@ -46,18 +43,10 @@ constexpr uint8_t kPathBlockedBit = 16;  /**< Controller tikali; agv_manager bil
 struct PrimitiveParams
 {
   double settle_time_s{0.0};        /**< R0 ve manevra aralari bekleme [s]. */
-  double retry_speed_mps{0.0};      /**< R1 hizi [m/s]. */
-  double retry_time_s{0.0};         /**< R1 suresi [s]. */
-  double wiggle_speed_mps{0.0};     /**< R3 salinim sirasinda ileri hiz [m/s]. */
-  double wiggle_rate_rad_s{0.0};    /**< R3 donme hizi buyuklugu [rad/s]. */
-  double wiggle_segment_s{0.0};     /**< R3 bir yone donus dilimi [s]. */
-  int wiggle_cycles{0};             /**< R3 sag-sol tur sayisi. */
-  double rock_speed_mps{0.0};       /**< R4 son turdaki darbe hizi [m/s]. */
-  double rock_min_speed_mps{0.0};   /**< R4 darbelerinin taban hizi [m/s]; ilk tur da buna cikar. */
-  double rock_pulse_time_s{0.0};    /**< R4 bir darbenin suresi [s]. */
-  int rock_cycles{0};               /**< R4 tur sayisi. */
-  double burst_speed_mps{0.0};      /**< R5 darbe hizi [m/s]. */
-  double burst_time_s{0.0};         /**< R5 en uzun darbe suresi [s]. */
+  double rock_speed_mps{0.0};       /**< R4 darbe hizi [m/s]. */
+  double rock_forward_time_s{0.0};  /**< R4 ileri hamle suresi [s]. */
+  double rock_back_time_s{0.0};     /**< R4 geri hamle suresi [s]; sira bununla baslar. */
+  double rock_wait_time_s{0.0};     /**< R4 ilk ileri hamleden sonraki bekleme [s]. */
   double wheel_test_speed_mps{0.0}; /**< R6 tek teker cevre hizi [m/s]. */
   double wheel_test_pulse_s{0.0};   /**< R6 bir tekerin darbe suresi [s]. */
   double wheel_test_drive_s{0.0};   /**< R6 cekisli tekerle cikis suresi [s]. */
@@ -80,16 +69,12 @@ enum class WheelTestPhase
   FINISHED,
 };
 
-std::vector<Primitive> selectLadder(uint8_t classification, bool is_burst_enabled);
+std::vector<Primitive> selectLadder(uint8_t classification, bool is_reverse_allowed);
 PrimitiveCommand computeOpenLoopCommand(
   Primitive primitive, double elapsed_s, const PrimitiveParams & params);
 WheelTestPhase selectWheelTestPhase(double elapsed_s, const PrimitiveParams & params);
 PrimitiveCommand computeWheelTestCommand(
   double elapsed_s, const PrimitiveParams & params, bool is_left_wheel_better);
-double computeBurstOvershoot(double speed_mps, double detection_delay_s, double decel_mps2);
-bool isBurstAllowed(
-  double free_distance_m, double speed_mps, double detection_delay_s, double decel_mps2,
-  double margin_m);
 
 }  // namespace agv_nav_core
 

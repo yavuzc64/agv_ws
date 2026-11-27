@@ -40,16 +40,13 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_srvs.srv import Empty
 
 # agv_recovery hedefi olarak calisan eylemler: ad -> (neden, manevra). Manevra 255 = merdiven yok;
-# 1-6 operatorun tek manevrasi (R1 yeniden deneme ... R6 tek teker testi).
+# 2, 4, 6 operatorun tek manevrasi (R2 izden geri, R4 sallama, R6 tek teker testi).
 LADDER_PRIMITIVE = 255
 ACTION_GOALS = {
     'turn_around': (Recover.Goal.REASON_BOXED_IN, LADDER_PRIMITIVE),
     'relocalize_turn': (Recover.Goal.REASON_RELOCALIZE, LADDER_PRIMITIVE),
-    'r1_retry': (Recover.Goal.REASON_STUCK, 1),
     'r2_backtrack': (Recover.Goal.REASON_STUCK, 2),
-    'r3_wiggle': (Recover.Goal.REASON_STUCK, 3),
     'r4_rock': (Recover.Goal.REASON_STUCK, 4),
-    'r5_burst': (Recover.Goal.REASON_STUCK, 5),
     'r6_wheel_test': (Recover.Goal.REASON_STUCK, 6),
 }
 HELP_ACTION = 'r7_help'
@@ -292,8 +289,24 @@ class OperatorApi:
         if not node.recover_client.server_is_ready():
             return False
         node.set_profile(SetMonitorProfile.Request.PROFILE_RECOVERY)
-        node.recover_client.send_goal_async(goal).add_done_callback(self._on_turn_accepted)
+        is_manoeuvre = (goal.reason == Recover.Goal.REASON_STUCK or goal.gate_reverse)
+        if is_manoeuvre:
+            # Geri gidebilen eylemlerde arka bosluk denetimi ve buzzer uyarisi gorevle aynidir.
+            node.recovery_flow.prepare(goal, self._send_turn)
+        else:
+            self._send_turn(goal)
         return True
+
+    def _send_turn(self, goal: Recover.Goal) -> None:
+        """Hazir hedefi gonderir; arkada yer yoksa geri cikisi reddeder.
+
+        Args:
+            goal: Recover hedefi.
+        """
+        if goal.gate_reverse and not goal.allow_reverse:
+            self._finish('arkada yer yok: gecit cikisi calistirilmadi')
+            return
+        self.node.recover_client.send_goal_async(goal).add_done_callback(self._on_turn_accepted)
 
     def _on_turn_accepted(self, future) -> None:
         """Donus hedefi kabul edildiyse sonucunu bekler.
@@ -379,6 +392,7 @@ class OperatorApi:
             self._handle.cancel_goal_async()
             self._handle = None
         if self.action_name in ACTION_GOALS or self.action_name == GATE_EXIT_ACTION:
+            node.recovery_flow.cancel()
             node.set_profile(SetMonitorProfile.Request.PROFILE_NAV)
             node.schedule_post_recovery_check()
         measured = self._finish_trial(message)

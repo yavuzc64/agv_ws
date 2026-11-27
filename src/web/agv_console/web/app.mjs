@@ -26,16 +26,13 @@ const RESULT_VIEW = { DONE: ['Tamamlandı', 'ok'], FAILED: ['Başarısız', 'err
 
 // Kurtarma eylemleri: ad, aciklama, robotu surer mi (surerse onay istenir).
 const RECOVERY = [
-  ['turn_around', 'Yerinde dön (kurtarma)', true, 'Sekizgen gövdeyle yerinde döner; engelden sonra 100°, en fazla 180°. Sonra önü boşsa 30 cm düz gider (0,4 m/s).'],
+  ['turn_around', 'Yerinde dön (kurtarma)', true, 'Sekizgen gövdeyle yerinde döner; engelden sonra 100°, en fazla 180°. Sonra önde yer olduğu kadar, en fazla 30 cm düz gider (0,4 m/s).'],
   ['relocalize_turn', 'Konumlan: 90° dönüş', true, 'Lidar yeni duvarlar görsün diye yavaş 90° döner.'],
   ['nomotion_update', 'AMCL hareketsiz güncelleme', false, 'Robot durarak AMCL’den yeni poz ister; zaman aşımı içinde poz gelmezse biter.'],
   ['clear_costmaps', 'Costmap’leri temizle', false, 'Global ve local costmap’teki eski engel izlerini siler.'],
   ['gate_exit', 'Geçitten çık (eksen boyunca)', true, 'Robot bir geçit bölgesindeyse yakın uca pivotsuz, düşük hızda ileri ya da geri çıkar.'],
-  ['r1_retry', 'R1 · Yumuşak yeniden deneme', true, 'İleri hamle (0,4 m/s, 1 s; yaklaşık 0,5 m). Bir kez çalışır.'],
-  ['r2_backtrack', 'R2 · İz üzerinden geri gel', true, 'Son sürülen yolu 0,25 m/s ile en fazla 0,5 m geri izler; arka kör (iz yoksa hemen biter).'],
-  ['r3_wiggle', 'R3 · İlerleyen salınım', true, 'İleri giderken sağa sola salınır, tekerleri sırayla iter; yaklaşık 0,5 m ilerler.'],
-  ['r4_rock', 'R4 · Sallama', true, '1 s ileri-geri darbeler (0,4 m/s), son darbe ileri; önde yaklaşık 0,5 m ister.'],
-  ['r5_burst', 'R5 · Yüksek hızlı darbe', true, '0,4 m/s ileri darbe; önde yaklaşık 0,6 m boşluk ister. burst_enabled false iken reddedilir.'],
+  ['r2_backtrack', 'R2 · İz üzerinden geri gel', true, 'Son sürülen yolu 0,25 m/s ile en fazla 0,5 m geri izler; haritada arkada 0,6 m boşluk ister, 3 s buzzer çalar (iz yoksa hemen biter).'],
+  ['r4_rock', 'R4 · Sallama', true, '0,5 s geri, 1,5 s ileri, 0,5 s bekle, 3 s ileri (0,4 m/s); serbest zeminde 1,6 m ilerleyebilir: önde 2 m, arkada 0,6 m ister. Başlamadan 3 s buzzer çalar.'],
   ['r6_wheel_test', 'R6 · Tek teker çekiş testi', true, 'Sol ve sağ tekere sırayla darbe verir (0,3 m/s), çekişli tekerle yay çizer; yaklaşık 0,4 m ilerler.'],
   ['r7_help', 'R7 · Yardım çağır (HELP)', false, 'Manager’ı HELP moduna alır: ışık, siren ve operatör onayı.'],
 ];

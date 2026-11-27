@@ -54,3 +54,7 @@ Kapatmak: `manager.yaml` `dodge_after_s: 0.0` (detour grubu da listeden çıkar�
 ## Açılış
 
 Kayıtlı poz (aynı kat ve harita, 10 günden yeni, tarama o pozda %20 oturuyor) varsa kendisi verilir; yoksa `message` "baslangic pozu bekleniyor" der: RViz 2D Pose Estimate. Navigasyon AMCL pozu gelince kendiliğinden açılır.
+
+## Takılma ve varış
+
+Takılmada beklenmeden kurtarma merdiveni çalışır; kurtulma haritada takılma noktasından uzaklaşınca kabul edilir. Hedefe varışta tarama uyumu %60 altındaysa konum yeniden aranır. Buzzer yalnız geri gidişten önce 3 s çalar. Ayrıntı: `docs/CustomNav/KURTARMA_MERDIVENI.md`.

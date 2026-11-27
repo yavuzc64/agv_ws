@@ -100,7 +100,7 @@ def test_stuck_without_recovery_node_calls_help() -> None:
 def test_failed_recovery_and_settle_timeout_call_help() -> None:
     """Kurtarma basarisizligi ve oturmayan lokalizasyon yardim cagirir."""
     fsm = _following(TaskConfig(recovery_available=True, settle_timeout_s=20.0))
-    fsm.handle(Event.STUCK_DETECTED, 0.0)
+    fsm.handle(Event.BOXED_IN, 0.0)
     assert fsm.handle(Event.RECOVER_FAILED, 1.0) == [Action.SET_PROFILE_NAV, Action.CALL_HELP]
     fsm = _following(TaskConfig(recovery_available=True, settle_timeout_s=20.0))
     fsm.handle(Event.STUCK_DETECTED, 0.0)
@@ -485,26 +485,71 @@ def test_goal_reached_before_delay_checks_at_goal() -> None:
     assert fsm.state is TaskState.DONE
 
 
-def test_first_stuck_checks_localization_second_runs_ladder() -> None:
-    """Ilk takilma kontrol, yinelenen takilma merdiven."""
+def test_first_stuck_runs_ladder_without_replanning() -> None:
+    """Ilk takilma durup yeniden denemez, dogrudan merdiveni baslatir."""
     fsm = _checking()
-    assert fsm.handle(Event.STUCK_DETECTED, 10.0) == [
-        Action.CANCEL_FOLLOW, Action.CHECK_LOCALIZATION]
-    fsm.handle(Event.LOC_OK, 11.0)
-    fsm.handle(Event.TICK, 13.0)
-    fsm.handle(Event.PLAN_OK, 13.1)
-    assert Action.START_RECOVERY in fsm.handle(Event.STUCK_DETECTED, 20.0)
+    assert Action.START_RECOVERY in fsm.handle(Event.STUCK_DETECTED, 10.0)
     assert fsm.recover_reason is RecoverReason.STUCK
 
 
 def test_stuck_recovery_limit_calls_help() -> None:
     """Takilma kurtarma siniri asilinca yardim istenir."""
     fsm = _checking(max_stuck_recoveries=0)
-    fsm.handle(Event.STUCK_DETECTED, 10.0)
-    fsm.handle(Event.LOC_OK, 11.0)
-    fsm.handle(Event.TICK, 13.0)
-    fsm.handle(Event.PLAN_OK, 13.1)
-    assert fsm.handle(Event.STUCK_DETECTED, 20.0) == [Action.CANCEL_FOLLOW, Action.CALL_HELP]
+    assert fsm.handle(Event.STUCK_DETECTED, 10.0) == [Action.CANCEL_FOLLOW, Action.CALL_HELP]
+
+
+def _arriving(**overrides) -> NavTaskFsm:
+    """Varis denetimi acik, hedefe yeni varmis makine."""
+    fsm = _checking(check_arrival=True, **overrides)
+    assert fsm.handle(Event.FOLLOW_DONE, 10.0) == [Action.CHECK_ARRIVAL]
+    return fsm
+
+
+def test_arrival_finishes_only_after_localization_check() -> None:
+    """Hedef, konum dogrulaninca biter."""
+    fsm = _arriving()
+    assert fsm.state is TaskState.RETRY
+    assert fsm.handle(Event.TICK, 60.0) == []
+    assert fsm.handle(Event.ARRIVAL_OK, 61.0) == []
+    assert fsm.state is TaskState.DONE
+
+
+def test_arrival_with_moved_pose_drives_again() -> None:
+    """Poz kaydiysa hedefe yeniden surulur ve varista yine denetlenir."""
+    fsm = _arriving()
+    assert fsm.handle(Event.ARRIVAL_MOVED, 11.0) == [Action.REQUEST_PLAN]
+    fsm.handle(Event.PLAN_OK, 12.0)
+    assert fsm.handle(Event.FOLLOW_DONE, 13.0) == [Action.CHECK_ARRIVAL]
+
+
+def test_low_arrival_match_is_retried_then_ends_with_warning() -> None:
+    """Dusuk uyum sinirli kez yinelenir; sonra hedef uyariyla biter."""
+    fsm = _arriving(max_arrival_checks=2)
+    assert fsm.handle(Event.ARRIVAL_LOW, 11.0) == [Action.CHECK_ARRIVAL]
+    assert fsm.handle(Event.ARRIVAL_LOW, 12.0) == []
+    assert fsm.state is TaskState.DONE and 'dusuk' in fsm.message
+
+
+def test_failed_ladder_runs_one_more_rock_then_renews_the_goal() -> None:
+    """Basarisiz merdivenden sonra bir R4 daha, sonra sonuc ne olursa olsun yeni plan."""
+    for last_event in (Event.RECOVER_OK, Event.RECOVER_FAILED):
+        fsm = _following(TaskConfig(recovery_available=True))
+        fsm.handle(Event.STUCK_DETECTED, 1.0)
+        assert fsm.handle(Event.RECOVER_FAILED, 10.0) == [Action.START_RECOVERY]
+        assert fsm.is_last_chance and fsm.state is TaskState.RECOVER
+        assert fsm.handle(last_event, 20.0) == [Action.SET_PROFILE_NAV, Action.REQUEST_PLAN]
+        assert fsm.state is TaskState.PLAN and not fsm.is_last_chance
+
+
+def test_help_after_recovery_limit_even_with_goal_renewal() -> None:
+    """Hedef yenileme sonsuz dongu olmaz: sinirdan sonraki takilma yardim cagirir."""
+    fsm = _following(TaskConfig(recovery_available=True, max_stuck_recoveries=2))
+    for attempt in range(2):
+        fsm.handle(Event.STUCK_DETECTED, 10.0 * attempt)
+        fsm.handle(Event.RECOVER_FAILED, 10.0 * attempt + 1)
+        fsm.handle(Event.RECOVER_FAILED, 10.0 * attempt + 2)
+        fsm.handle(Event.PLAN_OK, 10.0 * attempt + 3)
+    assert fsm.handle(Event.STUCK_DETECTED, 50.0) == [Action.CANCEL_FOLLOW, Action.CALL_HELP]
 
 
 def test_resume_after_manual_checks_before_planning() -> None:

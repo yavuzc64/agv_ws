@@ -26,14 +26,17 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
 ARAYÜZ
   /agv_manager/state         ManagerState (transient_local): mod, görev, gruplar, message
   navigate_to_pose           action sunucusu; /goal_pose ve /agv_manager/elevator_goal konuları
-  /plc/light, /plc/buzzer    mod başına ışık ve siren; tüm adlar ../navigation/docs/ARAYUZ.md
+  /plc/light, /plc/buzzer    mod başına ışık; buzzer yalnız geri gidiş öncesi 3 s (ARAYUZ.md)
   Parametreler ve gerekçeleri config/manager.yaml'da.
 
 YAPI (agv_manager/)
   core/  supervisor (gruplar), nav_task_fsm (görev), system_fsm (mod), motor_power (e-stop),
          scan_match (tarama uyumu ve yerel arama), nav_startup,
-         health_gate (takılma), background (arka plan araması), pose_store (son poz). ROS'suz.
-  nodes/ manager_node (ROS arayüzleri), process_runner (SIGINT, SIGTERM, SIGKILL)
+         health_gate (takılma), recovery_check (takılma noktası, doğrulama, arka boşluk),
+         background (arka plan araması), pose_store (son poz). ROS'suz.
+  nodes/ manager_node (ROS arayüzleri), recovery_flow (kurtarma ve varış denetimi), process_runner (SIGINT, SIGTERM, SIGKILL),
+         process_guard (manager ölünce kalan süreçleri kapatır),
+         leftover (çakışan süreç varken açılışı reddeder)
 
 TESTLER
   colcon test --packages-select agv_manager && colcon test-result --verbose   (ROS/donanım gerekmez)
