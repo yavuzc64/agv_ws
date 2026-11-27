@@ -26,9 +26,15 @@ namespace agv_recovery
 using agv_nav_core::Pose2D;
 using agv_nav_core::Primitive;
 using agv_nav_core::PrimitiveCommand;
+using agv_nav_core::Twist2D;
 
 namespace
 {
+
+/** R2 hizalamasinin bittigi yon hatasi [rad]. */
+constexpr double kAlignTolerance_rad = 0.1;
+
+constexpr double kTurnEpsilon_rad_s = 0.01;  /**< Bunun ustu donme komutudur [rad/s]. */
 
 /** Iki pozun konumlari arasindaki uzaklik [m]. */
 double distanceBetweenPoses(const Pose2D & first, const Pose2D & second)
@@ -49,7 +55,7 @@ std::string primitiveName(Primitive primitive)
     case Primitive::R0_STOP: return "R0 dur";
     case Primitive::R1_RETRY: return "R1 yeniden deneme";
     case Primitive::R2_BACKTRACK: return "R2 izden geri";
-    case Primitive::R3_WIGGLE: return "R3 caster salinimi";
+    case Primitive::R3_WIGGLE: return "R3 ilerleyen salinim";
     case Primitive::R4_ROCK: return "R4 sallama";
     case Primitive::R5_BURST: return "R5 darbe";
     case Primitive::R6_WHEEL_TEST: return "R6 tek teker testi";
@@ -75,13 +81,13 @@ StuckLadder::StuckLadder(
 : params_(params),
   ladder_(std::move(ladder))
 {
-  double distance_m = 0.0;
   for (const Pose2D & pose : reversed_trail) {
     if (!trail_.empty()) {
-      distance_m += distanceBetweenPoses(trail_.back(), pose);
-      if (distance_m > params_.backup_distance_m) {
+      const double length_m = trail_length_m_ + distanceBetweenPoses(trail_.back(), pose);
+      if (length_m > params_.backup_distance_m) {
         break;
       }
+      trail_length_m_ = length_m;
     }
     trail_.push_back(pose);
   }
@@ -109,6 +115,8 @@ LadderStep StuckLadder::update(const LadderInput & input)
     return finish(false, "merdiven tukendi: yardim gerekli");
   }
   elapsed_s_ += input.dt_s;
+  wheel_path_m_ +=
+    std::abs(input.wheel_speed_mps.value_or(last_linear_mps_)) * input.dt_s;
   turned_rad_ += wrapAngle(input.pose.yaw_rad - last_yaw_rad_);
   last_yaw_rad_ = input.pose.yaw_rad;
   max_distance_m_ = std::max(max_distance_m_, distanceBetweenPoses(start_pose_, input.pose));
@@ -136,22 +144,30 @@ LadderStep StuckLadder::update(const LadderInput & input)
   step.attempt = attempt_;
   step.distance_m = max_distance_m_;
   step.turned_rad = turned_rad_;
+  step.lidar_distance_m = lidar_distance_m_;
   step.message = primitiveName(primitive);
   if (!command.is_finished && !is_timed_out) {
-    step.command = command.twist;
+    step.command = waitForFieldMode(input, command.twist);
     return step;
   }
+  last_linear_mps_ = 0.0;
 
   // R4 ileri geri sallar, R6 tek tekerle kisa yay cizer: net yer degistirmeleri kucuktur.
   const bool is_short_move =
     primitive == Primitive::R4_ROCK || primitive == Primitive::R6_WHEEL_TEST;
   const double release_m = is_short_move && params_.weak_release_distance_m > 0.0 ?
     params_.weak_release_distance_m : params_.release_distance_m;
-  const bool freed = !isPreparationStep() && !alarm_seen_ && max_distance_m_ >= release_m;
+  lidar_distance_m_ = measureStep(input);
+  step.lidar_distance_m = lidar_distance_m_;
+  // Teker odometrisi patinajda yaniltir; lidar olcebiliyorsa karar onundur.
+  const double moved_m = lidar_distance_m_.value_or(max_distance_m_);
+  const bool freed = !isPreparationStep() && !alarm_seen_ && moved_m >= release_m;
   if (freed) {
     return finish(true, primitiveName(primitive) + " ile kurtuldu");
   }
-  const bool can_retry = !isPreparationStep() && attempt_ < params_.max_attempts_per_step;
+  // R2 kor geri gidistir: bir kez denenir.
+  const bool can_retry = !isPreparationStep() && primitive != Primitive::R2_BACKTRACK &&
+    attempt_ < params_.max_attempts_per_step;
   if (can_retry) {
     ++attempt_;
   } else {
@@ -173,6 +189,10 @@ void StuckLadder::startStep(const Pose2D & pose)
   turned_rad_ = 0.0;
   alarm_seen_ = false;
   trail_index_ = 0;
+  is_aligned_ = false;
+  wheel_path_m_ = 0.0;
+  last_linear_mps_ = 0.0;
+  field_wait_s_ = 0.0;
   left_response_rad_ = 0.0;
   right_response_rad_ = 0.0;
 }
@@ -180,11 +200,22 @@ void StuckLadder::startStep(const Pose2D & pose)
 /**
  * R2: ters izi geri giderek pure pursuit ile izler. Hedef nokta robot cercevesine alinir;
  * cemberin egriligi kappa = 2 y / d^2, komut w = v kappa (v < 0). Iz yoksa basamak hemen biter.
+ * Teker yolu iz uzunluguna ulasinca da biter: odometri tutulur ya da iz noktasi kacirilirsa iz
+ * sonu kosulu saglanmaz ve robot geri gitmeye devam ederdi (saha 2026-11-25).
  */
 PrimitiveCommand StuckLadder::computeBacktrack(const Pose2D & pose)
 {
-  if (trail_.size() < 2) {
+  if (trail_.size() < 2 || wheel_path_m_ >= trail_length_m_) {
     return {{}, true};
+  }
+  if (params_.backup_align_rate_rad_s > 0.0 && !is_aligned_) {
+    // Controller hedefe dogru donup yasak bolgeye yan durmus olabilir; geri gidis oradan
+    // uzaklastirmaz. Gelis yonune donus az once serbestce taranan acidir.
+    const double error_rad = wrapAngle(trail_.front().yaw_rad - pose.yaw_rad);
+    is_aligned_ = std::abs(error_rad) <= kAlignTolerance_rad;
+    if (!is_aligned_) {
+      return {{0.0, std::copysign(params_.backup_align_rate_rad_s, error_rad)}, false};
+    }
   }
   while (trail_index_ + 1 < trail_.size() &&
     distanceBetweenPoses(pose, trail_[trail_index_]) < params_.backup_lookahead_m)
@@ -203,7 +234,11 @@ PrimitiveCommand StuckLadder::computeBacktrack(const Pose2D & pose)
   const double local_x = c * dx + s * dy;
   const double local_y = -s * dx + c * dy;
   const double distance2 = std::max(local_x * local_x + local_y * local_y, 1e-6);
-  const double curvature = 2.0 * local_y / distance2;
+  double curvature = 2.0 * local_y / distance2;
+  if (params_.backup_max_curvature_per_m > 0.0) {
+    curvature = std::clamp(
+      curvature, -params_.backup_max_curvature_per_m, params_.backup_max_curvature_per_m);
+  }
   const double linear_mps = -params_.backup_speed_mps;
   return {{linear_mps, linear_mps * curvature}, false};
 }
@@ -225,11 +260,41 @@ PrimitiveCommand StuckLadder::computeWheelTest(const LadderInput & input)
     elapsed_s_, params_.primitive, left_response_rad_ >= right_response_rad_);
 }
 
-/** R0 ve R3 hazirlik basamaklaridir: yer degistirme beklenmez, kurtulma saymaz. */
+/**
+ * Monitor komutu alan modu degisene kadar sifirlar (yerinde donus pivot modunu, ilerleme pivotun
+ * kapanmasini bekler); bu sirada basamak suresi islemez, yoksa manevranin basi yutulur. Donen
+ * deger gonderilecek komuttur: donus beklerken komut surer (monitor pivot istegini ondan anlar),
+ * ilerleme beklerken sifirdir; boylece monitor kapisi kapali olsa da bekleme robotu yurutmez.
+ */
+Twist2D StuckLadder::waitForFieldMode(const LadderInput & input, const Twist2D & command)
+{
+  const bool is_advancing = std::abs(command.linear_mps) >= params_.pivot_linear_threshold_mps;
+  const bool is_pivoting = !is_advancing && std::abs(command.angular_rad_s) > kTurnEpsilon_rad_s;
+  const bool is_waiting = (is_pivoting && input.field_state == FieldState::DRIVE) ||
+    (is_advancing && input.field_state == FieldState::PIVOT);
+  if (is_waiting && field_wait_s_ < params_.field_wait_max_s) {
+    field_wait_s_ += input.dt_s;
+    elapsed_s_ -= input.dt_s;
+    last_linear_mps_ = 0.0;
+    return is_advancing ? Twist2D{} : command;
+  }
+  last_linear_mps_ = command.linear_mps;
+  return command;
+}
+
+/** Biten basamagin lidar olcumunu ister; hazirlik basamaginda olcum yapilmaz. */
+std::optional<double> StuckLadder::measureStep(const LadderInput & input)
+{
+  if (isPreparationStep() || !input.measure_lidar_distance) {
+    return std::nullopt;
+  }
+  return input.measure_lidar_distance();
+}
+
+/** R0 hazirlik basamagidir: yer degistirme beklenmez, kurtulma saymaz. */
 bool StuckLadder::isPreparationStep() const
 {
-  const Primitive primitive = ladder_[step_index_];
-  return primitive == Primitive::R0_STOP || primitive == Primitive::R3_WIGGLE;
+  return ladder_[step_index_] == Primitive::R0_STOP;
 }
 
 /** Merdiveni sonlandirir ve sifir komutlu bitis adimini dondurur. */
@@ -241,6 +306,7 @@ LadderStep StuckLadder::finish(bool freed, const std::string & message)
   step.attempt = attempt_;
   step.distance_m = max_distance_m_;
   step.turned_rad = turned_rad_;
+  step.lidar_distance_m = lidar_distance_m_;
   step.is_finished = true;
   step.freed = freed;
   step.message = message;

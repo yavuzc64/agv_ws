@@ -14,7 +14,7 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
     ros2 launch bringup autonomy.launch.py
   Motor sürmez. Eşik ayarı için elle ya da otonom sürüşte /motion_health kaydedilir:
     ros2 bag record /motion_health /cmd_vel /wheel_odom /imu/yaw_rate /scan
-  manager.yaml stuck_action_enabled: false iken sınıf yalnız günlüğe ve /agv_manager/state'e yazılır.
+  Görevi kesme kararı manager'dadır (stuck_*): takılma sınıfı ile r_slip / teker hızı oranına bakar.
 
 ARAYÜZ
   /cmd_vel              Twist, girdi: sürücüye giden son komut

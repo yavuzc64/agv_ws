@@ -15,6 +15,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -43,8 +44,9 @@ LadderParams makeParams()
   p.settle_time_s = 0.5;
   p.retry_speed_mps = 0.1;
   p.retry_time_s = 1.0;
+  p.wiggle_speed_mps = 0.1;
   p.wiggle_rate_rad_s = 0.3;
-  p.wiggle_angle_rad = 0.15;
+  p.wiggle_segment_s = 0.8;
   p.wiggle_cycles = 1;
   p.rock_speed_mps = 0.15;
   p.rock_pulse_time_s = 0.5;
@@ -105,7 +107,8 @@ LadderStep run(
   double front_free = std::numeric_limits<double>::infinity())
 {
   for (int i = 0; i < 4000; ++i) {
-    const LadderStep step = ladder.update({robot.pose, robot.yaw_rate, alarm, front_free, kDt});
+    const LadderStep step =
+      ladder.update({robot.pose, robot.yaw_rate, alarm, front_free, kDt, {}, {}, {}});
     if (step.is_finished) {
       return step;
     }
@@ -154,6 +157,60 @@ TEST(StuckLadder, FreeRobotIsReleasedByBacktrack)
   // Iz sonuna (backup_distance = 0.5 m geride) tolerans icinde varilir, asilmaz.
   EXPECT_NEAR(robot.pose.x_m, 0.5, 0.06);
   EXPECT_NEAR(robot.pose.y_m, 0.0, 0.01);
+}
+
+/** Yan duran iz noktasina geri donerken egrilik sinirlanir; sinir yoksa donus serttir. */
+TEST(StuckLadder, BacktrackCurvatureIsLimited)
+{
+  const std::vector<agv_nav_core::Pose2D> sideways{{1.0, 0.0, 0.0}, {1.0, 0.2, 0.0}};
+  for (const double limit : {0.0, 2.0}) {
+    LadderParams params = makeParams();
+    params.backup_max_curvature_per_m = limit;
+    StuckLadder ladder(params, kStall, sideways);
+    FakeRobot robot;
+    std::vector<Primitive> started;
+    std::vector<Twist2D> commands;
+    run(ladder, robot, started, &commands);
+    double sharpest = 0.0;
+    for (const Twist2D & command : commands) {
+      if (command.linear_mps < 0.0 && std::abs(command.angular_rad_s) > 0.0) {
+        sharpest = std::max(sharpest, std::abs(command.angular_rad_s / command.linear_mps));
+      }
+    }
+    if (limit > 0.0) {
+      EXPECT_LE(sharpest, limit + 1e-9);
+    } else {
+      EXPECT_GT(sharpest, 2.0);
+    }
+  }
+}
+
+/** Yana donmus robot once gelis yonune doner, sonra geri giderek izden uzaklasir. */
+TEST(StuckLadder, BlockedBacktrackAlignsToTrailBeforeReversing)
+{
+  LadderParams params = makeParams();
+  params.backup_distance_m = 0.2;
+  params.backup_align_rate_rad_s = 0.5;
+  std::vector<agv_nav_core::Pose2D> trail;
+  for (int i = 0; i <= 4; ++i) {
+    trail.push_back({1.0 - 0.05 * i, 0.0, 0.0});
+  }
+  StuckLadder ladder(params, kStall, trail);
+  FakeRobot robot;
+  robot.pose = {1.0, 0.0, -1.4};
+  std::vector<Primitive> started;
+  std::vector<Twist2D> commands;
+  const LadderStep last = run(ladder, robot, started, &commands);
+  EXPECT_TRUE(last.freed);
+  bool has_reversed = false;
+  for (const Twist2D & command : commands) {
+    has_reversed = has_reversed || command.linear_mps < 0.0;
+    if (!has_reversed && command.angular_rad_s != 0.0) {
+      EXPECT_GT(command.angular_rad_s, 0.0);
+    }
+  }
+  EXPECT_NEAR(robot.pose.x_m, 0.8, 0.07);
+  EXPECT_NEAR(robot.pose.y_m, 0.0, 0.05);
 }
 
 /** Basamak boyunca takilma alarmi suruyorsa yer degistirme kurtulma sayilmaz. */
@@ -223,16 +280,97 @@ TEST(StuckLadder, SinglePrimitiveRunsOnlyThatStep)
   EXPECT_TRUE(last.freed);
 }
 
-/** Tek manevra kurtulma olcmezse (R3 hazirlik) merdiven R7'ye gelip kurtulmamis biter. */
-TEST(StuckLadder, SinglePreparationPrimitiveEndsWithoutRelease)
+/** R3 ilerleyen salinim kurtulma olcer; R0 hazirlik oldugu icin saymaz. */
+TEST(StuckLadder, WiggleCountsAsReleaseButStopDoesNot)
 {
+  for (const Primitive primitive : {Primitive::R0_STOP, Primitive::R3_WIGGLE}) {
+    StuckLadder ladder(makeParams(), std::vector<Primitive>{primitive, Primitive::R7_HELP}, {});
+    FakeRobot robot;
+    std::vector<Primitive> started;
+    EXPECT_EQ(run(ladder, robot, started).freed, primitive == Primitive::R3_WIGGLE);
+  }
+}
+
+/** R2 odometri hic ilerlemese de teker yolu iz uzunlugunu asinca biter ve tekrarlanmaz. */
+TEST(StuckLadder, BacktrackIsBoundedByWheelPathAndRunsOnce)
+{
+  LadderParams params = makeParams();
+  params.max_attempts_per_step = 2;
   StuckLadder ladder(
-    makeParams(), std::vector<Primitive>{Primitive::R3_WIGGLE, Primitive::R7_HELP}, {});
-  FakeRobot robot;
-  std::vector<Primitive> started;
-  const LadderStep last = run(ladder, robot, started);
-  EXPECT_EQ(started, std::vector<Primitive>{Primitive::R3_WIGGLE});
-  EXPECT_FALSE(last.freed);
+    params, std::vector<Primitive>{Primitive::R2_BACKTRACK, Primitive::R7_HELP}, straightTrail());
+  int starts = 0;
+  double wheel_path_m = 0.0;
+  double speed_mps = 0.0;
+  for (int i = 0; i < 2000; ++i) {
+    LadderInput input;
+    input.pose = {1.0, 0.0, 0.0};   // odometri tutulmus
+    input.dt_s = kDt;
+    input.wheel_speed_mps = speed_mps;
+    const LadderStep step = ladder.update(input);
+    if (step.is_finished) {
+      EXPECT_FALSE(step.freed);
+      break;
+    }
+    starts += step.started_step ? 1 : 0;
+    speed_mps = step.command.linear_mps;
+    wheel_path_m += std::abs(speed_mps) * kDt;
+  }
+  EXPECT_EQ(starts, 1);
+  EXPECT_NEAR(wheel_path_m, 0.5, 0.02);
+}
+
+/** Lidar olcumu varsa kurtulma karari onundur, odometri yaniltsa da. */
+TEST(StuckLadder, LidarDistanceOverridesOdometry)
+{
+  for (const double lidar_m : {0.0, 0.2}) {
+    StuckLadder ladder(
+      makeParams(), std::vector<Primitive>{Primitive::R1_RETRY, Primitive::R7_HELP}, {});
+    FakeRobot robot;
+    if (lidar_m > 0.0) {
+      robot.response = [](const Twist2D &) {return Twist2D{};};   // odometri ilerlemiyor
+    }
+    LadderStep step;
+    for (int i = 0; i < 200 && !step.is_finished; ++i) {
+      LadderInput input;
+      input.pose = robot.pose;
+      input.dt_s = kDt;
+      input.measure_lidar_distance = [lidar_m]() {return std::optional<double>(lidar_m);};
+      step = ladder.update(input);
+      robot.apply(step.command);
+    }
+    ASSERT_TRUE(step.is_finished);
+    EXPECT_EQ(step.freed, lidar_m > 0.0);
+    ASSERT_TRUE(step.lidar_distance_m.has_value());
+    EXPECT_DOUBLE_EQ(*step.lidar_distance_m, lidar_m);
+  }
+}
+
+/** Alan modu hazir degilken basamak suresi islemez; en uzun bekleme dolunca islemeye baslar. */
+TEST(StuckLadder, StepTimeWaitsForFieldMode)
+{
+  LadderParams params = makeParams();
+  params.field_wait_max_s = 1.0;
+  const auto ticks_to_finish = [&params](agv_recovery::FieldState state) {
+      StuckLadder ladder(
+        params, std::vector<Primitive>{Primitive::R1_RETRY, Primitive::R7_HELP}, {});
+      for (int i = 1; i < 500; ++i) {
+        LadderInput input;
+        input.dt_s = kDt;
+        input.field_state = state;
+        const LadderStep step = ladder.update(input);
+        if (step.is_finished) {
+          return i;
+        }
+        // Pivot kapanmasi beklenirken ilerleme komutu gonderilmez.
+        if (state == agv_recovery::FieldState::PIVOT && i * kDt < 0.9) {
+          EXPECT_DOUBLE_EQ(step.command.linear_mps, 0.0);
+        }
+      }
+      return -1;
+    };
+  const int plain = ticks_to_finish(agv_recovery::FieldState::DRIVE);
+  const int held = ticks_to_finish(agv_recovery::FieldState::PIVOT);
+  EXPECT_NEAR((held - plain) * kDt, 1.0, 0.11);
 }
 
 /** R4 ve R6 az yer degistirir: kurtulma zayif esikle olculur, diger basamaklarda esik degismez. */

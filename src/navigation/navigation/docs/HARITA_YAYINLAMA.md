@@ -18,6 +18,31 @@ Editör ve navigasyon aynı etiketi kullanır: katmanın `purpose` özelliği. E
 
 Eski `role` özelliği artık okunmaz; kalmasında sakınca yoktur.
 
+## Yavaş bölge: hız ve plan maliyeti
+
+Tek maske iki işe yarar: robot bölgede yavaşlar ve global planlayıcı bölgeyi pahalı sayar.
+
+1. **Seçim:** editör → Bölge kipi → "Yavaş bölge" şablonu (`purpose: speed_limit`, maske değeri 50) → çokgen → kaydet → revizyonu etkinleştir.
+2. **Yayın:** aşağıdaki adımlar; bölge `speed.pgm` içinde maske değeri olarak durur.
+3. **Maske:** `speed_filter_mask_server` → `/speed_filter_mask` (0–100).
+4. **Hız:** `speed_costmap_filter_info_server` (tip 1) → global `SpeedFilter` → `/speed_limit` → controller; yerel planlayıcı maskeyi fren zarfı için de okur. Hız sınırı = 100 − değer [%].
+5. **Maliyet:** `slow_cost_filter_info_server` (tip 0) → global costmap `slow_cost_filter` (ikinci `KeepoutFilter`). Hücre maliyeti = değer × 254 / 100 (50 → 127).
+6. **Planlayıcı (NavFn):** hücre ağırlığı 50 + 0,8 × maliyet. Boş hücreye göre katsayı = 1 + 0,0406 × değer:
+
+| Maske değeri | Hız sınırı | Plan maliyeti |
+|---|---|---|
+| 25 | %75 | 2 kat |
+| **50** | %50 | **3 kat** |
+| 75 | %25 | 4 kat |
+| 100 | durur | **yasak bölge; yazmayın** |
+
+- Hız ve maliyet aynı değere bağlıdır; ayrı ayarlanamaz.
+- Yol, bölge dışı seçenek bölge içi yolun katsayı katından kısaysa dolaşır; tek yol bölgeyse yine geçer. Hedef bölge içinde olabilir.
+- Maliyet duvar şişirmesine eklenmez, büyük olan geçerlidir; bölgeden kaçan yol duvara daha yakın geçebilir.
+- Etkilenenler: global planlayıcı ve dolaşma planlayıcısı. Etkilenmeyenler: yerel costmap, controller engel denetimi, collision monitor, kurtarmalar, lokalizasyon.
+- Değer yalnız yeni hedefte ya da yeniden planda yola yansır. Mevcut bölgeler için yeniden yayın gerekmez.
+- Haritada ince şerit bölgeler varsa planlayıcı artık yanlarından dolaşmaya çalışır; istenmiyorsa bölge yolu enine kapatmalı ya da kaldırılmalıdır.
+
 ## Noktalar
 - `type: goal` nokta adres olur (`addresses.yaml`). Oda numarası `properties.room` ile verilir (tablet girişi).
 - Geçit uçları (A ve B geçit **çokgeninin dışında** olmalı; çıkış kurtarması bu uçlara gider ve bölge içinde kalırsa döngüye girer): iki `type: via` nokta, `properties.gate: <geçit bölgesinin kimliği>` ve `properties.end: a` ya da `b`. A pozunun yönü B'ye bakmalıdır. Ucu eksik ya da tekrarlı geçit yayını durdurur.

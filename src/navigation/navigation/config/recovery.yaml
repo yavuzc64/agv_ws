@@ -1,9 +1,9 @@
 # agv_recovery (C++ lifecycle): kurtarma manevralari (tasarim 6.4).
 # - REASON_BOXED_IN: kose kilidinde yerinde donus.
-# - REASON_STUCK: takilma sinifina gore merdiven. STALL: R0 R2 R3 R4 (R5) R7; SLIP_ONE: R0 R6 R2 R7;
-#   SLIP_BOTH: R0 R4 R7; sinif yoksa R0 R1 R7. Her basamaktan sonra kurtulma olculur (yer degistirme
-#   release_distance'i asti ve motion_health alarmi gelmedi). R7: yardim, gorev manager'da FAILED.
-#   Manager'da stuck_action_enabled false iken bu dal hic cagrilmaz (yanlis alarm orani olculuyor).
+# - REASON_STUCK: takilma sinifina gore merdiven (docs/CustomNav/KURTARMA_MERDIVENI.md). STALL:
+#   R0 R2 R3 R4 R5 R7; SLIP_ONE: R0 R6 R2 R5 R7; SLIP_BOTH: R0 R4 R5 R7; sinif yoksa R0 R1 R7. Her
+#   basamaktan sonra kurtulma olculur: lidarla (olculemezse odometriyle) yer degistirme esigi asti ve
+#   takilma ya da iki teker alarmi gelmedi. R2 hedef basina bir kez. R7: yardim, gorev manager'da FAILED.
 # body_*, *_edge_length ve track_width launch'ta description/config/robot.yaml'dan verilir.
 # Hiz ve sureler TAHMIN; sahada once acik alanda, dusuk hizla denenir (tasarim 10.4).
 agv_recovery:
@@ -53,26 +53,47 @@ agv_recovery:
     breadcrumb_length: 3.0        # [m] iz tamponu (odom); manevra yokken kaydedilir
     breadcrumb_spacing: 0.05      # [m]
     backup_distance: 0.5          # [m] R2 en uzun geri gelme; kayitli izi asamaz
-    backup_speed: 0.08            # [m/s] TAHMIN; arka lidar icin kor, yavas tutulur
+    # R2 kor geri gidistir (lidar arkayi gormez); teker yolu iz uzunlugunu (en fazla backup_distance)
+    # asinca biter. Hiz kullanici (2026-11-25).
+    backup_speed: 0.25            # [m/s]
     backup_lookahead: 0.25        # [m]
     backup_tolerance: 0.05        # [m]
+    # Controller yol bulamayinca (CLASS_PATH_BLOCKED) merdiven R0, R2, yardimdir; ileri manevra yoktur.
+    blocked_backup_distance: 0.2  # [m] TAHMIN; govde kosesi 0.50 m, saha olayinda yasak hucre 0.45 m
+    blocked_backup_max_curvature: 2.0  # [1/m] TAHMIN; geri giderken sert donus bolgeye sokmasin
+    blocked_align_rate: 0.5       # [rad/s] TAHMIN; once gelis yonune doner (az once taranan aci)
     release_distance: 0.10        # [m] TAHMIN; kurtulma icin gereken yer degistirme
     alarm_grace: 1.0              # [s] basamak basinda onceki alarm yok sayilir
-    weak_release_distance: 0.05   # [m] TAHMIN; R4 (en fazla ~0.07 m) ve R6 icin kurtulma esigi
+    weak_release_distance: 0.05   # [m] TAHMIN; R4 ve R6 icin kurtulma esigi
     primitive_timeout: 15.0       # [s]
-    max_attempts_per_step: 2      # R0 ve R3 tekrarlanmaz
+    max_attempts_per_step: 2      # R0 ve R2 tekrarlanmaz
     settle_time: 1.0              # [s] R0
     # Ileri manevra hizlari (R1, R4, R5) 0.4 m/s: esik gecmek icin hiz gerekir (kullanici, 2026-11-25).
-    # Yavas bolge siniri kurtarmaya uygulanmaz (hiz filtresi yalniz controller_server'dadir). R2 kor
-    # geri gidis yavas kalir.
+    # Yavas bolge siniri kurtarmaya uygulanmaz (hiz filtresi yalniz controller_server'dadir).
+    # Darbe etkisi: R1-R6 surerken surucuden bu ivme ve fren istenir (kullanici, 2026-11-25: 2 m/s^2);
+    # surucu kendi ramp_override_max degerini asmaz ve istek kesilince normale doner. 0 = istenmez.
+    # Motor akimi ve raftaki yuk sahada izlenir.
+    ramp_override: 2.0            # [m/s^2]
+    ramp_override_topic: "/ramp_override"
+    # Yerinde donus Hokuyo pivot modunu, ilerleme pivotun kapanmasini bekler (monitor kapisi); bu
+    # surede basamak suresi islemez.
+    field_mode_topic: "/agv_manager/field_mode"
+    field_wait_max: 3.0           # [s] TAHMIN
+    pivot_linear_threshold: 0.05  # [m/s] collision_monitor.yaml ile ayni
+    wheel_odom_topic: "/wheel_odom"
     retry_speed: 0.40             # [m/s] R1; kullanici
     retry_time: 1.0               # [s] R1; en fazla ~0.4 m
-    wiggle_rate: 0.3              # [rad/s] R3
-    wiggle_angle_deg: 10.0        # R3 genlik
+    # R3 ilerleyen salinim: ileri giderken donus sirayla degisir; her an yaklasik tek teker iter
+    # (dis teker ~0.31, ic ~0 m/s). 2 turda ~0.45 m ileri, yon +-14 derece. TAHMIN.
+    wiggle_speed: 0.15            # [m/s]
+    wiggle_rate: 0.6              # [rad/s]
+    wiggle_segment: 0.8           # [s] bir yone donus (ilk ve son dilim yarim)
     wiggle_cycles: 2
     rock_speed: 0.40              # [m/s] R4 son tur; kullanici
-    rock_min_speed: 0.40          # [m/s] R4 her darbe; kullanici. Geri darbe de bu hizda (~0.24 m)
-    rock_pulse_time: 0.6          # [s] R4
+    rock_min_speed: 0.40          # [m/s] R4 her darbe; kullanici
+    # Kullanici (2026-11-25): 1.0 s. 2 m/s^2 ile ilk ileri darbe ~0.36 m, sallanma ~0.30 m ve
+    # baslangicin arkasina gecmez; son darbe ileridir.
+    rock_pulse_time: 1.0          # [s] R4
     rock_cycles: 3
     burst_enabled: true           # R5; kullanici acti (2026-11-25). Fren mesafesi olculmedi.
     burst_speed: 0.40             # [m/s] kullanici
@@ -80,9 +101,9 @@ agv_recovery:
     burst_detection_delay: 0.3    # [s] TAHMIN
     burst_decel: 0.5              # [m/s^2] TAHMIN
     burst_margin: 0.3             # [m] onde serbest mesafe, tasma ustune
-    wheel_test_speed: 0.1         # [m/s] R6
+    wheel_test_speed: 0.3         # [m/s] R6 tek teker cevre hizi; kullanici (2026-11-25)
     wheel_test_pulse: 0.8         # [s] R6
-    wheel_test_drive: 1.5         # [s] R6
+    wheel_test_drive: 1.0         # [s] R6; ~0.15 m ve ~33 derece yay
 
     # Gecit manevrasi (REASON_GATE_PASS, v4 Faz 21): iki yan engelin (kapi kasasi, duvar) ortasindan
     # A'dan B'ye duz gecis, pivot yok. Hiz kullanici (2026-11-24); kazanc ve esikler TAHMIN, sahada

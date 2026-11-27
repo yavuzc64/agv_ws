@@ -11,6 +11,7 @@ uint8 classification        # REASON_STUCK icin MotionHealth.classification
 # REASON_STUCK ile yalniz bu manevra calisir (operator): 1 R1, 2 R2, 3 R3, 4 R4, 5 R5, 6 R6.
 # 255 = takilma sinifina gore merdiven (varsayilan, agv_manager gorevi). R5 burst_enabled ister.
 uint8 primitive 255
+bool allow_backtrack true   # REASON_STUCK merdiveninde R2 (izden geri) calisabilir; hedef basina bir kez
 # REASON_GATE_PASS: gecidin iki ucu, map cercevesinde [m]; gate_speed 0 = agv_recovery gate_speed parametresi.
 geometry_msgs/Point gate_from
 geometry_msgs/Point gate_to
@@ -34,6 +35,7 @@ uint8 PRIMITIVE_R10_GATE_PASS = 10  # gecit manevrasi: lidarla ortalayarak A'dan
 bool freed
 uint8 last_primitive
 string message
+bool used_backtrack         # bu hedefte R2 geri gitti
 ---
 # Feedback
 uint8 primitive

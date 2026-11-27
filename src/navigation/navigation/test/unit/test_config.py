@@ -93,13 +93,18 @@ def test_costmaps_have_no_live_obstacle_layer() -> None:
 
 
 def test_footprint_is_the_planning_square() -> None:
-    """Iki costmap da 0.70 x 0.70 planlama footprint'ini kullanir; sisirme kosesinden buyuktur."""
+    """Planlayici 0.70 x 0.70 govdeyle planlar; local costmap bolgeye sinirli giris birakir."""
     params = _load('nav2_params.yaml')
     for outer, inner in COSTMAPS:
         costmap = _costmap(params, outer, inner)
-        assert costmap['footprint'] == PLANNING_FOOTPRINT
         assert costmap['robot_base_frame'] == 'base_link'
         assert costmap['inflation_layer']['inflation_radius'] > 0.35 * 2 ** 0.5
+    planning = _costmap(params, 'global_costmap', 'global_costmap')['footprint']
+    assert planning == PLANNING_FOOTPRINT
+    local = yaml.safe_load(_costmap(params, 'local_costmap', 'local_costmap')['footprint'])
+    half = {abs(value) for corner in local for value in corner}
+    # Giris payi 0 - 0.15 m: daha fazlasi gercek govdeyi yasak bolgeye belirgin sokar.
+    assert len(half) == 1 and 0.20 <= half.pop() <= 0.35
 
 
 def test_filter_topics_are_consistent() -> None:
@@ -114,6 +119,18 @@ def test_filter_topics_are_consistent() -> None:
             f'{prefix}_filter']['filter_info_topic'] == info['filter_info_topic']
     local = _costmap(params, 'local_costmap', 'local_costmap')
     assert local['filters'] == ['keepout_filter']
+    # Yavas bolge maliyeti hiz maskesini keepout tipiyle yalniz global costmap'te okur.
+    slow = _parameters(params, 'slow_cost_filter_info_server')
+    speed_mask = _parameters(params, 'speed_filter_mask_server')
+    assert slow['type'] == 0 and slow['mask_topic'] == speed_mask['topic_name']
+    assert (slow['base'], slow['multiplier']) == (0.0, 1.0)
+    main = _costmap(params, 'global_costmap', 'global_costmap')
+    assert main['slow_cost_filter']['filter_info_topic'] == slow['filter_info_topic']
+    assert 'slow_cost_filter' in main['filters']
+    # Yasak hucreler filtreden sonra sisirilir; yoksa yol sinira bitisik cizilir.
+    filters = main['filters']
+    assert filters.index('keepout_inflation') == filters.index('keepout_filter') + 1
+    assert main['keepout_inflation'] == main['inflation_layer']
     speed = _costmap(params, 'global_costmap', 'global_costmap')['speed_filter']
     assert speed['speed_limit_topic'] == _parameters(params, 'controller_server')[
         'speed_limit_topic']
@@ -184,6 +201,8 @@ def test_detour_planner_mirrors_the_main_stack() -> None:
     assert detour_costmap['inflation_layer'] == main_costmap['inflation_layer']
     assert (detour_costmap['keepout_filter']['filter_info_topic']
             == main_costmap['keepout_filter']['filter_info_topic'])
+    assert detour_costmap['slow_cost_filter'] == main_costmap['slow_cost_filter']
+    assert detour_costmap['keepout_inflation'] == main_costmap['keepout_inflation']
     assert detour_costmap['static_layer']['map_topic'] == '/map'
     assert 'ObstacleLayer' in detour_costmap['obstacle_layer']['plugin']
     assert detour_costmap['footprint_padding'] > 0.0   # monitorun yan payina yer birakir

@@ -7,6 +7,7 @@ uint8 CLASS_STALL = 1       # komut var, teker donmuyor
 uint8 CLASS_SLIP_ONE = 2    # enkoder ve gyro donuste anlasamiyor
 uint8 CLASS_SLIP_BOTH = 4   # enkoder ve cevre otelemede anlasamiyor
 uint8 CLASS_TILT = 8        # egim referanstan sapti
+uint8 CLASS_PATH_BLOCKED = 16  # controller yol bulamiyor; agv_manager bildirir, motion_health uretmez
 
 std_msgs/Header header
 uint8 classification

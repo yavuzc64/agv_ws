@@ -121,6 +121,8 @@ Hepsi **açılışta okunur**; çalışırken değiştirilemez. Varsayılan değ
 | `max_angular_vel` | `1.0` | rad/s. |
 | `linear_accel` / `linear_decel` | `0.5` / `1.0` | m/s². Controller'ın kendi rampası (`MAC/MDEC=25000`) fiilen kapalı, **asıl ivme sınırı budur**. |
 | `angular_accel` / `angular_decel` | `1.0` / `2.0` | rad/s². |
+| `ramp_override_max` | `2.0` | m/s². `ramp_override` (`std_msgs/Float64`) ile istenen geçici doğrusal ivme ve frenin üst sınırı; `0` kapatır. |
+| `ramp_override_timeout` | `0.3` | s. İstek bu süre gelmezse yapılandırılmış rampalar geçerlidir. |
 | `cmd_vel_timeout` | `0.25` | s. Aşılırsa anında durur (rampasız). |
 | `command_rate` | `50.0` | Hz. Komut ve odom yayın döngüsü; controller watchdog'unu da besler. |
 

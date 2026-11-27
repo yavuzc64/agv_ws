@@ -233,6 +233,9 @@ def _filter_actions(resolved: str, keepout_mask: str, speed_mask: str, sim_time:
                              [resolved, {'yaml_filename': mask}, sim_time]))
         actions.append(_node('nav2_map_server', 'costmap_filter_info_server',
                              f'{prefix}_costmap_filter_info_server', [resolved, sim_time]))
+    if speed_mask:
+        actions.append(_node('nav2_map_server', 'costmap_filter_info_server',
+                             'slow_cost_filter_info_server', [resolved, sim_time]))
     return actions
 
 

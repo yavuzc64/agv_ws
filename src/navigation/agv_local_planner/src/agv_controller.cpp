@@ -16,7 +16,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 #include <limits>
+#include <sstream>
+#include <string>
 #include <utility>
 
 #include "agv_local_planner/costmap_guard.hpp"
@@ -47,8 +50,8 @@ using agv_nav_core::Twist2D;
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
 constexpr double kSameGoalTolerance_m = 0.01;
 constexpr double kMotionEpsilon = 1e-4;
-/** Tikanma sayaci ancak komut bu kadar kesintisiz serbest kalinca sifirlanir [s]. */
-constexpr double kBlockedResetTime_s = 0.5;
+/** Tikanma aciklamasinda en yakin olumcul hucrenin arandigi yaricap [m]. */
+constexpr double kBlockageSearch_m = 0.8;
 
 /** Quaternion'dan z ekseni etrafindaki donmeyi (yaw) cikarir [rad]. */
 double extractYaw(const geometry_msgs::msg::Quaternion & q)
@@ -95,6 +98,9 @@ void AgvController::configure(
   control_period_s_ = 1.0 / controller_frequency_hz;
   zone_limit_mps_ = kInfinity;
   fsm_ = std::make_unique<agv_nav_core::TrackingFsm>(params_.tracking);
+  stall_guard_ = StallGuard(
+    {params_.blocked_timeout_s, params_.idle_timeout_s, params_.progress_distance_m,
+      params_.progress_angle_rad});
   if (params_.use_zone_lookahead) {
     zone_map_ = std::make_unique<ZoneMap>(
       *node, params_.speed_mask_topic, params_.speed_filter_info_topic);
@@ -157,7 +163,7 @@ void AgvController::setPlan(const nav_msgs::msg::Path & path)
     {previous_goal.x_m, previous_goal.y_m}, {goal.x_m, goal.y_m}) < kSameGoalTolerance_m;
   const bool is_tracking = fsm_ && fsm_->state() == TrackingState::TRACK;
   needs_reset_ = !(is_same_goal && is_tracking);
-  blocked_elapsed_s_ = 0.0;
+  stall_guard_.reset();
 }
 
 /** Speed filter'in robotun bulundugu hucre icin yayinladigi siniri saklar (tasarim 4.4.1). */
@@ -207,6 +213,7 @@ geometry_msgs::msg::TwistStamped AgvController::computeVelocityCommands(
   command = guardAgainstCostmap(command, context);
   last_command_ = command;
   publishDebug(state, context, decision, command);
+  checkStall(command, context);
 
   geometry_msgs::msg::TwistStamped message;
   message.header.stamp = clock_->now();
@@ -379,36 +386,74 @@ Twist2D AgvController::shapeCommand(
   return agv_nav_core::saturateWheelSpeeds(limited, params_.limits);
 }
 
-/**
- * Komutu local costmap'e karsi dener (tasarim 4.8). Yay tikaliysa komut sifirlanir; tikanma
- * blocked_timeout boyunca surerse istisna firlatilir ve gorev yoneticisi yeniden planlar.
- */
+/** Komutu local costmap'e karsi dener (tasarim 4.8); yay tikaliysa komut sifirlanir. */
 Twist2D AgvController::guardAgainstCostmap(const Twist2D & command, const StepContext & context)
 {
   const bool is_moving = std::abs(command.linear_mps) > kMotionEpsilon ||
     std::abs(command.angular_rad_s) > kMotionEpsilon;
-  if (!is_moving) {
-    blocked_elapsed_s_ = 0.0;
-    return command;
+  is_command_blocked_ = is_moving && isArcBlocked(command, context.costmap_pose);
+  return is_command_blocked_ ? Twist2D{} : command;
+}
+
+/**
+ * Sessiz kilidi onler: robot ilerlemeden yol tikali kalirsa ya da komut uretilmezse action
+ * hatayla biter. NoValidControl controller_server'da failure_tolerance icinde yutulur;
+ * FailedToMakeProgress action'i bitirir (105) ve agv_manager bunu sagliksiz durum sayar.
+ */
+void AgvController::checkStall(const Twist2D & command, const StepContext & context)
+{
+  const bool is_zero = std::abs(command.linear_mps) <= kMotionEpsilon &&
+    std::abs(command.angular_rad_s) <= kMotionEpsilon;
+  const StallReason reason = stall_guard_.update(
+    context.costmap_pose, is_command_blocked_, is_zero, control_period_s_);
+  if (reason == StallReason::NONE) {
+    return;
   }
-  if (!isArcBlocked(command, context.costmap_pose)) {
-    // Tek serbest adim sayaci sifirlamaz: kucuk komut serbest, ivmelenen bir sonraki komut tikali
-    // olabilir; sayac sifirlanirsa robot hata vermeden yerinde kalir (saha 2026-11-25).
-    free_elapsed_s_ += control_period_s_;
-    if (free_elapsed_s_ >= kBlockedResetTime_s) {
-      blocked_elapsed_s_ = 0.0;
+  const std::string cause = reason == StallReason::BLOCKED ?
+    "yol tikali: footprint olumcul hucreye giriyor" : "kilit: controller komut uretemiyor";
+  const std::string text = cause + "; " + describeBlockage(context.costmap_pose);
+  RCLCPP_ERROR(logger_, "%s: %s", name_.c_str(), text.c_str());
+  throw nav2_core::FailedToMakeProgress(text);
+}
+
+/** Saha teshisi: robot pozu ve govde cercevesinde en yakin olumcul hucre. */
+std::string AgvController::describeBlockage(const Pose2D & costmap_pose) const
+{
+  nav2_costmap_2d::Costmap2D * costmap = costmap_ros_->getCostmap();
+  std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> costmap_lock(*(costmap->getMutex()));
+  const double resolution_m = costmap->getResolution();
+  const int reach = static_cast<int>(kBlockageSearch_m / resolution_m);
+  double best_m = kInfinity;
+  Point2D best_world;
+  for (int row = -reach; row <= reach; ++row) {
+    for (int column = -reach; column <= reach; ++column) {
+      const Point2D world{costmap_pose.x_m + column * resolution_m,
+        costmap_pose.y_m + row * resolution_m};
+      unsigned int cell_x = 0;
+      unsigned int cell_y = 0;
+      const double distance_m = std::hypot(column, row) * resolution_m;
+      if (distance_m < best_m && costmap->worldToMap(world.x_m, world.y_m, cell_x, cell_y) &&
+        costmap->getCost(cell_x, cell_y) == nav2_costmap_2d::LETHAL_OBSTACLE)
+      {
+        best_m = distance_m;
+        best_world = world;
+      }
     }
-    return command;
   }
-  free_elapsed_s_ = 0.0;
-  blocked_elapsed_s_ += control_period_s_;
-  if (blocked_elapsed_s_ > params_.blocked_timeout_s) {
-    blocked_elapsed_s_ = 0.0;
-    // NoValidControl controller_server'da failure_tolerance icinde yutulur ve gorev hic dusmez;
-    // FailedToMakeProgress action'i bitirir, agv_manager yeniden planlar.
-    throw nav2_core::FailedToMakeProgress("yol tikali: footprint olumcul hucreye giriyor");
+  std::ostringstream text;
+  text << std::fixed << std::setprecision(2) << "poz (" << costmap_pose.x_m << ", " <<
+    costmap_pose.y_m << ", " << costmap_pose.yaw_rad << " rad) " <<
+    costmap_ros_->getGlobalFrameID() << ", olumcul hucre ";
+  if (!std::isfinite(best_m)) {
+    text << kBlockageSearch_m << " m icinde yok";
+    return text.str();
   }
-  return {};
+  const double dx = best_world.x_m - costmap_pose.x_m;
+  const double dy = best_world.y_m - costmap_pose.y_m;
+  const double cos_yaw = std::cos(costmap_pose.yaw_rad);
+  const double sin_yaw = std::sin(costmap_pose.yaw_rad);
+  text << "govdede x=" << cos_yaw * dx + sin_yaw * dy << " y=" << -sin_yaw * dx + cos_yaw * dy;
+  return text.str();
 }
 
 /** Komutla collision_sim_time boyunca izlenecek yayda footprint olumcul hucreye giriyor mu. */

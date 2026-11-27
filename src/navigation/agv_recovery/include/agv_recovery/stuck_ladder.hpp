@@ -16,6 +16,8 @@
 #define AGV_RECOVERY__STUCK_LADDER_HPP_
 
 #include <cstddef>
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -33,6 +35,10 @@ struct LadderParams
   double backup_speed_mps{0.0};     /**< R2 geri hiz buyuklugu [m/s]. */
   double backup_lookahead_m{0.0};   /**< R2 ileri bakis [m]. */
   double backup_tolerance_m{0.0};   /**< Izin sonuna bu kadar kalinca R2 biter [m]. */
+  /** R2 geri giderken en buyuk egrilik [1/m]; 0: sinirsiz. */
+  double backup_max_curvature_per_m{0.0};
+  /** R2 once izin yonune bu hizla yerinde doner [rad/s]; 0: donmeden geri gider. */
+  double backup_align_rate_rad_s{0.0};
   double release_distance_m{0.0};   /**< Kurtulmus sayilmak icin gereken yer degistirme [m]. */
   double alarm_grace_s{0.0};        /**< Manevra basinda eski takilma alarmi yok sayilir [s]. */
   /** R4 ve R6 icin kurtulma esigi [m]; bu manevralar az yer degistirir. 0: release_distance_m. */
@@ -43,6 +49,18 @@ struct LadderParams
   double burst_detection_delay_s{0.0};  /**< R5 kurtulma algilama gecikmesi [s]. */
   double burst_decel_mps2{0.0};     /**< R5 sonrasi fren ivmesi [m/s^2]. */
   double burst_margin_m{0.0};       /**< R5 serbest mesafe payi [m]. */
+  /** Hokuyo alan modu hazir olana kadar basamak suresinin en fazla bekletilmesi [s]; 0: yok. */
+  double field_wait_max_s{0.0};
+  /** Bunun altindaki dogrusal komut yerinde donus sayilir; monitor ile ayni [m/s]. */
+  double pivot_linear_threshold_mps{0.05};
+};
+
+/** Hokuyo alan modunun merdiven icin anlami. */
+enum class FieldState
+{
+  UNKNOWN,  /**< Bilgi yok ya da PLC hatasi: monitor beklemez. */
+  DRIVE,    /**< Normal ya da genis: yerinde donus pivot modunu bekler. */
+  PIVOT,    /**< Pivot: ilerleme, modun kapanmasini bekler. */
 };
 
 /** Bir kontrol adiminin girdileri. */
@@ -53,6 +71,11 @@ struct LadderInput
   bool is_stuck_alarm{false};       /**< agv_motion_health su an takilma bildiriyor mu. */
   double front_free_m{0.0};         /**< Onde govde koridorundaki serbest mesafe [m]. */
   double dt_s{0.0};                 /**< Bir onceki adimdan beri gecen sure [s]. */
+  /** Teker odometrisinin ileri hizi [m/s]; yoksa R2 yolu komuttan hesaplanir. */
+  std::optional<double> wheel_speed_mps;
+  FieldState field_state{FieldState::UNKNOWN};  /**< Onayli alan modu. */
+  /** Basamak basindan beri lidarla olculen yer degistirme [m]; olculemezse deger yoktur. */
+  std::function<std::optional<double>()> measure_lidar_distance;
 };
 
 /** Bir kontrol adiminin sonucu. */
@@ -63,6 +86,8 @@ struct LadderStep
   int attempt{1};                   /**< Basamagin kacinci denemesi. */
   double distance_m{0.0};           /**< Basamak basindan beri en buyuk yer degistirme [m]. */
   double turned_rad{0.0};           /**< Basamak basindan beri donulen aci [rad]. */
+  /** Son biten basamagin lidarla olculen yer degistirmesi [m]. */
+  std::optional<double> lidar_distance_m;
   bool is_finished{false};          /**< Merdiven bitti (kurtuldu ya da yardim gerekli). */
   bool freed{false};                /**< Robot kurtuldu. */
   bool started_step{false};         /**< Bu adimda yeni bir basamak basladi. */
@@ -71,9 +96,9 @@ struct LadderStep
 
 /**
  * Takilma sinifina gore manevra merdivenini yurutur (ROS'suz). Her basamaktan sonra kurtulma
- * olculur: basamak boyunca en buyuk yer degistirme release_distance'i asti ve takilma alarmi
- * (ilk alarm_grace haric) gelmedi. R0 (dur) ve R3 (caster salinimi) hazirlik basamaklaridir;
- * kurtulma saymaz. R7'ye gelinirse merdiven yardim gerekli olarak biter.
+ * olculur: lidarla (gecersizse odometriyle) yer degistirme release_distance'i asti ve takilma
+ * alarmi (ilk alarm_grace haric) gelmedi. R0 hazirliktir, kurtulma saymaz; R2 tekrarlanmaz.
+ * R7'ye gelinirse merdiven yardim gerekli olarak biter.
  */
 class StuckLadder
 {
@@ -92,6 +117,9 @@ private:
   void startStep(const agv_nav_core::Pose2D & pose);
   agv_nav_core::PrimitiveCommand computeBacktrack(const agv_nav_core::Pose2D & pose);
   agv_nav_core::PrimitiveCommand computeWheelTest(const LadderInput & input);
+  agv_nav_core::Twist2D waitForFieldMode(
+    const LadderInput & input, const agv_nav_core::Twist2D & command);
+  std::optional<double> measureStep(const LadderInput & input);
   bool isPreparationStep() const;
   LadderStep finish(bool freed, const std::string & message);
 
@@ -108,6 +136,12 @@ private:
   double last_yaw_rad_{0.0};                     /**< Onceki adimin yaw'i. */
   bool alarm_seen_{false};                       /**< Basamakta takilma alarmi goruldu. */
   std::size_t trail_index_{0};                   /**< R2 izdeki ilerleme. */
+  bool is_aligned_{false};                       /**< R2 izin yonune hizalandi. */
+  double trail_length_m_{0.0};                   /**< R2 icin kullanilabilir iz uzunlugu [m]. */
+  double wheel_path_m_{0.0};                     /**< R2 basamaginda alinan teker yolu [m]. */
+  double last_linear_mps_{0.0};                  /**< Son uygulanan dogrusal komut [m/s]. */
+  double field_wait_s_{0.0};                     /**< Basamakta alan modu beklemesi [s]. */
+  std::optional<double> lidar_distance_m_;       /**< Son biten basamagin lidar olcumu [m]. */
   double left_response_rad_{0.0};                /**< R6 sol darbede donulen aci [rad]. */
   double right_response_rad_{0.0};               /**< R6 sag darbede donulen aci [rad]. */
   bool is_finished_{false};                      /**< Merdiven bitti. */

@@ -14,7 +14,8 @@
 
 """Yon boyunca geri poz aramasinin birim testi."""
 
-from agv_manager.core.scan_match import OccupancyMatcher, search_best_pose, SearchWindow
+from agv_manager.core.scan_match import (
+    find_better_pose, OccupancyMatcher, search_best_pose, SearchRules, SearchWindow)
 import numpy as np
 
 
@@ -50,3 +51,23 @@ def test_search_never_places_robot_in_wall_or_unknown() -> None:
     assert abs(inside.x_m - 2.0) < 0.1 and matcher.can_stand(inside.x_m, inside.y_m)
     outside = search_best_pose(matcher, points, 4.5, 2.0, 0.0, SearchWindow())
     assert outside.ratio == 0.0 and outside.x_m == 4.5
+
+
+def test_better_pose_needs_gain_and_stronger_match_for_jumps() -> None:
+    """Yakin duzeltme kazanc ister; sicrama icin ayrica yuksek uyum gerekir."""
+    grid = np.zeros((80, 120), dtype=np.int16)
+    grid[:, 60] = 100
+    matcher = OccupancyMatcher(grid.ravel(), 120, 80, 0.05, 0.0, 0.0, 0.05)
+    wall = np.column_stack((np.full(20, 1.0), np.linspace(-1.0, 1.0, 20)))
+    unknown = np.column_stack((np.full(20, -1.5), np.linspace(-1.0, 1.0, 20)))
+    points = np.concatenate((wall, unknown))      # dogru pozda uyum %50
+    rules = SearchRules(min_match=0.25, jump_m=0.3, jump_min_match=0.55, min_gain=0.1)
+    near, is_near = find_better_pose(
+        matcher, points, (2.2, 2.0, 0.0), 0.0, [SearchWindow()], rules)
+    assert is_near and abs(near.x_m - 2.0) < 0.1
+    far, is_far = find_better_pose(
+        matcher, points, (2.45, 2.0, 0.0), 0.0, [SearchWindow()], rules)
+    assert not is_far and abs(far.x_m - 2.0) < 0.1
+    _, is_gain = find_better_pose(
+        matcher, points, (2.0, 2.0, 0.0), 0.5, [SearchWindow()], rules)
+    assert not is_gain

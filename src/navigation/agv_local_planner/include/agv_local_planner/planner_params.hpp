@@ -53,7 +53,10 @@ struct PlannerParams
   std::string field_mode_topic;        /**< agv_manager alan modu konusu (hiz tavani). */
   double collision_sim_time_s{0.0};    /**< Komutun costmap'e karsi denendigi sure [s]. */
   int collision_sim_steps{0};          /**< O suredeki ornek sayisi. */
-  double blocked_timeout_s{0.0};       /**< Yol bu kadar tikali kalirsa hata verilir [s]. */
+  double blocked_timeout_s{0.0};       /**< Ilerlemeden bu kadar tikali kalinirsa hata [s]. */
+  double idle_timeout_s{0.0};          /**< Bu kadar sure komut uretilemezse hata [s]. */
+  double progress_distance_m{0.0};     /**< Kilit sayaclarini sifirlayan yer degistirme [m]. */
+  double progress_angle_rad{0.0};      /**< Kilit sayaclarini sifirlayan donus [rad]. */
   /** Robot simdiden olumcul hucredeyse (poz kaymasi) costmap komutu engellemez. */
   bool escape_from_lethal{true};
   double transform_tolerance_s{0.0};   /**< TF bekleme suresi [s]. */

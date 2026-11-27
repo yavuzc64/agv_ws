@@ -16,13 +16,17 @@
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "agv_nav_core/breadcrumb.hpp"
 #include "agv_nav_core/geometry.hpp"
 #include "agv_nav_core/scan_conversion.hpp"
+#include "agv_nav_core/scan_shift.hpp"
 #include "agv_nav_msgs/action/recover.hpp"
+#include "agv_nav_msgs/msg/field_mode.hpp"
 #include "agv_nav_msgs/msg/motion_health.hpp"
 #include "agv_recovery/gate_pass.hpp"
 #include "agv_recovery/stuck_ladder.hpp"
@@ -35,6 +39,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
+#include "std_msgs/msg/float64.hpp"
 #include "tf2/LinearMath/Matrix3x3.h"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/exceptions.h"
@@ -63,7 +68,8 @@ constexpr uint8_t kLadderPrimitive = 255;  /**< Recover.Goal.primitive: merdiven
  * - REASON_RELOCALIZE: lokalizasyon kayboldu; sabit aciyla (bir adim) yavas yerinde donus,
  *   manager durunca konumu yeniden olcer.
  * - REASON_STUCK: takilma sinifina gore merdiven (StuckLadder, tasarim 6.4). R2 icin son
- *   gecilen yol (odom) iz tamponunda tutulur; manevra yokken surekli kaydedilir.
+ *   gecilen yol (odom) iz tamponunda tutulur; manevra yokken surekli kaydedilir. R1-R6 surerken
+ *   motor surucusunden daha sert rampa istenir ve her basamagin yer degistirmesi lidarla olculur.
  */
 class RecoveryNode : public nav2_util::LifecycleNode
 {
@@ -109,6 +115,7 @@ protected:
         last_health_ = health;
         last_health_time_ = now();
       });
+    createLadderInterfaces();
     cmd_pub_ = create_publisher<geometry_msgs::msg::Twist>(
       get_parameter("cmd_vel_out_topic").as_string(), rclcpp::QoS(1).reliable());
     action_server_ = rclcpp_action::create_server<Recover>(
@@ -124,6 +131,7 @@ protected:
   CallbackReturn on_activate(const rclcpp_lifecycle::State &) override
   {
     cmd_pub_->on_activate();
+    ramp_pub_->on_activate();
     is_active_ = true;
     timer_ = create_wall_timer(
       std::chrono::duration<double>(period_s_), std::bind(&RecoveryNode::onTimer, this));
@@ -138,6 +146,7 @@ protected:
     finishGoal(false, "dugum devre disi birakildi", true);
     timer_.reset();
     cmd_pub_->on_deactivate();
+    ramp_pub_->on_deactivate();
     destroyBond();
     return CallbackReturn::SUCCESS;
   }
@@ -149,7 +158,10 @@ protected:
     scan_sub_.reset();
     odom_sub_.reset();
     health_sub_.reset();
+    wheel_sub_.reset();
+    field_mode_sub_.reset();
     cmd_pub_.reset();
+    ramp_pub_.reset();
     tf_listener_.reset();
     tf_buffer_.reset();
     turn_around_.reset();
@@ -166,6 +178,30 @@ protected:
   }
 
 private:
+  /** Merdivenin teker odometrisi ve alan modu aboneliklerini ve rampa yayinini kurar. */
+  void createLadderInterfaces()
+  {
+    wheel_sub_ = create_subscription<nav_msgs::msg::Odometry>(
+      get_parameter("wheel_odom_topic").as_string(), rclcpp::SensorDataQoS(),
+      [this](nav_msgs::msg::Odometry::ConstSharedPtr odom) {
+        wheel_speed_mps_ = odom->twist.twist.linear.x;
+        wheel_time_ = now();
+      });
+    field_mode_sub_ = create_subscription<agv_nav_msgs::msg::FieldMode>(
+      get_parameter("field_mode_topic").as_string(), rclcpp::QoS(1).transient_local(),
+      [this](agv_nav_msgs::msg::FieldMode::ConstSharedPtr message) {
+        if (message->confirmed == agv_nav_msgs::msg::FieldMode::MODE_PIVOT) {
+          field_state_ = FieldState::PIVOT;
+        } else if (message->confirmed == agv_nav_msgs::msg::FieldMode::MODE_FAULT) {
+          field_state_ = FieldState::UNKNOWN;
+        } else {
+          field_state_ = FieldState::DRIVE;
+        }
+      });
+    ramp_pub_ = create_publisher<std_msgs::msg::Float64>(
+      get_parameter("ramp_override_topic").as_string(), rclcpp::QoS(1));
+  }
+
   /** Aciklamali ve aralikli double parametre tanimlar. */
   void declareDouble(
     const std::string & name, double default_value, const std::string & description,
@@ -308,6 +344,12 @@ private:
     declareDouble("backup_speed", 0.08, "R2 geri hiz [m/s]", 0.01, 0.5);
     declareDouble("backup_lookahead", 0.25, "R2 ileri bakis [m]", 0.05, 2.0);
     declareDouble("backup_tolerance", 0.05, "R2 iz sonuna kalinca biter [m]", 0.01, 0.5);
+    declareDouble(
+      "blocked_backup_distance", 0.2, "Yol tikaliyken R2 en uzun geri gelme [m]", 0.05, 0.5);
+    declareDouble(
+      "blocked_backup_max_curvature", 2.0, "Yol tikaliyken R2 en buyuk egrilik [1/m]", 0.0, 10.0);
+    declareDouble(
+      "blocked_align_rate", 0.5, "Yol tikaliyken R2 oncesi gelis yonune donus [rad/s]", 0.0, 1.5);
     declareDouble("release_distance", 0.10, "Kurtulma icin yer degistirme [m]", 0.01, 2.0);
     declareDouble("alarm_grace", 1.0, "Basamak basinda eski alarm yok sayilir [s]", 0.0, 10.0);
     declareDouble("weak_release_distance", 0.05, "R4 ve R6 kurtulma esigi [m]", 0.0, 2.0);
@@ -316,8 +358,9 @@ private:
     declareDouble("settle_time", 1.0, "R0 bekleme [s]", 0.0, 10.0);
     declareDouble("retry_speed", 0.08, "R1 hizi [m/s]", 0.0, 0.5);
     declareDouble("retry_time", 2.0, "R1 suresi [s]", 0.1, 10.0);
-    declareDouble("wiggle_rate", 0.3, "R3 pivot hizi [rad/s]", 0.05, 2.0);
-    declareDouble("wiggle_angle_deg", 10.0, "R3 salinim genligi [derece]", 1.0, 45.0);
+    declareDouble("wiggle_speed", 0.15, "R3 salinim sirasinda ileri hiz [m/s]", 0.05, 0.5);
+    declareDouble("wiggle_rate", 0.6, "R3 donme hizi [rad/s]", 0.05, 2.0);
+    declareDouble("wiggle_segment", 0.8, "R3 bir yone donus dilimi [s]", 0.1, 3.0);
     declare_parameter("wiggle_cycles", 2);
     declareDouble("rock_speed", 0.12, "R4 son tur darbe hizi [m/s]", 0.01, 0.5);
     declareDouble("rock_min_speed", 0.4, "R4 darbelerinin taban hizi [m/s]", 0.0, 0.5);
@@ -332,6 +375,15 @@ private:
     declareDouble("wheel_test_speed", 0.1, "R6 tek teker cevre hizi [m/s]", 0.01, 0.5);
     declareDouble("wheel_test_pulse", 0.8, "R6 bir tekerin darbe suresi [s]", 0.1, 5.0);
     declareDouble("wheel_test_drive", 1.5, "R6 cekisli tekerle cikis suresi [s]", 0.1, 10.0);
+    declareDouble("field_wait_max", 3.0, "Alan modu icin basamak suresinin bekletilmesi [s]", 0.0,
+      10.0);
+    declareDouble("pivot_linear_threshold", 0.05, "Bunun alti yerinde donus; monitorle ayni [m/s]",
+      0.0, 0.5);
+    declareDouble("ramp_override", 0.0, "R1-R6 icin surucu ivmesi ve freni [m/s^2]; 0 = istenmez",
+      0.0, 5.0);
+    declareText("ramp_override_topic", "/ramp_override", "Motor surucusunun gecici rampa konusu");
+    declareText("wheel_odom_topic", "/wheel_odom", "R2 yol siniri icin teker odometrisi");
+    declareText("field_mode_topic", "/agv_manager/field_mode", "Onayli Hokuyo alan modu");
   }
 
   /** Takilma merdiveni ayarlarini okur; iz genisligi yoksa (robot.yaml) hata verir. */
@@ -342,8 +394,9 @@ private:
     primitive.settle_time_s = get_parameter("settle_time").as_double();
     primitive.retry_speed_mps = get_parameter("retry_speed").as_double();
     primitive.retry_time_s = get_parameter("retry_time").as_double();
+    primitive.wiggle_speed_mps = get_parameter("wiggle_speed").as_double();
     primitive.wiggle_rate_rad_s = get_parameter("wiggle_rate").as_double();
-    primitive.wiggle_angle_rad = get_parameter("wiggle_angle_deg").as_double() * kDegreesToRad;
+    primitive.wiggle_segment_s = get_parameter("wiggle_segment").as_double();
     primitive.wiggle_cycles = static_cast<int>(get_parameter("wiggle_cycles").as_int());
     primitive.rock_speed_mps = get_parameter("rock_speed").as_double();
     primitive.rock_min_speed_mps = get_parameter("rock_min_speed").as_double();
@@ -373,6 +426,9 @@ private:
     params.burst_detection_delay_s = get_parameter("burst_detection_delay").as_double();
     params.burst_decel_mps2 = get_parameter("burst_decel").as_double();
     params.burst_margin_m = get_parameter("burst_margin").as_double();
+    params.field_wait_max_s = get_parameter("field_wait_max").as_double();
+    params.pivot_linear_threshold_mps = get_parameter("pivot_linear_threshold").as_double();
+    ramp_override_mps2_ = get_parameter("ramp_override").as_double();
     ladder_params_ = params;
     breadcrumb_ = std::make_unique<agv_nav_core::Breadcrumb>(
       get_parameter("breadcrumb_length").as_double(),
@@ -463,9 +519,7 @@ private:
         return;
       }
       if (!ladder_) {
-        ladder_ = std::make_unique<StuckLadder>(
-          ladder_params_, goal->classification,
-          breadcrumb_->buildReversedTrail(ladder_params_.backup_distance_m));
+        startFullLadder(*goal);
       }
       last_primitive_ = Recover::Result::PRIMITIVE_R0_STOP;
       last_step_time_ = now();
@@ -566,6 +620,30 @@ private:
     if (step.is_finished) {
       finishGoal(step.succeeded, step.message, false);
     }
+  }
+
+  /** Takilma sinifinin merdivenini kurar; hedefin R2 hakki yoksa R2'yi cikarir. */
+  void startFullLadder(const Recover::Goal & goal)
+  {
+    auto steps = agv_nav_core::selectLadder(goal.classification, ladder_params_.burst_enabled);
+    if (!goal.allow_backtrack) {
+      steps.erase(
+        std::remove(steps.begin(), steps.end(), agv_nav_core::Primitive::R2_BACKTRACK),
+        steps.end());
+    }
+    LadderParams params = ladder_params_;
+    if (goal.classification & agv_nav_core::kPathBlockedBit) {
+      // Yasak bolgeden ayrilmak icin birkac cm yeter: geri gidis kisa ve donusu sinirlidir.
+      params.backup_distance_m = get_parameter("blocked_backup_distance").as_double();
+      params.backup_max_curvature_per_m =
+        get_parameter("blocked_backup_max_curvature").as_double();
+      params.backup_align_rate_rad_s = get_parameter("blocked_align_rate").as_double();
+      if (params.weak_release_distance_m > 0.0) {
+        params.release_distance_m = params.weak_release_distance_m;
+      }
+    }
+    const auto trail = breadcrumb_->buildReversedTrail(params.backup_distance_m);
+    ladder_ = std::make_unique<StuckLadder>(params, std::move(steps), trail);
   }
 
   /**
@@ -690,16 +768,25 @@ private:
     LadderInput input;
     input.pose = readPose();
     input.yaw_rate_rad_s = last_odom_->twist.twist.angular.z;
-    input.is_stuck_alarm = health_fresh && last_health_->classification != 0;
+    // Tek teker ve egim alarmi manevrayi basarisiz saydirmaz: yay cizerken ve esikte normaldir.
+    input.is_stuck_alarm = health_fresh && (last_health_->classification &
+      (agv_nav_core::kStallBit | agv_nav_core::kSlipBothBit)) != 0;
     input.front_free_m = readFrontFreeDistance();
     input.dt_s = dt_s;
+    if (wheel_time_.nanoseconds() > 0 && (stamp - wheel_time_).seconds() < health_timeout_s_) {
+      input.wheel_speed_mps = wheel_speed_mps_;
+    }
+    input.field_state = field_state_;
+    input.measure_lidar_distance = [this]() {return measureLidarDistance();};
     const LadderStep step = ladder_->update(input);
     last_primitive_ = static_cast<uint8_t>(step.primitive);
-    used_backtrack_ =
-      used_backtrack_ || step.primitive == agv_nav_core::Primitive::R2_BACKTRACK;
+    used_backtrack_ = used_backtrack_ ||
+      (step.primitive == agv_nav_core::Primitive::R2_BACKTRACK && step.command.linear_mps < 0.0);
     if (step.started_step) {
+      captureShiftReference();
       RCLCPP_INFO(get_logger(), "basamak: %s (deneme %d)", step.message.c_str(), step.attempt);
     }
+    requestRamp(step);
     publishCommand(step.command);
     auto feedback = std::make_shared<Recover::Feedback>();
     feedback->primitive = last_primitive_;
@@ -708,16 +795,80 @@ private:
     feedback->turned_rad = static_cast<float>(step.turned_rad);
     active_goal_->publish_feedback(feedback);
     if (step.is_finished) {
-      // Geri izlemeden sonra iz tuketilmistir; diger manevralarda hareket de ize eklenir.
-      if (used_backtrack_) {
-        breadcrumb_->clear();
-      }
-      const bool is_plain_end = is_single_primitive_ && !step.freed;
-      finishGoal(
-        step.freed,
-        is_plain_end ? "manevra tamamlandi; yer degistirme ile kurtulma dogrulanamadi" :
-        step.message, false);
+      finishLadder(step);
     }
+  }
+
+  /** Merdiven bitince izi duzenler ve sonucu (varsa lidar olcumuyle) yayinlar. */
+  void finishLadder(const LadderStep & step)
+  {
+    // Geri izlemeden sonra iz tuketilmistir; diger manevralarda hareket de ize eklenir.
+    if (used_backtrack_) {
+      breadcrumb_->clear();
+    }
+    const bool is_plain_end = is_single_primitive_ && !step.freed;
+    std::string message =
+      is_plain_end ? "manevra tamamlandi; yer degistirme ile kurtulma dogrulanamadi" :
+      step.message;
+    if (step.lidar_distance_m) {
+      const int moved_cm = static_cast<int>(std::lround(*step.lidar_distance_m * 100.0));
+      message += " (lidar " + std::to_string(moved_cm) + " cm)";
+    }
+    finishGoal(step.freed, message, false);
+  }
+
+  /** R1-R6 surerken motor surucusunden gecici olarak daha sert rampa ister. */
+  void requestRamp(const LadderStep & step)
+  {
+    const bool is_moving_step = !step.is_finished &&
+      step.primitive != agv_nav_core::Primitive::R0_STOP;
+    if (ramp_override_mps2_ <= 0.0 || !is_moving_step) {
+      return;
+    }
+    std_msgs::msg::Float64 message;
+    message.data = ramp_override_mps2_;
+    ramp_pub_->publish(message);
+  }
+
+  /** Son tarama tazeyse true. */
+  bool isScanFresh()
+  {
+    return last_scan_ &&
+           (now() - rclcpp::Time(last_scan_->header.stamp)).seconds() < gate_scan_timeout_s_;
+  }
+
+  /** Basamak basindaki taramayi lidar yer degistirme olcumu icin saklar. */
+  void captureShiftReference()
+  {
+    shift_reference_.reset();
+    if (!isScanFresh()) {
+      return;
+    }
+    const auto points = readPoints();
+    if (!has_transform_) {
+      return;
+    }
+    shift_reference_ = ShiftReference{
+      agv_nav_core::buildRangeProfile(points, {transform_.x_m, transform_.y_m}, shift_params_),
+      readYaw(), rclcpp::Time(last_scan_->header.stamp)};
+  }
+
+  /** Basamak basindan beri lidarla olculen yer degistirme [m]; olculemezse deger yoktur. */
+  std::optional<double> measureLidarDistance()
+  {
+    if (!shift_reference_ || !isScanFresh() ||
+      rclcpp::Time(last_scan_->header.stamp) == shift_reference_->stamp)
+    {
+      return std::nullopt;
+    }
+    const double turn_rad = std::remainder(readYaw() - shift_reference_->yaw_rad, 2.0 * M_PI);
+    const auto shift = agv_nav_core::estimateScanShift(
+      readPoints(), {transform_.x_m, transform_.y_m}, shift_reference_->profile, turn_rad,
+      agv_nav_core::ScanShiftSearch(), shift_params_);
+    if (!shift) {
+      return std::nullopt;
+    }
+    return std::hypot(shift->x_m, shift->y_m);
   }
 
   /** Onde govde koridorunda (yanlardan pay kadar genis) en yakin noktaya mesafe [m]. */
@@ -746,6 +897,7 @@ private:
     result->freed = freed;
     result->last_primitive = last_primitive_;
     result->message = message;
+    result->used_backtrack = used_backtrack_;
     if (canceled) {
       active_goal_->canceled(result);
     } else if (freed && !abort_only) {
@@ -825,6 +977,23 @@ private:
     return has_transform_;
   }
 
+  /** Bir basamagin basindaki tarama. */
+  struct ShiftReference
+  {
+    agv_nav_core::RangeProfile profile;  /**< Aci kutularina dizilmis tarama. */
+    double yaw_rad{0.0};                 /**< O anki yon [rad]. */
+    rclcpp::Time stamp;                  /**< Tarama ani. */
+  };
+
+  std::optional<ShiftReference> shift_reference_;            /**< Suren basamagin referansi. */
+  agv_nav_core::ScanShiftParams shift_params_;               /**< Tarama karsilastirma esikleri. */
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr wheel_sub_;  /**< Teker odom. */
+  rclcpp::Subscription<agv_nav_msgs::msg::FieldMode>::SharedPtr field_mode_sub_;  /**< Alan. */
+  rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::Float64>::SharedPtr ramp_pub_;
+  FieldState field_state_{FieldState::UNKNOWN};              /**< Onayli alan modu. */
+  double wheel_speed_mps_{0.0};                              /**< Son teker ileri hizi. */
+  rclcpp::Time wheel_time_{0, 0, RCL_ROS_TIME};              /**< Son teker odometrisi ani. */
+  double ramp_override_mps2_{0.0};                           /**< Istenen gecici rampa. */
   std::shared_ptr<tf2_ros::Buffer> tf_buffer_;               /**< TF tamponu. */
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;  /**< TF dinleyicisi. */
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr scan_sub_;  /**< Tarama. */

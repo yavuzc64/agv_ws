@@ -14,35 +14,41 @@
 
 """motion_health olcumlerinden iki karar (ROS'suz): gorev kesilsin mi, teker hizi tutulsun mu.
 
-CUSUM alarmi fark bittikten sonra bir sure daha kalabildigi icin iki kararda da anlik artiga
-bakilir. Cevre referansli artik (slip) onden yaklasan bir cisimde negatife duser; yalniz pozitif
-olani (teker cevreden hizli) patinaj sayilir.
+Gorevi kesme karari lidarla olculen ilerlemeye dayanir (saha 2026-11-25): teker ve jiroskop farki
+tek teker esige cikinca da buyur. r_slip = teker hizi - taramadan olculen hizdir; teker hizina
+orani robotun ne kadarinin ilerlemedigini gosterir. CUSUM alarmi fark bittikten sonra bir sure
+daha kalabildigi icin anlik artiga bakilir.
 """
 
 from collections import deque
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 CLASS_STALL = 1       # agv_nav_msgs/MotionHealth CLASS_* ile ayni
 CLASS_SLIP_ONE = 2
 CLASS_SLIP_BOTH = 4
+CLASS_PATH_BLOCKED = 16  # controller yol bulamiyor; motion_health uretmez, agv_manager bildirir
 MAX_STEP_S = 0.2      # iki ornek arasinda alarma sayilan en uzun sure
 
 
 @dataclass
 class HealthSample:
-    """Bir motion_health mesajinin kararda kullanilan alanlari.
+    """Bir motion_health mesajinin ve teker hizinin kararda kullanilan alanlari.
 
     Attributes:
         classification: Sinif bit maskesi.
         r_stall: Komut - teker hizi farki [m/s].
         r_yaw: Teker - jiroskop donme hizi farki [rad/s].
         r_slip: Teker - cevre hizi farki [m/s].
+        ref_valid: Tarama olcumu (r_slip) gecerli mi.
+        wheel_mps: Teker odometrisinin ileri hizi [m/s].
     """
 
     classification: int = 0
     r_stall: float = 0.0
     r_yaw: float = 0.0
     r_slip: float = 0.0
+    ref_valid: bool = False
+    wheel_mps: float = 0.0
 
 
 def is_wheel_untrusted(sample: HealthSample, linear_min: float, yaw_min: float) -> bool:
@@ -62,32 +68,99 @@ def is_wheel_untrusted(sample: HealthSample, linear_min: float, yaw_min: float) 
                 or (cls & CLASS_SLIP_BOTH and sample.r_slip > linear_min))
 
 
-class StuckConfirmer:
-    """Takilma ya da patinaj son window_s icinde toplam confirm_s surerse bir kez onaylar.
+@dataclass(frozen=True)
+class StuckRules:
+    """Takilma onayinin esikleri.
 
-    Kesintisizlik aranmaz: tarama olcumu bir an gecersiz kalinca sayac sifirlanmamalidir.
+    Attributes:
+        classes: Gorevi kesebilen siniflar: 1 takilma, 4 lidarla olculen kosullar.
+        stall_linear_min: Takilmada anlamli komut - teker farki [m/s].
+        stall_confirm_s: Takilmanin pencerede toplanmasi gereken suresi [s].
+        stall_window_s: Takilma penceresi [s].
+        slip_ratio: Iki teker patinaji: r_slip / teker hizi en az.
+        slip_yaw_max: Iki teker sayilan en buyuk donme farki [rad/s]; ustu tek teker imzasi.
+        slip_confirm_s: Patinajin pencerede toplanmasi gereken suresi [s].
+        slip_window_s: Patinaj penceresi [s].
+        noprogress_ratio: Ilerleme yok: r_slip / teker hizi en az (donme farkina bakilmaz).
+        noprogress_confirm_s: Ilerlemesizligin pencerede toplanmasi gereken suresi [s].
+        noprogress_window_s: Ilerlemesizlik penceresi [s].
+        min_wheel_mps: Lidar kosullari icin en dusuk teker hizi [m/s].
     """
 
-    def __init__(self, classes: int, confirm_s: float, linear_min: float,
-                 yaw_min: float, window_s: float = 1.5) -> None:
+    classes: int = CLASS_STALL | CLASS_SLIP_BOTH
+    stall_linear_min: float = 0.08
+    stall_confirm_s: float = 0.6
+    stall_window_s: float = 1.5
+    slip_ratio: float = 0.6
+    slip_yaw_max: float = 0.2
+    slip_confirm_s: float = 1.0
+    slip_window_s: float = 2.0
+    noprogress_ratio: float = 0.8
+    noprogress_confirm_s: float = 2.5
+    noprogress_window_s: float = 4.0
+    min_wheel_mps: float = 0.15
+
+
+class _Evidence:
+    """Bir kosulun kayan pencerede toplanan suresi; kesintisizlik aranmaz."""
+
+    def __init__(self, confirm_s: float, window_s: float) -> None:
+        """Bos kanit penceresi kurar.
+
+        Args:
+            confirm_s: Onay icin toplanmasi gereken sure [s].
+            window_s: Kayan pencere [s].
+        """
+        self.confirm_s = confirm_s
+        self.window_s = max(window_s, confirm_s)
+        self.spans = deque()
+
+    def add(self, now_s: float, span_s: float, is_met: bool, is_flagged: bool = False) -> bool:
+        """Yeni adimi isler.
+
+        Args:
+            now_s: Tekduze saat [s].
+            span_s: Bu adimin suresi [s].
+            is_met: Kosul su an saglaniyor mu.
+            is_flagged: Adim ek isaretli mi (tek teker imzasi).
+
+        Returns:
+            Toplanan sure onay esigine ulastiysa True.
+        """
+        while self.spans and self.spans[0][0] <= now_s - self.window_s:
+            self.spans.popleft()
+        if not is_met:
+            return False
+        self.spans.append((now_s, span_s, is_flagged))
+        return sum(span for _, span, _ in self.spans) >= self.confirm_s - 1e-6
+
+    def is_mostly_flagged(self) -> bool:
+        """Toplanan surenin yarisindan fazlasi isaretli mi."""
+        total = sum(span for _, span, _ in self.spans)
+        return sum(span for _, span, flag in self.spans if flag) > total / 2.0
+
+
+class StuckConfirmer:
+    """Uc kosuldan biri onaylaninca takilma sinifini bir kez dondurur.
+
+    Takilma: teker komutu izlemiyor. Iki teker patinaji: tekerler esit donuyor ama tarama
+    ilerleme gormuyor. Ilerleme yok: donme farki ne olursa olsun daha uzun sure ilerleme yok;
+    cogunlukla donme farkliysa tek teker sinifi verilir.
+    """
+
+    def __init__(self, rules: StuckRules) -> None:
         """Onaylayiciyi kurar.
 
         Args:
-            classes: Gorevi kesebilen sinif bitleri.
-            confirm_s: Pencerede toplanmasi gereken alarm suresi [s].
-            linear_min: Anlamli sayilan dogrusal artik [m/s].
-            yaw_min: Anlamli sayilan donme artigi [rad/s].
-            window_s: Alarm suresinin toplandigi kayan pencere [s].
+            rules: Esikler.
         """
-        self.yaw_min = yaw_min
-        self.classes = classes
-        self.confirm_s = confirm_s
-        self.window_s = max(window_s, confirm_s)
-        self.linear_min = linear_min
-        self._spans = deque()
+        self.rules = rules
+        self._stall = _Evidence(rules.stall_confirm_s, rules.stall_window_s)
+        self._slip = _Evidence(rules.slip_confirm_s, rules.slip_window_s)
+        self._noprogress = _Evidence(rules.noprogress_confirm_s, rules.noprogress_window_s)
         self._last_s = None
 
-    def step(self, now_s: float, sample: HealthSample) -> bool:
+    def step(self, now_s: float, sample: HealthSample) -> int:
         """Yeni olcumu isler.
 
         Args:
@@ -95,22 +168,37 @@ class StuckConfirmer:
             sample: Son olcum (bayatsa bos olcum verilir).
 
         Returns:
-            Takilma bu adimda onaylandiysa True; sayac sifirlanir.
+            Takilma bu adimda onaylandiysa sinifi (1, 2 ya da 4), yoksa 0; onaydan sonra
+            sayaclar sifirlanir.
         """
         previous_s, self._last_s = self._last_s, now_s
-        while self._spans and self._spans[0][0] <= now_s - self.window_s:
-            self._spans.popleft()
-        active = replace(sample, classification=sample.classification & self.classes)
-        if not is_wheel_untrusted(active, self.linear_min, self.yaw_min):
-            return False
         span_s = 0.0 if previous_s is None else min(now_s - previous_s, MAX_STEP_S)
-        self._spans.append((now_s, span_s))
-        if sum(span for _, span in self._spans) < self.confirm_s - 1e-6:
-            return False
+        rules = self.rules
+        is_stall = bool(rules.classes & sample.classification & CLASS_STALL
+                        and sample.r_stall > rules.stall_linear_min)
+        is_measured = bool(rules.classes & CLASS_SLIP_BOTH and sample.ref_valid
+                           and sample.wheel_mps > rules.min_wheel_mps)
+        is_one_wheel = abs(sample.r_yaw) >= rules.slip_yaw_max
+        is_slip = (is_measured and not is_one_wheel
+                   and sample.r_slip >= rules.slip_ratio * sample.wheel_mps)
+        is_still = is_measured and sample.r_slip >= rules.noprogress_ratio * sample.wheel_mps
+        stalled = self._stall.add(now_s, span_s, is_stall)
+        slipping = self._slip.add(now_s, span_s, is_slip)
+        still = self._noprogress.add(now_s, span_s, is_still, is_one_wheel)
+        if stalled:
+            confirmed = CLASS_STALL
+        elif slipping:
+            confirmed = CLASS_SLIP_BOTH
+        elif still:
+            is_single = self._noprogress.is_mostly_flagged()
+            confirmed = CLASS_SLIP_ONE if is_single else CLASS_SLIP_BOTH
+        else:
+            return 0
         self.reset()
-        return True
+        return confirmed
 
     def reset(self) -> None:
-        """Surus durdugunda toplanan sureyi sifirlar."""
-        self._spans.clear()
+        """Surus durdugunda toplanan sureleri sifirlar."""
+        for evidence in (self._stall, self._slip, self._noprogress):
+            evidence.spans.clear()
         self._last_s = None

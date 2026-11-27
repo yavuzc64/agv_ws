@@ -10,6 +10,7 @@ HIZLI BAŞLANGIÇ
 
 ARAYÜZ (tamamı docs/API.md)
   /cmd_vel        geometry_msgs/Twist          girdi; 0.25 sn gelmezse araç anında durur
+  /ramp_override  std_msgs/Float64             girdi; geçici doğrusal ivme [m/s^2], en fazla 2.0
   /wheel_odom, /tf  nav_msgs/Odometry, odom->base_link   çıktı, 50 Hz
   /joint_states   sensor_msgs/JointState       çıktı, tekerlek açıları
   /diagnostics    diagnostic_msgs              çıktı, hata bayrakları, voltaj, akım, sıcaklık

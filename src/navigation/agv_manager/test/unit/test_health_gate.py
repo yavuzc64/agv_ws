@@ -14,7 +14,8 @@
 
 """motion_health karar kurallarinin birim testleri."""
 
-from agv_manager.core.health_gate import HealthSample, is_wheel_untrusted, StuckConfirmer
+from agv_manager.core.health_gate import (
+    HealthSample, is_wheel_untrusted, StuckConfirmer, StuckRules)
 
 
 def test_wheel_untrusted_needs_class_and_current_residual() -> None:
@@ -28,28 +29,55 @@ def test_wheel_untrusted_needs_class_and_current_residual() -> None:
     assert not is_wheel_untrusted(HealthSample(0, r_slip=0.5), 0.08, 0.08)
 
 
-def _run(confirmer: StuckConfirmer, pattern: str) -> list:
-    """Her karakter 0.1 s: x patinaj, . temiz; onay anlarinin sirasini dondurur."""
-    slipping = HealthSample(4, r_slip=0.2)
-    return [index for index, mark in enumerate(pattern)
-            if confirmer.step(0.1 * index, slipping if mark == 'x' else HealthSample())]
+STALL = HealthSample(1, r_stall=0.3)
+BOTH = HealthSample(0, r_yaw=0.05, r_slip=0.3, ref_valid=True, wheel_mps=0.4)
+ONE = HealthSample(2, r_yaw=0.5, r_slip=0.38, ref_valid=True, wheel_mps=0.4)
 
 
-def test_confirmer_adds_up_interrupted_alarm_inside_window() -> None:
-    """Kesintili alarm pencere icinde toplanir; onaydan sonra sayac sifirlanir."""
-    assert _run(StuckConfirmer(5, 0.6, 0.08, 0.08, 1.5), '.xxx..xxx.') == [8]
-    assert _run(StuckConfirmer(5, 0.6, 0.08, 0.08, 1.5), '.xxxxxxxx') == [6]
+def _run(samples: dict, pattern: str, rules: StuckRules = StuckRules()) -> list:
+    """Her karakter 0.1 s; (sira, sinif) olarak onay anlarini dondurur."""
+    confirmer = StuckConfirmer(rules)
+    confirmed = []
+    for index, mark in enumerate(pattern):
+        result = confirmer.step(0.1 * index, samples.get(mark, HealthSample()))
+        if result:
+            confirmed.append((index, result))
+    return confirmed
 
 
-def test_confirmer_forgets_alarm_older_than_window() -> None:
-    """Seyrek kisa alarmlar birikmez."""
-    pattern = ('.xx' + '.' * 15) * 4
-    assert _run(StuckConfirmer(5, 0.6, 0.08, 0.08, 1.5), pattern) == []
+def test_stall_adds_up_interrupted_alarm_inside_window() -> None:
+    """Kesintili takilma pencere icinde toplanir; onaydan sonra sayac sifirlanir."""
+    assert _run({'x': STALL}, '.xxx..xxx.') == [(8, 1)]
+    assert _run({'x': STALL}, '.xxxxxxxx') == [(6, 1)]
+    assert _run({'x': STALL}, ('.xx' + '.' * 15) * 4) == []
 
 
-def test_confirmer_ignores_single_wheel_class_by_default() -> None:
-    """Tek teker sinifi varsayilan maskede gorevi kesmez."""
-    confirmer = StuckConfirmer(5, 1.0, 0.08, 0.08)
-    one_wheel = HealthSample(2, r_yaw=0.5)
-    assert not confirmer.step(0.0, one_wheel)
-    assert not confirmer.step(5.0, one_wheel)
+def test_both_wheel_slip_needs_lidar_and_equal_wheels() -> None:
+    """Lidar ilerleme gormuyor ve donme farki kucukse 1 s sonra iki teker onaylanir."""
+    assert _run({'x': BOTH}, '.' + 'x' * 14) == [(10, 4)]
+    blind = HealthSample(4, r_slip=0.3, wheel_mps=0.4)
+    assert _run({'x': blind}, 'x' * 60) == []
+    moving = HealthSample(4, r_slip=0.2, ref_valid=True, wheel_mps=0.4)
+    assert _run({'x': moving}, 'x' * 60) == []
+    slow = HealthSample(4, r_slip=0.1, ref_valid=True, wheel_mps=0.1)
+    assert _run({'x': slow}, 'x' * 60) == []
+
+
+def test_one_wheel_over_bump_does_not_trigger_while_robot_advances() -> None:
+    """Tek teker esige cikinca donme farki buyur; robot ilerliyorsa gorev kesilmez."""
+    bump = HealthSample(6, r_yaw=0.5, r_slip=0.2, ref_valid=True, wheel_mps=0.4)
+    assert _run({'x': bump}, 'x' * 60) == []
+
+
+def test_no_progress_with_one_wheel_signature_takes_longer() -> None:
+    """Donme farki buyukken ilerleme hic yoksa 2.5 s sonra tek teker sinifi verilir."""
+    assert _run({'x': ONE}, '.' + 'x' * 30) == [(25, 2)]
+    equal = HealthSample(0, r_yaw=0.0, r_slip=0.38, ref_valid=True, wheel_mps=0.4)
+    assert _run({'x': equal}, '.' + 'x' * 14) == [(10, 4)]
+
+
+def test_class_mask_disables_conditions() -> None:
+    """Maske disi kosul gorevi kesmez."""
+    only_stall = StuckRules(classes=1)
+    assert _run({'x': BOTH}, 'x' * 60, only_stall) == []
+    assert _run({'x': STALL}, 'x' * 60, StuckRules(classes=4)) == []

@@ -40,6 +40,7 @@ enum class Primitive : uint8_t
 constexpr uint8_t kStallBit = 1;
 constexpr uint8_t kSlipOneBit = 2;
 constexpr uint8_t kSlipBothBit = 4;
+constexpr uint8_t kPathBlockedBit = 16;  /**< Controller tikali; agv_manager bildirir. */
 
 /** Acik cevrim manevralarin ayarlari (tasarim 6.4, 6.6). */
 struct PrimitiveParams
@@ -47,9 +48,10 @@ struct PrimitiveParams
   double settle_time_s{0.0};        /**< R0 ve manevra aralari bekleme [s]. */
   double retry_speed_mps{0.0};      /**< R1 hizi [m/s]. */
   double retry_time_s{0.0};         /**< R1 suresi [s]. */
-  double wiggle_rate_rad_s{0.0};    /**< R3 pivot hizi [rad/s]. */
-  double wiggle_angle_rad{0.0};     /**< R3 salinim genligi [rad]. */
-  int wiggle_cycles{0};             /**< R3 salinim sayisi. */
+  double wiggle_speed_mps{0.0};     /**< R3 salinim sirasinda ileri hiz [m/s]. */
+  double wiggle_rate_rad_s{0.0};    /**< R3 donme hizi buyuklugu [rad/s]. */
+  double wiggle_segment_s{0.0};     /**< R3 bir yone donus dilimi [s]. */
+  int wiggle_cycles{0};             /**< R3 sag-sol tur sayisi. */
   double rock_speed_mps{0.0};       /**< R4 son turdaki darbe hizi [m/s]. */
   double rock_min_speed_mps{0.0};   /**< R4 darbelerinin taban hizi [m/s]; ilk tur da buna cikar. */
   double rock_pulse_time_s{0.0};    /**< R4 bir darbenin suresi [s]. */

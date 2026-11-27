@@ -17,6 +17,8 @@ gamepad_udp_sender → udp_teleop ─────── /cmd_vel_teleop ──�
 | `/cmd_vel_auto` | Twist | monitör → twist_mux | öncelik 10, zaman aşımı 0.3 s |
 | `/cmd_vel_teleop` | Twist | udp_teleop → twist_mux, agv_manager | öncelik 100, zaman aşımı 0.2 s; tazeyse mod MANUAL ve görev askıya alınır (`TASK_SUSPENDED`); konu `manual_resume_delay_s` susunca görev yeniden planlanıp sürer |
 | `/cmd_vel` | Twist | twist_mux → roboteq_driver, agv_motion_health | |
+| `/ramp_override` | std_msgs/Float64 | agv_recovery → roboteq_driver | R1-R6 sürerken geçici doğrusal ivme ve fren [m/s²]; 0,3 s gelmezse sürücü normal rampaya döner, `ramp_override_max` (2,0) aşılmaz |
+| `/slow_cost_filter_info` | CostmapFilterInfo | slow_cost_filter_info_server | tip 0; `/speed_filter_mask`ı global ve dolaşma costmap'ine maliyet olarak verir (HARITA_YAYINLAMA.md) |
 
 Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 
@@ -41,9 +43,9 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 
 | Konu / TF | Tip | Kaynak | Kullanan |
 |---|---|---|---|
-| `/scan` | LaserScan | urg_node | AMCL, monitör, recovery, motion_health, manager (poz denetimi) |
+| `/scan` | LaserScan | urg_node | AMCL, monitör, recovery (basamak yer değiştirmesi dahil), motion_health, manager (poz denetimi) |
 | `/odometry/filtered`, `odom → base_link` | Odometry, TF | EKF (`localization`) | monitör, recovery, controller_server |
-| `/wheel_odom` | Odometry | roboteq_driver | motion_health (ham teker; EKF değil); agv_manager: sürücü düğümü canlıyken susarsa motor gücü kesik (HELP, kırmızı, görev askıda) |
+| `/wheel_odom` | Odometry | roboteq_driver | motion_health (ham teker; EKF değil); agv_recovery (R2 yol sınırı); agv_manager (takılma kararında teker hızı); agv_manager: sürücü düğümü canlıyken susarsa motor gücü kesik (HELP, kırmızı, görev askıda) |
 | `/odom_offline` | Odometry | odom_fusion/imu_preprocess | EKF odom1; yalnız teker verisi 0.3 s kesikken sıfır hız, normalde yayın yok |
 | `/imu/yaw_rate`, `/camera/camera/imu` | | odom_fusion, RealSense | motion_health |
 | `map → odom` | TF | AMCL | costmap'ler |
@@ -60,7 +62,7 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | `navigate_to_pose` | nav2_msgs/NavigateToPose | agv_manager | dış sistemler |
 | `compute_path_to_pose` | nav2_msgs/ComputePathToPose | planner_server | agv_manager |
 | `follow_path` | nav2_msgs/FollowPath | controller_server | agv_manager (`controller_id`: FollowPath / ElevatorApproach) |
-| `/agv_recovery/recover` | agv_nav_msgs/Recover | agv_recovery | agv_manager; `REASON_GATE_PASS` (gate_from → gate_to, map çerçevesi, `gate_speed`): lidarla iki yan engelin ortasından düz geçiş, pivot yok (GATE görev durumu); `REASON_GATE_EXIT` (gate_from = robotun eksene izdüşümü, gate_to = çıkış ucu, `gate_reverse`): geçit içinde sorun olunca eksen boyunca ileri ya da geri kontrollü çıkış (`gate_exit_speed`); nedenler STUCK, BOXED_IN, RELOCALIZE (yavaş 90° dönüş adımı; manager durunca konumu yeniden ölçer); `primitive` 1-6 ile STUCK nedeninde yalnız o manevra çalışır (operatör), 255 = sınıfa göre merdiven |
+| `/agv_recovery/recover` | agv_nav_msgs/Recover | agv_recovery | agv_manager; `REASON_GATE_PASS` (gate_from → gate_to, map çerçevesi, `gate_speed`): lidarla iki yan engelin ortasından düz geçiş, pivot yok (GATE görev durumu); `REASON_GATE_EXIT` (gate_from = robotun eksene izdüşümü, gate_to = çıkış ucu, `gate_reverse`): geçit içinde sorun olunca eksen boyunca ileri ya da geri kontrollü çıkış (`gate_exit_speed`); nedenler STUCK, BOXED_IN, RELOCALIZE (yavaş 90° dönüş adımı; manager durunca konumu yeniden ölçer); `primitive` 1-6 ile STUCK nedeninde yalnız o manevra çalışır (operatör), 255 = sınıfa göre merdiven; `allow_backtrack` false ise merdivenden R2 çıkar (manager hedef başına bir kez izin verir), sonuçta `used_backtrack`; recovery `/agv_manager/field_mode`ı da okur (alan modu hazır olana kadar basamak süresi işlemez) |
 | `/request_nomotion_update` | std_srvs/Empty | AMCL | agv_manager: yeniden konumlanma başında |
 | `/detour/compute_path_to_pose` | nav2_msgs/ComputePathToPose | detour_planner (`detour.launch.py`) | agv_manager: engelden dolaşma yolu |
 | `/detour/detour_planner/change_state`, `/detour/global_costmap/clear_entirely_global_costmap` | lifecycle, temizleme | detour_planner | agv_manager: dolaşma için etkinleştir, temizle, kapat (lifecycle yöneticisi yok) |
@@ -97,4 +99,4 @@ Jazzy `controller_server` hata metnini (`error_msg`) doldurmaz ve `NoValidContro
 | `maps/nav/<map_id>/` | yayınlanmış harita paketi (harita, keepout, hız, adresler, geçitler); `docs/HARITA_YAYINLAMA.md` |
 | `description/config/robot.yaml` | gövde ölçüleri ve iz genişliği launch ile monitöre ve recovery'ye verilir |
 
-Lifecycle grupları (`navigation.launch.py`): `lifecycle_manager_localization` (map_server, amcl), `lifecycle_manager_filters` (maske sunucuları), `lifecycle_manager_navigation` (planner, controller, monitör, recovery). Navigasyon yöneticisi manager altında `navigation_autostart:=false` ile açılır.
+Lifecycle grupları (`navigation.launch.py`): `lifecycle_manager_localization` (map_server, amcl), `lifecycle_manager_filters` (maske ve filtre bilgi sunucuları, `slow_cost_filter_info_server` dahil), `lifecycle_manager_navigation` (planner, controller, monitör, recovery). Navigasyon yöneticisi manager altında `navigation_autostart:=false` ile açılır.

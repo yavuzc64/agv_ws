@@ -47,7 +47,10 @@ controller_server:
       debug_topic: "/agv_local_planner/debug"           # agv_nav_msgs/PlannerDebug
       collision_sim_time: 1.0       # [s]
       collision_sim_steps: 5
-      blocked_timeout: 2.0          # [s] yol bu kadar tikali kalirsa action hata verir, agv_manager yeniden planlar
+      blocked_timeout: 2.0          # [s] ilerlemeden bu kadar tikali kalinirsa action hata verir
+      idle_timeout: 5.0             # [s] TAHMIN; ilerlemeden bu kadar sifir komut kalirsa hata (sessiz kilit yok)
+      stall_progress_distance: 0.05 # [m] TAHMIN; bu kadar yer degistirme ya da donus sayaclari sifirlar
+      stall_progress_angle: 0.1     # [rad] TAHMIN
       escape_from_lethal: true      # robot olumcul hucrede gorunuyorsa (keepout + poz kaymasi) kilitlenme
       transform_tolerance: 0.2      # [s]
     # Asansore giris: esik boslugu dik aciyla, durmadan ve donmeden gecilir (tasarim 6.5); bu yuzden
@@ -92,6 +95,9 @@ controller_server:
       debug_topic: "/agv_local_planner/debug"           # agv_nav_msgs/PlannerDebug
       collision_sim_time: 1.0       # [s]
       collision_sim_steps: 5
-      blocked_timeout: 2.0          # [s] yol bu kadar tikali kalirsa action hata verir, agv_manager yeniden planlar
+      blocked_timeout: 2.0          # [s] ilerlemeden bu kadar tikali kalinirsa action hata verir
+      idle_timeout: 5.0             # [s] TAHMIN; ilerlemeden bu kadar sifir komut kalirsa hata (sessiz kilit yok)
+      stall_progress_distance: 0.05 # [m] TAHMIN; bu kadar yer degistirme ya da donus sayaclari sifirlar
+      stall_progress_angle: 0.1     # [rad] TAHMIN
       escape_from_lethal: true      # robot olumcul hucrede gorunuyorsa (keepout + poz kaymasi) kilitlenme
       transform_tolerance: 0.2      # [s]

@@ -31,12 +31,12 @@ const RECOVERY = [
   ['nomotion_update', 'AMCL hareketsiz güncelleme', false, 'Robot durarak AMCL’den yeni poz ister; zaman aşımı içinde poz gelmezse biter.'],
   ['clear_costmaps', 'Costmap’leri temizle', false, 'Global ve local costmap’teki eski engel izlerini siler.'],
   ['gate_exit', 'Geçitten çık (eksen boyunca)', true, 'Robot bir geçit bölgesindeyse yakın uca pivotsuz, düşük hızda ileri ya da geri çıkar.'],
-  ['r1_retry', 'R1 · Yumuşak yeniden deneme', true, 'Kısa ileri hamle (0,4 m/s). Bir kez çalışır.'],
-  ['r2_backtrack', 'R2 · İz üzerinden geri gel', true, 'Son sürülen yolu geri izler (iz yoksa hemen biter).'],
-  ['r3_wiggle', 'R3 · Caster hizalama salınımı', true, 'Küçük açılı salınım; tekerlek hizalaması için hazırlık adımıdır.'],
-  ['r4_rock', 'R4 · Sallama', true, 'İleri-geri kısa darbelerle robotu sallar.'],
+  ['r1_retry', 'R1 · Yumuşak yeniden deneme', true, 'İleri hamle (0,4 m/s, 1 s; yaklaşık 0,5 m). Bir kez çalışır.'],
+  ['r2_backtrack', 'R2 · İz üzerinden geri gel', true, 'Son sürülen yolu 0,25 m/s ile en fazla 0,5 m geri izler; arka kör (iz yoksa hemen biter).'],
+  ['r3_wiggle', 'R3 · İlerleyen salınım', true, 'İleri giderken sağa sola salınır, tekerleri sırayla iter; yaklaşık 0,5 m ilerler.'],
+  ['r4_rock', 'R4 · Sallama', true, '1 s ileri-geri darbeler (0,4 m/s), son darbe ileri; önde yaklaşık 0,5 m ister.'],
   ['r5_burst', 'R5 · Yüksek hızlı darbe', true, '0,4 m/s ileri darbe; önde yaklaşık 0,6 m boşluk ister. burst_enabled false iken reddedilir.'],
-  ['r6_wheel_test', 'R6 · Tek teker çekiş testi', true, 'Sol ve sağ tekere sırayla darbe verir, çekişli tekerle yay çizerek çıkar.'],
+  ['r6_wheel_test', 'R6 · Tek teker çekiş testi', true, 'Sol ve sağ tekere sırayla darbe verir (0,3 m/s), çekişli tekerle yay çizer; yaklaşık 0,4 m ilerler.'],
   ['r7_help', 'R7 · Yardım çağır (HELP)', false, 'Manager’ı HELP moduna alır: ışık, siren ve operatör onayı.'],
 ];
 

@@ -32,7 +32,7 @@ ARAYÜZ
 YAPI (agv_manager/)
   core/  supervisor (gruplar), nav_task_fsm (görev), system_fsm (mod), motor_power (e-stop),
          scan_match (tarama uyumu ve yerel arama), nav_startup,
-         pose_store (kat başına son poz). Hepsi ROS'suz ve birim testli.
+         health_gate (takılma), background (arka plan araması), pose_store (son poz). ROS'suz.
   nodes/ manager_node (ROS arayüzleri), process_runner (SIGINT, SIGTERM, SIGKILL)
 
 TESTLER
@@ -40,11 +40,13 @@ TESTLER
 
 KISITLAR
   Kol bağlantısı silahlıyken koparsa MANUAL ve askı sürer (udp_teleop LINK HOLD).
-  Lokalizasyon sağlığı eşikleri ve ışık renkleri TAHMİN; stuck_action_enabled false.
+  Takılma (stuck_*), lokalizasyon eşikleri ve ışık renkleri TAHMİN. Takılma kararı lidar ölçümüne
+  dayanır; düz koridorda yalnız "komut var, teker dönmüyor" koşulu çalışır.
   Kat şimdilik parametre (floor: "0"); asansör görevi yazılınca o güncelleyecek.
   Manager çökerse grupları da kapanır; autonomy.launch.py'yi yeniden başlatmak gerekir.
 
 AYRINTI
   docs/DAVRANIS.md                  modlar, kol, e-stop, lokalizasyon kaybı, açılış
   ../../../docs/CustomNav/PLAN.md   fazlar ve açık sorular
+  ../../../docs/CustomNav/KURTARMA_MERDIVENI.md   takılma koşulları ve manevralar
   ../../../docs/DECISION_LOG.md     K22, K23

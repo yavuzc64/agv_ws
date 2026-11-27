@@ -29,7 +29,9 @@ detour:
         resolution: 0.05
         track_unknown_space: true
         plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
-        filters: ["keepout_filter"]
+        # slow_cost_filter ana yigindaki yavas bolge maliyetidir; haritada hiz katmani yoksa bilgi
+        # sunucusu acilmaz ve filtre yalniz uyari basar.
+        filters: ["keepout_filter", "keepout_inflation", "slow_cost_filter"]
         static_layer:
           plugin: "nav2_costmap_2d::StaticLayer"
           map_topic: "/map"            # ana map_server; ikinci harita sunucusu yok
@@ -55,4 +57,12 @@ detour:
           plugin: "nav2_costmap_2d::KeepoutFilter"
           enabled: true
           filter_info_topic: "/keepout_costmap_filter_info"   # ana yiginin filtre bilgi sunucusu
+        keepout_inflation:             # ana yigindaki yasak bolge payi
+          plugin: "nav2_costmap_2d::InflationLayer"
+          inflation_radius: 0.70
+          cost_scaling_factor: 3.0
+        slow_cost_filter:
+          plugin: "nav2_costmap_2d::KeepoutFilter"
+          enabled: true
+          filter_info_topic: "/slow_cost_filter_info"
         always_send_full_costmap: true

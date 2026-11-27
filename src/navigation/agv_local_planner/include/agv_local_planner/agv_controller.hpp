@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "agv_local_planner/planner_params.hpp"
+#include "agv_local_planner/stall_guard.hpp"
 #include "agv_local_planner/zone_map.hpp"
 #include "agv_nav_core/path_handler.hpp"
 #include "agv_nav_core/speed_envelope.hpp"
@@ -93,6 +94,8 @@ private:
     const agv_nav_core::SpeedDecision & decision) const;
   agv_nav_core::Twist2D guardAgainstCostmap(
     const agv_nav_core::Twist2D & command, const StepContext & context);
+  void checkStall(const agv_nav_core::Twist2D & command, const StepContext & context);
+  std::string describeBlockage(const agv_nav_core::Pose2D & costmap_pose) const;
   bool isArcBlocked(
     const agv_nav_core::Twist2D & command, const agv_nav_core::Pose2D & costmap_pose) const;
   void updatePivotDirection(agv_nav_core::TrackingState state, const StepContext & context);
@@ -120,8 +123,8 @@ private:
   std::atomic<double> field_cap_mps_{0.0};
   rclcpp::Subscription<agv_nav_msgs::msg::FieldMode>::SharedPtr field_mode_sub_;  /**< Alan modu. */
   double control_period_s_{0.05};                   /**< Kontrol periyodu [s]. */
-  double blocked_elapsed_s_{0.0};                   /**< Yolun tikali kaldigi sure [s]. */
-  double free_elapsed_s_{0.0};                      /**< Komutun kesintisiz serbest suresi [s]. */
+  StallGuard stall_guard_;                          /**< Sessiz kilit denetimi. */
+  bool is_command_blocked_{false};                  /**< Son komut costmap yuzunden kesildi. */
   bool needs_reset_{true};                          /**< Yeni yolda durum sifirlanacak. */
   double pivot_stall_elapsed_s_{0.0};               /**< Pivota ragmen donmeme suresi [s]. */
   /** Zorlanan pivot yonu: 0 kisa yol, +1 sola, -1 saga (uzun yol). */

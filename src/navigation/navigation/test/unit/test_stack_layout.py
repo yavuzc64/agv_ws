@@ -90,7 +90,7 @@ def test_apply_layout_with_keepout_only() -> None:
     layout = select_components(ALL_REQUESTED, ALL_INSTALLED)
     result = apply_layout(PARAMS, layout, True, False)
     assert result['global_costmap']['global_costmap']['ros__parameters']['filters'] == [
-        'keepout_filter']
+        'keepout_filter', 'keepout_inflation']
     assert result['local_costmap']['local_costmap']['ros__parameters']['filters'] == [
         'keepout_filter']
     assert result['lifecycle_manager_filters']['ros__parameters']['node_names'] == KEEPOUT_NODES

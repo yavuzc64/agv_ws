@@ -564,3 +564,81 @@ def test_every_successful_maneuver_refines_localization_first() -> None:
         assert fsm.handle(Event.TICK, 6.0) == []
         fsm.handle(Event.LOC_OK, 6.5)
         assert fsm.handle(Event.TICK, 7.0) == [Action.REQUEST_PLAN]
+
+
+def test_new_goal_restores_backtrack_right() -> None:
+    """Geri gitme hakki hedef basina birdir; yeni hedefte yenilenir, askida korunur."""
+    fsm = _following()
+    assert not fsm.backtrack_used
+    fsm.backtrack_used = True
+    fsm.handle(Event.SUSPEND, 1.0)
+    fsm.handle(Event.RESUME, 2.0)
+    assert fsm.backtrack_used
+    fsm.handle(Event.GOAL, 3.0)
+    assert not fsm.backtrack_used
+
+
+def _blocked_config(**changes) -> TaskConfig:
+    """Kurtarmasi acik, bekleme suresiz ayarlar."""
+    return TaskConfig(recovery_available=True, retry_delay_s=0.0, **changes)
+
+
+def _follow_again(fsm: NavTaskFsm, now_s: float) -> None:
+    """RETRY durumundaki makineyi yeniden izlemeye getirir."""
+    fsm.handle(Event.TICK, now_s)
+    fsm.handle(Event.PLAN_OK, now_s)
+
+
+def test_path_blocked_replans_first_then_backs_off_then_calls_help() -> None:
+    """Tikanma: yeniden plan, yinelenince kisa geri cekilme, sonra yine tikaliysa yardim."""
+    fsm = _following(_blocked_config(max_retries=5))
+    assert fsm.handle(Event.PATH_BLOCKED, 1.0) == []
+    assert fsm.state is TaskState.RETRY and fsm.retry_count == 1
+    _follow_again(fsm, 2.0)
+    assert fsm.handle(Event.PATH_BLOCKED, 5.0) == [
+        Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
+    assert fsm.state is TaskState.RECOVER and fsm.is_path_blocked
+    fsm.backtrack_used = True                     # dugum kurtarma sonucundan yazar
+    fsm.handle(Event.RECOVER_OK, 8.0)
+    fsm.handle(Event.LOCALIZED, 9.0)
+    fsm.handle(Event.PLAN_OK, 9.5)
+    assert fsm.state is TaskState.FOLLOW
+    assert fsm.handle(Event.PATH_BLOCKED, 12.0) == []      # once bir yeniden plan
+    _follow_again(fsm, 13.0)
+    assert fsm.handle(Event.PATH_BLOCKED, 15.0) == [Action.CALL_HELP]
+    assert fsm.state is TaskState.FAILED
+
+
+def test_path_blocked_never_ends_silently() -> None:
+    """Seyrek tikanmalar (60 s ilerleme denetimi) da sinirlidir ve sonunda yardim cagrilir."""
+    fsm = _following(_blocked_config(max_retries=2))
+    now_s = 0.0
+    for _ in range(2):
+        now_s += 100.0
+        assert fsm.handle(Event.PATH_BLOCKED, now_s) == []
+        _follow_again(fsm, now_s + 1.0)
+    assert fsm.handle(Event.PATH_BLOCKED, now_s + 100.0) == [Action.CALL_HELP]
+    assert fsm.state is TaskState.FAILED
+
+
+def test_path_blocked_without_recovery_calls_help_and_works_while_blocked() -> None:
+    """Kurtarma dugumu yoksa yardim istenir; monitor beklemesinde gelen hata da ayni yoldadir."""
+    fsm = _following(TaskConfig(recovery_available=False, retry_delay_s=0.0))
+    fsm.handle(Event.MONITOR_STOPPED, 0.5)
+    fsm.handle(Event.PATH_BLOCKED, 1.0)
+    assert fsm.state is TaskState.RETRY
+    _follow_again(fsm, 2.0)
+    assert fsm.handle(Event.PATH_BLOCKED, 3.0) == [Action.CALL_HELP]
+
+
+def test_wheel_stuck_after_blocked_recovery_uses_wheel_class() -> None:
+    """Teker takilmasi merdiveni tikanma sinifini tasimaz."""
+    fsm = _following(_blocked_config(max_retries=5, check_localization=False))
+    fsm.handle(Event.PATH_BLOCKED, 1.0)
+    _follow_again(fsm, 2.0)
+    fsm.handle(Event.PATH_BLOCKED, 3.0)
+    fsm.handle(Event.RECOVER_OK, 4.0)
+    fsm.handle(Event.LOCALIZED, 5.0)
+    fsm.handle(Event.PLAN_OK, 6.0)
+    fsm.handle(Event.STUCK_DETECTED, 50.0)
+    assert fsm.state is TaskState.RECOVER and not fsm.is_path_blocked

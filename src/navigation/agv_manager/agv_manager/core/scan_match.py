@@ -263,6 +263,67 @@ def search_best_pose(matcher: OccupancyMatcher, points_base: np.ndarray, x_m: fl
                      y_m + float(offset_y[xy_index]), yaw_rad + float(yaw_offsets[yaw_index]))
 
 
+def required_match(distance_m: float, min_match: float, jump_m: float,
+                   jump_min_match: float) -> float:
+    """Bulunan pozun kabulu icin gereken uyum: uzaga atlama daha guclu kanit ister.
+
+    Args:
+        distance_m: Tahmine uzaklik [m].
+        min_match: Yakin duzeltme icin en az uyum.
+        jump_m: Bundan uzak duzeltme sicrama sayilir [m].
+        jump_min_match: Sicrama icin en az uyum.
+
+    Returns:
+        En az uyum orani.
+    """
+    return jump_min_match if distance_m > jump_m else min_match
+
+
+@dataclass(frozen=True)
+class SearchRules:
+    """Bulunan pozun kabul kosullari.
+
+    Attributes:
+        min_match: Konum dogru sayilan uyum.
+        jump_m: Bundan uzak duzeltme sicrama sayilir [m].
+        jump_min_match: Sicrama icin en az uyum.
+        min_gain: Mevcut pozun uyumuna gore en az kazanc.
+    """
+
+    min_match: float
+    jump_m: float
+    jump_min_match: float
+    min_gain: float
+
+
+def find_better_pose(matcher: OccupancyMatcher, points_base: np.ndarray, estimate: tuple,
+                     ratio: float, windows: list, rules: SearchRules) -> tuple:
+    """Pencereleri sirayla arar; kurallari saglayan ilk poz kabul edilir.
+
+    Args:
+        matcher: Harita eslestiricisi.
+        points_base: (N, 2) tarama noktalari base_link cercevesinde [m].
+        estimate: (x [m], y [m], yaw [rad]) tahmin (map).
+        ratio: Tahminin uyum orani.
+        windows: SearchWindow listesi, yakin once.
+        rules: Kabul kosullari.
+
+    Returns:
+        (son aranan pencerenin en iyi pozu, kabul edildi mi).
+    """
+    x_m, y_m, yaw_rad = estimate
+    best, is_better = PoseMatch(0.0, x_m, y_m, yaw_rad), False
+    for window in windows:
+        best = search_best_pose(matcher, points_base, x_m, y_m, yaw_rad, window)
+        needed = required_match(math.hypot(best.x_m - x_m, best.y_m - y_m), rules.min_match,
+                                rules.jump_m, rules.jump_min_match)
+        # Kazanc sarti, tahmin zaten iyiyken gurultuden kaynaklanan kucuk atlamalari onler.
+        is_better = best.ratio >= needed and best.ratio >= ratio + rules.min_gain
+        if is_better:
+            break
+    return best, is_better
+
+
 def scan_points_in_base(ranges, angle_min: float, angle_increment: float, range_min: float,
                         range_max: float, mount: LidarMount) -> np.ndarray:
     """Tarama (LaserScan) mesafelerini base_link duzleminde noktalara cevirir.

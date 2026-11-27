@@ -18,6 +18,7 @@
 #include <deque>
 #include <vector>
 
+#include "agv_nav_core/scan_shift.hpp"
 #include "agv_nav_core/types.hpp"
 
 namespace agv_motion_health
@@ -53,17 +54,16 @@ public:
   void invalidate();
 
 private:
-  /** Gecmiste tutulan bir tarama: lidar cevresinde aci kutularina dizilmis menziller. */
+  /** Gecmiste tutulan bir tarama. */
   struct Frame
   {
-    std::vector<double> ranges_m;  /**< Aci kutusu basina menzil; bos kutu 0. */
+    agv_nav_core::RangeProfile profile;  /**< Lidar cevresinde aci kutularina dizilmis menziller. */
     double stamp_s{0.0};           /**< Tarama ani [s]. */
     double travel_m{0.0};          /**< O ana kadarki teker yolu [m]. */
     double yaw_rad{0.0};           /**< O anki jiroskop acisi [rad]. */
   };
 
-  Frame makeFrame(
-    const std::vector<agv_nav_core::Point2D> & points, const agv_nav_core::Point2D & lidar) const;
+  agv_nav_core::ScanShiftParams shiftParams() const;
   bool computeError(
     const std::vector<agv_nav_core::Point2D> & points, const agv_nav_core::Point2D & lidar,
     const Frame & reference, double shift_m, double turn_rad, double & error_m) const;

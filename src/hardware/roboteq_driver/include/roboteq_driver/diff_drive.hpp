@@ -65,6 +65,16 @@ inline double rampToward(double current, double target, double dt, double accel,
   return current + std::copysign(step, diff);
 }
 
+/// Temporary ramp limit for short manoeuvres: while a request younger than timeout_s exists, the
+/// configured limit is raised to it, never lowered and never above max_override. A stale, absent or
+/// non-finite request leaves the configured limit, so a dead requester cannot keep the ramp raised.
+inline double boostedRamp(
+  double configured, double requested, double age_s, double timeout_s, double max_override)
+{
+  if (!(age_s <= timeout_s) || !std::isfinite(requested)) {return configured;}
+  return std::max(configured, std::min(requested, max_override));
+}
+
 struct OdomSnapshot
 {
   std::int64_t stamp_ns{0};

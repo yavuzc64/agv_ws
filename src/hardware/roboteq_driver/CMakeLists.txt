@@ -14,6 +14,7 @@ find_package(nav_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(diagnostic_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(Threads REQUIRED)
 
@@ -32,7 +33,7 @@ target_link_libraries(${PROJECT_NAME}_core PUBLIC Threads::Threads)
 add_executable(roboteq_node src/roboteq_node.cpp)
 target_link_libraries(roboteq_node ${PROJECT_NAME}_core)
 ament_target_dependencies(roboteq_node
-  rclcpp geometry_msgs nav_msgs sensor_msgs diagnostic_msgs std_srvs tf2_ros)
+  rclcpp geometry_msgs nav_msgs sensor_msgs diagnostic_msgs std_msgs std_srvs tf2_ros)
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME}_core

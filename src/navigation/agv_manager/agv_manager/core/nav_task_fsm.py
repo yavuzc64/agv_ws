@@ -52,6 +52,7 @@ class Event(Enum):
     MONITOR_STOPPED = 'monitor_stopped'
     MONITOR_CLEAR = 'monitor_clear'
     STUCK_DETECTED = 'stuck_detected'
+    PATH_BLOCKED = 'path_blocked'    # controller ilerleyemedigi icin hata verdi (sagliksiz durum)
     BOXED_IN = 'boxed_in'
     RECOVER_OK = 'recover_ok'
     RECOVER_FAILED = 'recover_failed'
@@ -192,6 +193,9 @@ class NavTaskFsm:
         self.in_gate_zone = False      # robot bir gecit bolgesinde (dugum her konumda yazar)
         self.gate_exit_count = 0
         self.stuck_recovery_count = 0
+        self.backtrack_used = False    # bu hedefte R2 calisti mi (bir kez; dugum yazar)
+        self.is_path_blocked = False   # suren takilma kurtarmasinin nedeni controller tikanmasi
+        self._last_blocked_s = float('-inf')
         self.is_check_pending = False  # basarili kurtarmadan sonra bekleyen konum kontrolu
         self._normal_since_s: Optional[float] = None
         self._last_stuck_s = float('-inf')
@@ -299,7 +303,9 @@ class NavTaskFsm:
         self.detour_count = 0
         self.gate_exit_count = 0
         self.stuck_recovery_count = 0
+        self.backtrack_used = False
         self._last_stuck_s = float('-inf')
+        self._last_blocked_s = float('-inf')
 
     def _on_gate_start(self, now_s: float) -> List[Action]:
         """Robot gecit girisindeyken planlamadan dogrudan gecit manevrasini baslatir.
@@ -492,12 +498,13 @@ class NavTaskFsm:
         self._enter(TaskState.FAILED, now_s, message)
         return [Action.CALL_HELP] if needs_help else []
 
-    def _retry(self, now_s: float, message: str) -> List[Action]:
+    def _retry(self, now_s: float, message: str, needs_help: bool = False) -> List[Action]:
         """Yeniden plan sayacini artirir; sinir asildiysa gorevi bitirir.
 
         Args:
             now_s: Tekduze saat [s].
             message: Yeniden planin nedeni.
+            needs_help: Sinir asilinca operator yardimi istenir.
 
         Returns:
             Eylemler: konum kontrolu acik ise CHECK_LOCALIZATION; plan istegi bekleme dolunca
@@ -505,7 +512,7 @@ class NavTaskFsm:
         """
         self.retry_count += 1
         if self.retry_count > self.config.max_retries:
-            return self._fail(now_s, f'{message}; yeniden plan siniri asildi', needs_help=False)
+            return self._fail(now_s, f'{message}; yeniden plan siniri asildi', needs_help)
         self._enter(TaskState.RETRY, now_s, message)
         self.is_localization_checked = not self.config.check_localization
         if not self.is_localization_checked:
@@ -578,6 +585,8 @@ class NavTaskFsm:
             return self._on_follow_done(now_s)
         if event is Event.FOLLOW_FAILED:
             return self._retry(now_s, 'controller hata verdi')
+        if event is Event.PATH_BLOCKED:
+            return self._on_path_blocked(now_s)
         if event is Event.MONITOR_STOPPED:
             self.is_detour_requested = False
             self._enter(TaskState.BLOCKED, now_s, 'engel: monitor durdurdu')
@@ -684,8 +693,43 @@ class NavTaskFsm:
                 now_s, 'takilma: kurtarma siniri asildi', needs_help=True)
         self.stuck_recovery_count += 1
         self.recover_reason = RecoverReason.STUCK
+        self.is_path_blocked = False
         self._enter(TaskState.RECOVER, now_s, 'takilma: kurtarma manevrasi')
         return [Action.CANCEL_FOLLOW, Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
+
+    def _on_path_blocked(self, now_s: float) -> List[Action]:
+        """Yol tikanmasini isler: once yeniden plan, yinelenirse kisa geri cekilme.
+
+        Controller geri gitmez; geri hareket yalniz kurtarmadadir ve hedef basina bir kezdir. Her
+        dal bir sayaci tuketir ya da gorevi yardim cagrisiyla bitirir: sessiz kilit kalmaz.
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        if self.config.hold_on_stuck:
+            return self._on_hold(now_s, 'yol tikali (kurtarma testi)')
+        is_repeated = now_s - self._last_blocked_s <= self.config.stuck_window_s
+        self._last_blocked_s = now_s
+        if not is_repeated:
+            return self._retry(now_s, 'yol tikali: yeniden plan', needs_help=True)
+        if not self.config.recovery_available:
+            return self._fail(now_s, 'yol tikali: kurtarma dugumu yok', needs_help=True)
+        exit_actions = self._start_gate_exit(now_s, 'yol tikali')
+        if exit_actions is not None:
+            return exit_actions
+        if self.backtrack_used or self.stuck_recovery_count >= self.config.max_stuck_recoveries:
+            return self._fail(
+                now_s, 'yol tikali: geri cekilme hakki kalmadi', needs_help=True)
+        self.stuck_recovery_count += 1
+        self.recover_reason = RecoverReason.STUCK
+        self.is_path_blocked = True
+        # Manevradan sonraki ilk tikanma yeniden planla karsilanir.
+        self._last_blocked_s = float('-inf')
+        self._enter(TaskState.RECOVER, now_s, 'yol tikali: kisa geri cekilme')
+        return [Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
 
     def _on_boxed_in(self, now_s: float) -> List[Action]:
         """Kose kilidi: yerel planlayici iki engel arasinda pivot salinimi bildirdi.
@@ -733,6 +777,8 @@ class NavTaskFsm:
             return self._on_follow_done(now_s)
         if event is Event.FOLLOW_FAILED:
             return self._retry(now_s, 'controller hata verdi')
+        if event is Event.PATH_BLOCKED:
+            return self._on_path_blocked(now_s)
         if event is Event.BOXED_IN:
             return self._on_boxed_in(now_s)
         if event is Event.DETOUR_OK:

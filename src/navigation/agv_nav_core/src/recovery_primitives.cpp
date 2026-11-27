@@ -41,6 +41,10 @@ Twist2D makeSingleWheelTwist(double wheel_speed_mps, double track_width_m, bool 
 std::vector<Primitive> selectLadder(uint8_t classification, bool is_burst_enabled)
 {
   std::vector<Primitive> ladder;
+  if (classification & kPathBlockedBit) {
+    // Onu ya da donusu yasak bolgeye giriyor: ileri manevralar bolgeye surer, yalniz kisa geri.
+    return {Primitive::R0_STOP, Primitive::R2_BACKTRACK, Primitive::R7_HELP};
+  }
   if (classification & kSlipOneBit) {
     ladder = {Primitive::R0_STOP, Primitive::R6_WHEEL_TEST, Primitive::R2_BACKTRACK};
   } else if (classification & kSlipBothBit) {
@@ -61,8 +65,8 @@ std::vector<Primitive> selectLadder(uint8_t classification, bool is_burst_enable
 }
 
 /**
- * Zamana bagli (acik cevrim) manevralarin komutunu dondurur: R0 dur, R1 yumusak yeniden
- * deneme, R3 salinim, R4 sallama, R5 darbe. Diger manevralar icin hemen bitmis doner.
+ * Zamana bagli (acik cevrim) manevralarin komutunu dondurur: R0 dur, R1 yeniden deneme, R3
+ * ilerleyen salinim, R4 sallama, R5 darbe. Diger manevralar icin hemen bitmis doner.
  */
 PrimitiveCommand computeOpenLoopCommand(
   Primitive primitive, double elapsed_s, const PrimitiveParams & params)
@@ -73,16 +77,18 @@ PrimitiveCommand computeOpenLoopCommand(
     case Primitive::R1_RETRY:
       return {{params.retry_speed_mps, 0.0}, elapsed_s >= params.retry_time_s};
     case Primitive::R3_WIGGLE: {
-        // Her yarim salinim genlik / hiz kadar surer; ilk ceyrek sola, sonra saga-sola.
-        // Caster'in bosluk dogrultusundan cikmasi icin govde yerinde saga sola dondurulur.
-        const double quarter_s = params.wiggle_angle_rad / params.wiggle_rate_rad_s;
-        const double total_s = 4.0 * quarter_s * params.wiggle_cycles;
-        const double phase = std::fmod(elapsed_s, 4.0 * quarter_s) / quarter_s;
-        const double sign = (phase < 1.0 || phase >= 3.0) ? 1.0 : -1.0;
-        return {{0.0, sign * params.wiggle_rate_rad_s}, elapsed_s >= total_s};
+        // Ileri giderken donus sirayla degisir: once yarim dilim sola, sonra tam dilim saga,
+        // yarim dilim sola; yon basa doner. v = 0.15 ve w = 0.6 iken dis teker yaklasik 0.31,
+        // ic teker yaklasik 0 m/s doner: tekerler esige sirayla yuk bindirir.
+        const double cycle_s = 2.0 * params.wiggle_segment_s;
+        const double phase = std::fmod(elapsed_s, cycle_s) / params.wiggle_segment_s;
+        const double sign = (phase < 0.5 || phase >= 1.5) ? 1.0 : -1.0;
+        return {{params.wiggle_speed_mps, sign * params.wiggle_rate_rad_s},
+          elapsed_s >= cycle_s * params.wiggle_cycles};
       }
     case Primitive::R4_ROCK: {
-        // Ileri ve geri darbeler; genlik her turda artar ve son turda rock_speed'e ulasir.
+        // Ileri ve geri darbeler; genlik her turda artar ve son turda rock_speed'e ulasir. Son
+        // turdan sonra bir ileri darbe daha verilir: manevra engelin gecis yonunde biter.
         const double cycle_s = 2.0 * params.rock_pulse_time_s;
         const int cycle = static_cast<int>(elapsed_s / cycle_s);
         const bool is_forward = std::fmod(elapsed_s, cycle_s) < params.rock_pulse_time_s;
@@ -90,7 +96,7 @@ PrimitiveCommand computeOpenLoopCommand(
           params.rock_speed_mps * std::min(cycle + 1, params.rock_cycles) /
           std::max(params.rock_cycles, 1), params.rock_min_speed_mps);
         return {{is_forward ? amplitude_mps : -amplitude_mps, 0.0},
-          cycle >= params.rock_cycles};
+          elapsed_s >= cycle_s * params.rock_cycles + params.rock_pulse_time_s};
       }
     case Primitive::R5_BURST:
       return {{params.burst_speed_mps, 0.0}, elapsed_s >= params.burst_time_s};

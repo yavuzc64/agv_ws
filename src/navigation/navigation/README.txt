@@ -26,7 +26,7 @@ ARAYÜZ
   Launch argümanları: map, keepout_mask, speed_mask, params_file, use_sim_time, autostart,
     navigation_autostart, <bileşen>:=false ve <bileşen>_params (local_planner, collision_monitor,
     recovery, motion_health); kurulu olmayan özel paket uyarıyla atlanır.
-  Global costmap: statik harita + şişirme + keepout ve hız filtresi.
+  Global costmap: statik harita + şişirme + keepout, hız filtresi ve yavaş bölge maliyeti.
   Local costmap: yalnız keepout. Statik harita yok: duvar yanında lokalizasyon kayması planlayıcıyı
     boş alanda durduruyordu (2026-11-18). Canlı engel yalnız monitörün işi (K21).
   detour.launch.py: ayrı /detour/detour_planner (statik + lidar engel + şişirme, config/detour.yaml);

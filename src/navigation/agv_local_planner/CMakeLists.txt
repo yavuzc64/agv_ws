@@ -26,6 +26,7 @@ add_library(${PROJECT_NAME} SHARED
   src/agv_controller.cpp
   src/costmap_guard.cpp
   src/planner_params.cpp
+  src/stall_guard.cpp
   src/zone_map.cpp
 )
 target_include_directories(${PROJECT_NAME} PUBLIC
@@ -49,7 +50,7 @@ if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
   find_package(ament_cmake_gtest REQUIRED)
-  foreach(module costmap_guard planner_params zone_map)
+  foreach(module costmap_guard planner_params stall_guard zone_map)
     ament_add_gtest(test_${module} test/unit/test_${module}.cpp)
     target_link_libraries(test_${module} ${PROJECT_NAME})
   endforeach()

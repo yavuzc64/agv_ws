@@ -33,6 +33,11 @@ roboteq_driver:
     linear_decel: 1.0
     angular_accel: 1.0           # rad/s^2
     angular_decel: 2.0
+    # Temporary linear accel/decel for recovery manoeuvres, requested on /ramp_override
+    # (std_msgs/Float64, agv_recovery). Applies only while requests keep arriving and never above
+    # ramp_override_max (user, 2026-11-25: 2 m/s^2); 0 disables it.
+    ramp_override_max: 2.0       # m/s^2
+    ramp_override_timeout: 0.3   # s without a request -> configured ramps again
     cmd_vel_timeout: 0.25        # s without cmd_vel -> stop at once
     command_rate: 50.0           # Hz; also feeds the controller serial watchdog (RWD 1000 ms)
 

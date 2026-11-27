@@ -37,7 +37,8 @@ COMPONENT_PACKAGES: Dict[str, str] = {
 
 LOCALIZATION_NODES = ['map_server', 'amcl']
 KEEPOUT_NODES = ['keepout_filter_mask_server', 'keepout_costmap_filter_info_server']
-SPEED_NODES = ['speed_filter_mask_server', 'speed_costmap_filter_info_server']
+SPEED_NODES = ['speed_filter_mask_server', 'speed_costmap_filter_info_server',
+               'slow_cost_filter_info_server']
 COSTMAP_KEYS = (('global_costmap', 'global_costmap'), ('local_costmap', 'local_costmap'))
 
 
@@ -136,9 +137,9 @@ def apply_layout(params: dict, layout: StackLayout,
         _set_or_drop_list(result[manager]['ros__parameters'], 'node_names', nodes)
     removed = set()
     if not has_keepout_mask:
-        removed.add('keepout_filter')
+        removed.update(('keepout_filter', 'keepout_inflation'))
     if not has_speed_mask:
-        removed.add('speed_filter')
+        removed.update(('speed_filter', 'slow_cost_filter'))
     for outer, inner in COSTMAP_KEYS:
         costmap = result[outer][inner]['ros__parameters']
         kept = [name for name in costmap.get('filters', []) if name not in removed]

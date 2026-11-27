@@ -19,6 +19,7 @@ add_library(${PROJECT_NAME} SHARED
   src/pure_pursuit.cpp
   src/recovery_primitives.cpp
   src/scan_conversion.cpp
+  src/scan_shift.cpp
   src/slew_limiter.cpp
   src/speed_envelope.cpp
   src/tracking_fsm.cpp
@@ -42,7 +43,7 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
   foreach(module
       arc_collision breadcrumb cusum geometry path_handler pivot_controller pure_pursuit
-      recovery_primitives slew_limiter
+      recovery_primitives scan_shift slew_limiter
       speed_envelope tracking_fsm velocity_scaler)
     ament_add_gtest(test_${module} test/unit/test_${module}.cpp)
     target_link_libraries(test_${module} ${PROJECT_NAME})

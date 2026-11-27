@@ -167,6 +167,12 @@ PlannerParams loadPlannerParams(
     reader.readPlain<int64_t>("collision_sim_steps", 5, "Costmap kontrolu ornek sayisi"));
   params.blocked_timeout_s =
     reader.readDouble("blocked_timeout", 2.0, "Yol bu kadar tikali kalirsa hata [s]", 0.1, 60.0);
+  params.idle_timeout_s = reader.readDouble(
+    "idle_timeout", 5.0, "Ilerlemeden sifir komut siniri [s]", 1.0, 30.0);
+  params.progress_distance_m = reader.readDouble(
+    "stall_progress_distance", 0.05, "Kilit sayacini sifirlayan yer degistirme [m]", 0.01, 0.5);
+  params.progress_angle_rad = reader.readDouble(
+    "stall_progress_angle", 0.1, "Kilit sayacini sifirlayan donus [rad]", 0.02, 1.0);
   params.escape_from_lethal = reader.readPlain<bool>(
     "escape_from_lethal", true, "Robot olumcul hucrede gorunuyorsa (poz kaymasi) kilitlenme");
   params.transform_tolerance_s =
