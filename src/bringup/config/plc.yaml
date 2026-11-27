@@ -16,9 +16,9 @@ plc_driver:
     coil_blue: 2
     coil_buzzer: 3
     coil_heartbeat: 4            # held true every cycle as the "I am alive" signal
-    enable_buzzer: true          # user, 2026-11-25: sound in HELP and recovery (old script had it commented out)
+    enable_buzzer: true          # user, 2026-11-27: sounds only before reversing (agv_manager decides)
     buzzer_on_time: 3.0          # s, sounds this long while requested (user, 2026-11-25) ...
-    buzzer_off_time: 7.0         # s, ... then stays quiet this long before sounding again
+    buzzer_off_time: 1.0         # s, ... then quiet at least this long; every reverse warning must sound
     initial_light: green         # light shown from start until the first /plc/light message
     # Hokuyo alan modu (holding register). Sahada lidar alaniyla dogrulandi (kullanici, 2026-11-25):
     # 0, 1, 2 lidar alanini secer; 3 ve 4 alani degistirmez, onceki alan kalir.

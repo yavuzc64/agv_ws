@@ -125,11 +125,14 @@ class PlcNode(Node):
             message: Isik adi (ornek green, red+green, off).
         """
         try:
-            self.light = parse_light(message.data)
+            light = parse_light(message.data)
         except ValueError as error:
             self.get_logger().warning(f'isik komutu reddedildi: {error}')
             return
-        self.get_logger().info(f'isik: {message.data.strip().lower()}')
+        # agv_manager komutu aralikla yineler: yalniz degisiklik yazilir.
+        if light != self.light:
+            self.get_logger().info(f'isik: {message.data.strip().lower()}')
+        self.light = light
 
     def on_buzzer(self, message: Bool) -> None:
         """Buzzer istegini kaydeder.
