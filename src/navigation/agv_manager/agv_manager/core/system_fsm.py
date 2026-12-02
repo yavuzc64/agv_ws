@@ -30,10 +30,12 @@ class Mode(IntEnum):
     RECOVERING = 4
     HELP = 5
     FAULT = 6
+    ELEVATOR = 7
 
 
-BLOCKING_MODES = (Mode.BOOT, Mode.MANUAL, Mode.HELP, Mode.FAULT)
-"""Otonom gorevin yurutulemedigi modlar: yeni hedef reddedilir."""
+BLOCKING_MODES = (Mode.BOOT, Mode.MANUAL, Mode.HELP, Mode.FAULT, Mode.ELEVATOR)
+"""Otonom gorevin yurutulemedigi modlar: yeni hedef reddedilir. ELEVATOR'da Nav2 gorevi yoktur
+(asansor asamasini yurutucu surer); yeni hedef asansor bitene ya da iptal edilene kadar bekler."""
 
 SUSPENDING_MODES = (Mode.BOOT, Mode.MANUAL, Mode.FAULT)
 """Suren gorevin iptal edilmeyip askiya alindigi modlar; mod kalkinca gorev surer. BOOT gorevle
@@ -61,6 +63,7 @@ class SystemInputs:
         motor_power_lost: E-stop motoru ve surucuyu kesti (teker verisi yok, surucu dugumu canli).
         waking_up: Motor gucu geldi, uyutulan gruplar aciliyor.
         task_held: Gorev bekletiliyor; mod IDLE olur ve operator eylemi kabul edilir.
+        elevator_active: Asansor asamasi suruyor ya da operator onayi bekleniyor.
     """
 
     all_groups_running: bool
@@ -70,6 +73,7 @@ class SystemInputs:
     motor_power_lost: bool = False
     waking_up: bool = False
     task_held: bool = False
+    elevator_active: bool = False
 
 
 class SystemFsm:
@@ -109,8 +113,8 @@ class SystemFsm:
         """Girdilerden modu secer.
 
         Oncelik: yardim (kilitli) > motor gucu kesik (HELP, kilitsiz) > acilis > ariza > kol >
-        kurtarma > navigasyon > bos. Kol arizadan sonra gelir: surucu grubu yokken kol da robotu
-        suremez. Motor gucu kesikken uyutulan gruplar FAULT gostermez; guc gelip gruplar
+        asansor > kurtarma > navigasyon > bos. Kol arizadan sonra gelir: surucu grubu yokken kol da
+        robotu suremez. Motor gucu kesikken uyutulan gruplar FAULT gostermez; guc gelip gruplar
         acilirken mod BOOT olur.
 
         Args:
@@ -132,6 +136,8 @@ class SystemFsm:
             self.mode = Mode.MANUAL
         elif inputs.task_held:
             self.mode = Mode.IDLE
+        elif inputs.elevator_active:
+            self.mode = Mode.ELEVATOR
         elif inputs.task_state in (TaskState.RECOVER, TaskState.SETTLE, TaskState.RELOCALIZE):
             self.mode = Mode.RECOVERING
         elif inputs.task_state in ACTIVE_STATES:
@@ -146,6 +152,8 @@ class SystemFsm:
         Returns:
             RUN, SUSPEND ya da CANCEL.
         """
+        if self.mode is Mode.ELEVATOR:
+            return TaskPolicy.RUN
         is_motor_help = self.mode is Mode.HELP and not self.help_reason
         if self.mode in SUSPENDING_MODES or is_motor_help:
             return TaskPolicy.SUSPEND

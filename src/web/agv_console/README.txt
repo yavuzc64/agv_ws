@@ -16,6 +16,10 @@ EN COK KULLANILAN CALISTIRMA KONFIGURASYONU
   Harita araclari: Pose Estimate ve Hedef bir kez kullanilinca Kaydir'a doner; sag tik / Esc iptal eder.
   Kumanda: sag altta yuzen, kucultulebilir sanal joystick; once 'Kilidi ac', tutarken surer. Tavanlar
   agv_console.yaml joystick_*; /cmd_vel_teleop'a yayinlar (manager MANUAL sayar). udp_teleop ile birlikte kullanma.
+  Asansor paneli (gecici): Komutlar'daki 'Asansor paneli' dugmesiyle acilan yuzen, kucultulebilir panel.
+  Asansor secilir, 'Asansore git' ile gorev baslar; kapi acik ve kata gelindi onaylari ile 'Devam et'
+  buradan verilir (/agv_manager/elevator servisi: start, confirm, cancel). Asansor listesi aktif harita
+  paketinin elevators.yaml dosyasindan gelir.
   Komutlar robotu SURER (adrese git, hedef, kurtarma donusleri): hiz tavani 0.40 m/s, e-stop elde.
 
 ARAYUZ
@@ -25,7 +29,7 @@ ARAYUZ
   /agv_manager/go_to_address, run_recovery, cancel, acknowledge, reload_map,
   /agv_manager/hold, recovery_test_mode                                                servis istemcisi
   HTTP  GET /api/state /api/static /api/map/{map,keepout,speed} /api/events (SSE, 2 Hz)
-        POST /api/command/{initial_pose,goal,go_to_address,cancel,acknowledge,reload_map,recovery,hold,test_mode,joystick}
+        POST /api/command/{initial_pose,goal,go_to_address,cancel,acknowledge,reload_map,recovery,hold,test_mode,joystick,elevator}
 
 TESTLER
   colcon test --packages-select agv_console && colcon test-result --verbose

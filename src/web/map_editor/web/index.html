@@ -119,6 +119,13 @@
             <label class="stack" title="map çerçevesinde y [m]"><span>y [m]</span><input id="wp-y" type="number" step="0.01"></label>
             <label class="stack" title="Yön [°], saat yönünün tersi +"><span>Yön [°]</span><input id="wp-yaw" type="number" step="1"></label>
           </div>
+          <h3 title="Asansöre biniş için kullanılan noktalar. Görev boş (—) ise nokta asansörle ilgisizdir. Önce Görevi seçin">Asansör (önce Görev seçin)</h3>
+          <div class="wp-elevator">
+            <label class="stack" title="Asansör numarası (1, 2, ...). Bütün katlarda aynı asansör aynı numarayı taşır. Önce Görevi seçin"><span>Asansör no</span><input id="wp-elev" type="number" min="1" step="1" placeholder="1"></label>
+            <label class="stack" title="Noktanın rotadaki görevi"><span>Görev</span>
+              <select id="wp-role"><option value="">—</option><option value="door_out">Oda kapısı dışı</option><option value="door_in">Oda kapısı içi</option><option value="route">Ara rota</option><option value="front">Asansör önü</option><option value="cabin">Kabin ortası</option></select></label>
+            <label class="stack" title="Yalnız Ara rota için: kapıdan asansöre doğru 1, 2, 3, ... Boş bırakırsanız sıradaki boş numara verilir"><span>Sıra</span><input id="wp-order" type="number" min="1" step="1"></label>
+          </div>
           <button class="btn danger" type="button" id="wp-delete" title="Seçili noktayı sil (Delete)">Noktayı sil</button>
         </div>
       </section>

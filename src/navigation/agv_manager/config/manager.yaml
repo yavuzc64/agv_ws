@@ -7,7 +7,8 @@
 # "TAHMIN" degerler olcume dayanmaz, sahada ayarlanir.
 agv_manager:
   ros__parameters:
-    groups: ["drive", "lidar", "camera_imu", "description", "localization", "navigation", "detour"]
+    groups: ["drive", "lidar", "camera_imu", "description", "localization", "navigation", "detour",
+             "elevator"]
 
     # Etkin harita: yayinlanmis paket maps_root/<map_id>/ (navigasyonun tek harita kaynagi).
     map_id: "zemin"
@@ -102,6 +103,16 @@ agv_manager:
     detour:
       command: ["ros2", "launch", "navigation", "detour.launch.py"]
       required_nodes: ["detour_planner"]
+      health_topics: [""]
+      lifecycle_managers: [""]
+      startup_grace_s: 20.0
+      max_restarts: 3
+
+    # Asansor yurutucusu (K27): /agv_elevator/ride action sunucusu. Kendiliginden hicbir sey surmez;
+    # yalniz agv_manager'in istedigi asamayi surer. Hafif dugum; Nav2'ye bagimli degil.
+    elevator:
+      command: ["ros2", "launch", "agv_manager", "elevator.launch.py"]
+      required_nodes: ["agv_elevator"]
       health_topics: [""]
       lifecycle_managers: [""]
       startup_grace_s: 20.0
@@ -342,6 +353,7 @@ agv_manager:
     light_recovering: "red+green"
     light_help: "red"                          # motor gucu kesikken de yalniz kirmizi (kullanici)
     light_fault: "red+blue"
+    light_elevator: "green+white"              # TAHMIN: kullanici onaylamadi
     buzzer_boot: false
     buzzer_idle: false
     buzzer_manual: false
@@ -351,3 +363,4 @@ agv_manager:
     buzzer_recovering: false
     buzzer_help: false
     buzzer_fault: false
+    buzzer_elevator: false                     # TAHMIN: kullanici onaylamadi

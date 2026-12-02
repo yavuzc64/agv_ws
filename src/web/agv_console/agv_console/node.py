@@ -34,7 +34,7 @@ from agv_console.http_server import make_server
 from agv_nav_msgs.msg import (
     AddressList, Decision, FieldMode, ManagerState, RecoveryHistory)
 from agv_nav_msgs.msg import MotionHealth
-from agv_nav_msgs.srv import GoToAddress, RunRecovery
+from agv_nav_msgs.srv import ElevatorCommand, GoToAddress, RunRecovery
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import Odometry, Path as PathMsg
@@ -59,6 +59,24 @@ GROUP_NAMES = {value: name[len('GROUP_'):] for name, value in vars(ManagerState)
                if name.startswith('GROUP_') and isinstance(value, int)}
 FIELD_NAMES = {value: name[len('MODE_'):] for name, value in vars(FieldMode).items()
                if name.startswith('MODE_') and isinstance(value, int)}
+
+
+def elevator_view(elevator) -> dict:
+    """Asansor noktalarini arayuz sozlugune cevirir.
+
+    Args:
+        elevator: navigation.core.map_bundle.Elevator.
+
+    Returns:
+        {'id', 'name', 'has_room', 'points': [{'role', 'x', 'y', 'yaw'}, ...]} sirali.
+    """
+    named = [('door_out', elevator.door_out), ('door_in', elevator.door_in),
+             *[('route', pose) for pose in elevator.route],
+             ('front', elevator.front), ('cabin', elevator.cabin)]
+    return {'id': elevator.elevator_id, 'name': elevator.name,
+            'has_room': elevator.door_out is not None,
+            'points': [{'role': role, 'x': pose[0], 'y': pose[1], 'yaw': pose[2]}
+                       for role, pose in named if pose is not None]}
 
 
 def finite(value: float) -> Optional[float]:
@@ -164,7 +182,8 @@ class ConsoleNode(Node):
             'go_to_address': self.create_client(GoToAddress, '/agv_manager/go_to_address'),
             'recovery': self.create_client(RunRecovery, '/agv_manager/run_recovery'),
             'hold': self.create_client(SetBool, '/agv_manager/hold'),
-            'test_mode': self.create_client(SetBool, '/agv_manager/recovery_test_mode')}
+            'test_mode': self.create_client(SetBool, '/agv_manager/recovery_test_mode'),
+            'elevator': self.create_client(ElevatorCommand, '/agv_manager/elevator')}
 
     # ------------------------------------------------------------------ abonelikler
 
@@ -341,6 +360,9 @@ class ConsoleNode(Node):
             'message': state.message, 'map_id': state.map_id, 'floor': state.floor,
             'reason': state.last_transition_reason, 'controller': state.controller_id,
             'retries': state.retry_count,
+            'elevator': {'id': state.elevator_id, 'stage': state.elevator_stage,
+                         'step': state.elevator_step, 'waiting_for': state.elevator_waiting_for,
+                         'clearance_m': finite(state.elevator_clearance_m)},
             'held': state.task_held, 'test_mode': state.recovery_test_mode,
             'goal': [goal.position.x, goal.position.y,
                      yaw_from_quaternion(goal.orientation.z, goal.orientation.w)],
@@ -413,7 +435,8 @@ class ConsoleNode(Node):
                       for gate in bundle.gates],
             'addresses': [{'id': item.address_id, 'name': item.name, 'room': item.room,
                            'x': item.x_m, 'y': item.y_m, 'yaw': item.yaw_rad}
-                          for item in bundle.addresses]}
+                          for item in bundle.addresses],
+            'elevators': [elevator_view(item) for item in bundle.elevators]}
 
     def _load_bundle(self):
         """Manager'in bildirdigi (yoksa parametredeki) harita paketini yukler.
@@ -456,6 +479,12 @@ class ConsoleNode(Node):
                 return self._publish_pose(name, payload)
             if name == 'joystick':
                 return self._set_joystick(payload)
+            if name == 'elevator':
+                response = self._call('elevator', ElevatorCommand.Request(
+                    command=str(payload['command']),
+                    elevator_id=str(payload.get('elevator_id', '')),
+                    target_floor=str(payload.get('target_floor', ''))))
+                return self._result(response, response and response.accepted)
             if name == 'go_to_address':
                 response = self._call('go_to_address', GoToAddress.Request(
                     address=str(payload['address'])))

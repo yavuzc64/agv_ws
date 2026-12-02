@@ -22,9 +22,9 @@ import pytest
 
 
 def _inputs(running: bool = True, failed: bool = False, teleop: bool = False,
-            task: TaskState = TaskState.NONE) -> SystemInputs:
+            task: TaskState = TaskState.NONE, elevator: bool = False) -> SystemInputs:
     """Varsayilanlari saglikli olan girdi uretir."""
-    return SystemInputs(running, failed, teleop, task)
+    return SystemInputs(running, failed, teleop, task, elevator_active=elevator)
 
 
 def test_boot_until_all_groups_run_then_idle() -> None:
@@ -129,3 +129,22 @@ def test_held_task_is_idle_and_resumable() -> None:
     assert fsm.update(held) is Mode.IDLE
     manual = SystemInputs(True, False, True, TaskState.SUSPENDED, task_held=True)
     assert fsm.update(manual) is Mode.MANUAL
+
+
+def test_elevator_mode_ranks_below_manual_and_above_idle() -> None:
+    """Asansor modu bos moddan once gelir; kol, ariza ve yardim ondan once gelir."""
+    fsm = SystemFsm()
+    fsm.update(_inputs())
+    assert fsm.update(_inputs(elevator=True)) is Mode.ELEVATOR
+    assert fsm.update(_inputs(elevator=True, teleop=True)) is Mode.MANUAL
+    assert fsm.update(_inputs(elevator=True, running=False)) is Mode.FAULT
+    assert fsm.update(_inputs()) is Mode.IDLE
+
+
+def test_elevator_mode_blocks_goals_but_does_not_cancel_tasks() -> None:
+    """Asansor modunda yeni hedef reddedilir; mod suren goreve iptal ya da askiya alma dayatmaz."""
+    fsm = SystemFsm()
+    fsm.update(_inputs())
+    fsm.update(_inputs(elevator=True))
+    assert Mode.ELEVATOR in BLOCKING_MODES and Mode.ELEVATOR not in SUSPENDING_MODES
+    assert fsm.task_policy() is TaskPolicy.RUN

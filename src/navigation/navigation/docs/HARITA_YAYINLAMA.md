@@ -47,6 +47,8 @@ Tek maske iki işe yarar: robot bölgede yavaşlar ve global planlayıcı bölge
 - `type: goal` nokta adres olur (`addresses.yaml`). Oda numarası `properties.room` ile verilir (tablet girişi).
 - Geçit uçları (A ve B geçit **çokgeninin dışında** olmalı; çıkış kurtarması bu uçlara gider ve bölge içinde kalırsa döngüye girer): iki `type: via` nokta, `properties.gate: <geçit bölgesinin kimliği>` ve `properties.end: a` ya da `b`. A pozunun yönü B'ye bakmalıdır. Ucu eksik ya da tekrarlı geçit yayını durdurur.
 
+- Asansör noktaları (`elevators.yaml`): hepsi `type: via`, `properties.elevator: <asansör kimliği>` (bütün katlarda aynı), `properties.role` ve route için `properties.order`. Roller: `door_out` (oda kapısı dışı, kapıya bakar), `door_in` (kapı ekseninde, içeride), `route` (1, 2, ... kapıdan asansöre doğru), `front` (asansör kapısı önü, kapıya bakar), `cabin` (kabin ortası, `front` ekseninde). `front` ve `cabin` her katta zorunlu; `door_out` ile `door_in` yalnız oda olan katta ve birlikte; `route` yalnız `door_out` varsa. Yayın hata verir: eksik ya da tekrar eden rol, route sırası tekrarı, `door_in` kapı ekseninden ya da `cabin` asansör ekseninden 0,05 m'den fazla sapmışsa ya da eksenin gerisindeyse. Uyarı verir (yayını durdurmaz): `door_in → route → front` hattı boyunca 0,35 m içinde dolu hücre varsa. Editörde nokta panelindeki Asansör alanlarından girilir; ayrıntı `src/web/map_editor/docs/KULLANIM_NOKTALAR.md`.
+
 ## Adımlar
 1. Editörde düzenle, kaydet, etkinleştir.
 2. `ros2 run navigation publish_map <editör_id> --as <map_id> --floor 0 [--revision r0003]` (revizyon verilmezse editörün etkin revizyonu).
@@ -54,7 +56,7 @@ Tek maske iki işe yarar: robot bölgede yavaşlar ve global planlayıcı bölge
 4. Robotta `git pull`, sonra: `ros2 service call /agv_manager/reload_map std_srvs/srv/Trigger`. Yalnız IDLE iken kabul edilir; paket özeti değiştiyse navigasyon ve dolaşma grupları yeniden açılır, kayıtlı poz geçersiz olur ve ilk poz beklenir.
 
 ## Paket biçimi
-`manifest.yaml` (sürüm, `map_id`, `floor`, kaynak, dosya özetleri, `bundle_sha`, roller), `map.yaml/.pgm`, `keepout.*`, `speed.*` (yalnız ilgili katman varsa), `zones.yaml`, `addresses.yaml`, `gates.yaml`. Yükleme dosya özetlerini denetler; elle değiştirilmiş paket reddedilir. Kod: `navigation/core/map_bundle.py`.
+`manifest.yaml` (sürüm, `map_id`, `floor`, kaynak, dosya özetleri, `bundle_sha`, roller), `map.yaml/.pgm`, `keepout.*`, `speed.*` (yalnız ilgili katman varsa), `zones.yaml`, `addresses.yaml`, `gates.yaml`, `elevators.yaml` (yalnız asansör noktası varsa). Yükleme dosya özetlerini denetler; elle değiştirilmiş paket reddedilir. Kod: `navigation/core/map_bundle.py`.
 
 ## Adrese git
 `ros2 service call /agv_manager/go_to_address agv_nav_msgs/srv/GoToAddress "{address: oda_204}"` (kimlik, `<map_id>/<kimlik>` ya da oda numarası). Liste: `/agv_manager/addresses` (transient_local).

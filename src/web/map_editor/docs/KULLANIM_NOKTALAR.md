@@ -10,6 +10,19 @@
 - **Düzenle:** sağ panel listesinde noktaya tıkla (haritada ortalanır); kimlik, ad, tür, x, y [m] ve yön [°, saat yönünün tersi +] alanları değişince uygulanır.
 - **Kaydet:** noktalar bölgelerle birlikte yeni revizyona yazılır; kaydetmeden önce taslakta tutulur. Haritayı kırpmak/genişletmek noktaları kaydırmaz (koordinat `map` çerçevesinde metredir).
 
+## Asansör noktaları
+Nokta panelindeki **Asansör** alanları `properties.elevator`, `role` ve `order` değerlerini yazar. **Önce Görev'i seçin**: Asansör no (1, 2, 3; kimlik `asansor<no>` olur) boşsa son kullanılan no (yoksa 1), Ara rota sırası boşsa o asansörün sıradaki boş numarası kendiliğinden yazılır. Aynı asansörde aynı görevden ikinci nokta (Ara rota hariç) ya da tekrarlayan ara rota sırası kabul edilmez, panel nedenini söyler. Görev `—` yapılırsa nokta asansörle ilgisiz olur. Liste satırı `Asansör 1: Ara rota 2` biçiminde görünür. Nokta otomatik "Ara nokta" olur (Hedef olsa adres listesine karışırdı). Aynı asansörün noktaları haritada kesikli turuncu çizgiyle sırayla birleşir (door_out → door_in → ara rota → front → cabin); çizgi yayından önce rotanın ön izlemesidir.
+
+| Görev | Nereye konur | Yön |
+|---|---|---|
+| Oda kapısı dışı (`door_out`) | kapı eksenine, kasadan yaklaşık 1,0 m dışarı; Nav2'nin son hedefi | kapıya bakar |
+| Oda kapısı içi (`door_in`) | aynı eksende, kasadan en az 0,7 m içeri | içeri bakar |
+| Ara rota (`route`, sıra 1, 2, ...) | `door_in`'den `front`'a düz hat duvara 0,35 m'den fazla yaklaşıyorsa köşelere | önemsiz |
+| Asansör önü (`front`) | asansör kapısının ortasından geçen eksende, eşikten yaklaşık 1,0 m geri | kapıya bakar |
+| Kabin ortası (`cabin`) | `front` ekseninde, eşikten kabin derinliğinin yarısı kadar içeri | önemsiz |
+
+Eksene oturtmak için x ve y alanlarını elle girin: `door_in = door_out + d·(cos yaw, sin yaw)`. Yayın, `door_in` ve `cabin` noktaları eksenden 5 cm'den fazla saparsa hata verir. Her katın haritasına aynı kimlikle en az `front` ve `cabin` konur; oda olan katta kapı noktaları da konur.
+
 ## Dosya biçimi (`waypoints.yaml`)
 ```yaml
 version: 1

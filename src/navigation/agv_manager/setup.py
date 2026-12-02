@@ -26,8 +26,9 @@ setup(
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/config',
-         ['config/manager.yaml', 'config/elevator_scenario.yaml']),
-        ('share/' + package_name + '/launch', ['launch/elevator_scenario.launch.py']),
+         ['config/manager.yaml', 'config/elevator_scenario.yaml', 'config/elevator.yaml']),
+        ('share/' + package_name + '/launch',
+         ['launch/elevator_scenario.launch.py', 'launch/elevator.launch.py']),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -40,6 +41,7 @@ setup(
         'console_scripts': [
             'agv_manager = agv_manager.nodes.manager_node:main',
             'elevator_scenario = agv_manager.nodes.elevator_scenario:main',
+            'elevator_executor = agv_manager.nodes.elevator_executor:main',
         ],
     },
 )

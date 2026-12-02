@@ -94,6 +94,8 @@ class FieldInputs:
         linear_speed_mps: Olculen dogrusal hiz buyuklugu [m/s].
         is_navigating: Sistem modu NAVIGATING ya da RECOVERING (aksi halde yalniz NORMAL).
         angular_speed_rad_s: Olculen donus hizi [rad/s].
+        force_pivot: Asansor asamasi suruyor: pivot modu hizdan ve zaman asimindan bagimsiz
+            istenir (kullanici karari 2026-12-02: gecitte PLC alani kapali).
     """
 
     plc_state: str
@@ -102,6 +104,7 @@ class FieldInputs:
     linear_speed_mps: float
     is_navigating: bool
     angular_speed_rad_s: float = 0.0
+    force_pivot: bool = False
 
 
 @dataclass
@@ -188,6 +191,8 @@ class FieldModeController:
         """
         if self.confirmed is FieldMode.FAULT:
             return FieldMode.NORMAL, 'PLC durumu dogrulanamiyor: en kisitlayici mod'
+        if inputs.force_pivot:
+            return FieldMode.PIVOT, 'asansor asamasi'
         if not inputs.is_navigating:
             return FieldMode.NORMAL, 'otonom surus yok'
         if self._is_pivot_timed_out(now_s):

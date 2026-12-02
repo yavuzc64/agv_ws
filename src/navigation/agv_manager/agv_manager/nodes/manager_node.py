@@ -52,6 +52,7 @@ from agv_manager.core.supervisor import GroupConfig, GroupHealth, GroupState, Su
 from agv_manager.core.system_fsm import (
     BLOCKING_MODES, Mode, SystemFsm, SystemInputs, TaskPolicy)
 from agv_manager.nodes.detour_client import DetourClient
+from agv_manager.nodes.elevator_client import ElevatorClient
 from agv_manager.nodes.leftover import find_conflicts
 from agv_manager.nodes.operator_api import OperatorApi, REASON_NAMES
 from agv_manager.nodes.process_runner import SubprocessRunner
@@ -282,6 +283,7 @@ class ManagerNode(Node):
         self._create_interfaces()
         self.operator = OperatorApi(self)
         self.recovery_flow = RecoveryFlow(self)
+        self.elevator = ElevatorClient(self)
         self.last_mode: Optional[Mode] = None
         self.detour: Optional[DetourClient] = None
         self.detour_sequence = -1
@@ -515,6 +517,15 @@ class ManagerNode(Node):
                       'Robot girise bu kadar yakinsa planlamadan gecit manevrasi baslar [m]')
         self._declare('gate_entry_heading_rad', 0.35,
                       'Dogrudan gecit manevrasi icin en buyuk yon hatasi [rad]')
+        self._declare('elevator_action', '/agv_elevator/ride', 'Asansor yurutucusu action adi')
+        self._declare('elevator_settle_s', 1.0,
+                      'Nav2 -> yurutucu devrinde robotun duruyor sayilmasi icin sure [s]')
+        self._declare('elevator_still_linear_mps', 0.02, 'Duruyor sayilan dogrusal hiz [m/s]')
+        self._declare('elevator_still_angular_rad_s', 0.05, 'Duruyor sayilan donus hizi [rad/s]')
+        self._declare('elevator_profile_wait_s', 3.0,
+                      'Monitorun RECOVERY profilini bildirmesi icin azami sure [s]')
+        self._declare('elevator_plc_wait_s', 5.0,
+                      'PLC pivot modu onayi icin azami sure; asilirsa uyarip devam eder [s]')
         self._declare('field_mode_enabled', True,
                       'Hokuyo alan modunu yonet; false ise PLC modu hic yazilmaz (normal kalir)')
         self._declare('field_mode_topic', '/agv_manager/field_mode', 'Alan modu ve hiz tavani')
@@ -784,8 +795,11 @@ class ManagerNode(Node):
         Returns:
             Cevap.
         """
-        response.success = self.task.is_active
-        if response.success:
+        was_elevator = self.elevator.task.is_active
+        response.success = self.task.is_active or was_elevator
+        if was_elevator:
+            self.elevator.cancel()
+        elif response.success:
             self.dispatch(Event.CANCEL)
         response.message = 'gorev iptal edildi' if response.success else 'suren gorev yok'
         return response
@@ -838,17 +852,22 @@ class ManagerNode(Node):
 
     # ---------------------------------------------------------------- gorev
 
-    def start_goal(self, pose: PoseStamped, controller_id: str, goal_checker_id: str) -> bool:
+    def start_goal(self, pose: PoseStamped, controller_id: str, goal_checker_id: str,
+                   from_elevator: bool = False) -> bool:
         """Yeni hedefi kabul eder ve gorev makinesini baslatir.
 
         Args:
             pose: Hedef poz (map).
             controller_id: Yerel planlayici profili.
             goal_checker_id: Hedef denetleyici.
+            from_elevator: Asansor gorevinin kendi Nav2 segmenti mi.
 
         Returns:
             Hedef kabul edildiyse True; sistem otonom surmeye uygun degilse False.
         """
+        if self.elevator.task.is_active and not from_elevator:
+            self.get_logger().warning('hedef reddedildi: asansor gorevi suruyor')
+            return False
         if self.system.mode in BLOCKING_MODES:
             self.get_logger().warning(f'hedef reddedildi: mod {self.system.mode.name}')
             return False
@@ -2117,6 +2136,7 @@ class ManagerNode(Node):
             self.operator.decide('group', message)
         self._step_navigation_startup(now_s)
         self._feed_task_events(now_s)
+        self.elevator.step(now_s)
         mode = self.system.update(SystemInputs(
             all_groups_running=self.supervisor.all_running,
             any_group_failed=self.supervisor.any_failed,
@@ -2124,7 +2144,8 @@ class ManagerNode(Node):
             task_state=self.task.state,
             motor_power_lost=self.motor.is_lost,
             waking_up=self.motor.is_waking,
-            task_held=self.task.is_held))
+            task_held=self.task.is_held,
+            elevator_active=self.elevator.task.is_elevator_mode))
         if mode is not self.last_mode:
             self.operator.decide(
                 'mode', f"{self.last_mode.name if self.last_mode else '-'} -> {mode.name}"
@@ -2150,9 +2171,10 @@ class ManagerNode(Node):
         decision = self.field.step(now_s, FieldInputs(
             plc_state=self.plc_field_state,
             pivot_requested=self.pivot_requested,
+            force_pivot=self.elevator.force_pivot,
             wants_wide=wants_wide,
             linear_speed_mps=abs(self.wheel_twist[0]),
-            is_navigating=(mode in (Mode.NAVIGATING, Mode.RECOVERING)
+            is_navigating=(mode in (Mode.NAVIGATING, Mode.RECOVERING, Mode.ELEVATOR)
                            or self.operator.is_busy),
             angular_speed_rad_s=self.wheel_twist[1]))
         key = (decision.requested, decision.confirmed, round(decision.linear_cap_mps, 3),
@@ -2415,13 +2437,35 @@ class ManagerNode(Node):
         state.last_transition_reason = self.operator.last_reason
         state.task_held = self.task.is_held
         state.recovery_test_mode = self.task.config.hold_on_stuck
+        self._fill_elevator_state(state)
         self.state_pub.publish(state)
+
+    def _fill_elevator_state(self, state: ManagerState) -> None:
+        """Asansor alanlarini doldurur; asama ya da onay surerken gorev durumunu ezer.
+
+        Args:
+            state: Doldurulan durum mesaji.
+        """
+        task = self.elevator.task
+        if not task.is_active:
+            return
+        state.elevator_id = task.elevator_id
+        state.elevator_stage = max(0, task.current_stage)
+        state.elevator_step = task.step_name
+        state.elevator_waiting_for = task.waiting_for
+        state.elevator_clearance_m = float(self.elevator.clearance_m)
+        if task.is_elevator_mode:
+            state.task_state = (ManagerState.TASK_ELEVATOR_WAIT if task.waiting_for
+                                else ManagerState.TASK_ELEVATOR)
+            detail = f' [{self.elevator.step_name}]' if self.elevator.step_name else ''
+            state.message = task.message + detail
 
     def shut_down(self) -> None:
         """Gorevi keser ve tum surec gruplarini kapatir."""
         # SIGINT ile kapanirken ROS baglami gecersizdir: yayin hata verir ve alt surecler acik
         # kalirdi. Iptaller yalniz baglam gecerliyken denenir.
         if rclpy.ok():
+            self.elevator.shut_down()
             self.cancel_follow()
             self.cancel_recovery()
         self.search_job.shut_down()

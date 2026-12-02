@@ -22,9 +22,10 @@ CONFIG = FieldModeConfig(pivot_release_s=1.0, pivot_max_s=10.0, wide_enter_delay
 
 
 def make_inputs(plc_state: str = 'normal', pivot: bool = False, wide: bool = False,
-                speed: float = 0.0, navigating: bool = True, omega: float = 0.0) -> FieldInputs:
+                speed: float = 0.0, navigating: bool = True, omega: float = 0.0,
+                force_pivot: bool = False) -> FieldInputs:
     """Varsayilan degerli girdi uretir."""
-    return FieldInputs(plc_state, pivot, wide, speed, navigating, omega)
+    return FieldInputs(plc_state, pivot, wide, speed, navigating, omega, force_pivot)
 
 
 def make_controller(plc_state: str = 'normal') -> FieldModeController:
@@ -191,3 +192,28 @@ def test_pivot_in_fast_zone_stays_pivot_then_normal_until_fast_again() -> None:
     assert after.requested is FieldMode.NORMAL
     start = controller.step(5.5, make_inputs('normal', wide=True, speed=0.1))
     assert start.requested is FieldMode.NORMAL
+
+
+def test_force_pivot_holds_pivot_while_moving_and_past_timeout() -> None:
+    """Asansor asamasinda pivot, dogrusal hiz ve pivot_max_s'ye bakmadan istenir."""
+    controller = make_controller()
+    decision = controller.step(1.0, make_inputs(navigating=False, speed=0.12, force_pivot=True))
+    assert decision.requested is FieldMode.PIVOT and decision.reason == 'asansor asamasi'
+    decision = controller.step(60.0, make_inputs('pivot', navigating=False, speed=0.12,
+                                                 force_pivot=True))
+    assert decision.requested is FieldMode.PIVOT
+
+
+def test_force_pivot_release_returns_to_normal_at_once() -> None:
+    """Asama bitince (force_pivot kalkinca) pivot beklemeden normale doner."""
+    controller = make_controller()
+    controller.step(1.0, make_inputs(navigating=False, force_pivot=True))
+    decision = controller.step(1.2, make_inputs('pivot', navigating=False))
+    assert decision.requested is FieldMode.NORMAL
+
+
+def test_force_pivot_is_ignored_when_plc_unverifiable() -> None:
+    """PLC durumu dogrulanamiyorsa en kisitlayici mod (normal) korunur."""
+    controller = FieldModeController(CONFIG)
+    decision = controller.step(0.0, make_inputs(plc_state='fault:x', force_pivot=True))
+    assert decision.requested is FieldMode.NORMAL

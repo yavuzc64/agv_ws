@@ -20,7 +20,7 @@ addresses:
   room: ''
   x: 52.946
   y: 6.887
-  yaw: 0.3385929350269959
+  yaw: 0.3385932528723693
   map_id: zemin
   floor: '0'
 - id: db26
@@ -37,5 +37,21 @@ addresses:
   x: 50.483
   y: 11.299
   yaw: 1.979202299748641
+  map_id: zemin
+  floor: '0'
+- id: zemin_asansor_room_door
+  name: Asansör odası önü
+  room: ''
+  x: 2.549
+  y: 2.382
+  yaw: 1.9914218581924465
+  map_id: zemin
+  floor: '0'
+- id: zemin_asansor_onu
+  name: Zemin asansör Önü
+  room: ''
+  x: 1.273
+  y: 4.209
+  yaw: -2.670354493478095
   map_id: zemin
   floor: '0'

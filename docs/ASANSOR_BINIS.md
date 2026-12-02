@@ -2,6 +2,8 @@
 
 **BLUF:** Robot komutsuz olarak oda kapısına gider, kapıdan lidarla ortalayarak geçer ve asansör önüne varır (sahada doğrulandı, K26). Ön odadan çıkış için `exit_room` ve `round_trip` senaryoları yazıldı. Çıkışın ilk sürümü iki kez başarısız oldu, düzeltmeler yapıldı, düzeltilmiş tam tur henüz sahada denenmedi. Kabin girişi (40 cm'de durma) kodlu ama hiç denenmedi.
 
+**Yeni yol (K27, 2026-12-02):** asansör artık manager'a bağlı. Konsolda "Asansör paneli" → asansör seç → "Asansöre git"; kapı açık ve kata gelindi onaylarını panel verir. Nav2 yalnız `door_out`'a kadar sürer, devirden sonra yürütücü (`/agv_elevator/ride`) sürer. Noktalar harita editöründen (`docs`: `src/web/map_editor/docs/KULLANIM_NOKTALAR.md` "Asansör noktaları"), yayınlanan pakette `elevators.yaml` olur. Aşağıdaki `elevator_scenario` yolu F7 saha denemesi geçene kadar kalır, sonra `archive/`'e taşınır. Robotsuz testler: `scripts/elevator_integration_test.py` ve `scripts/elevator_executor_smoke.py` (ROS_DOMAIN_ID=96). Gerçek robotta henüz denenmedi.
+
 Kayıtlar: `test_logs/autonomy/elevator_*.log` ve `autonomy_*.log`. Karar özeti: `docs/DECISION_LOG.md` K26. Tarih: 2026-12-02, branch `Asansor`.
 
 ## 1. Senaryolar ve çalıştırma

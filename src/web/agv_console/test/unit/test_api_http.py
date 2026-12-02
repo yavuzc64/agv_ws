@@ -75,6 +75,15 @@ def test_command_routes_validate_name_and_body() -> None:
     assert api.handle(backend, 'POST', '/api/command/cancel').status == 200
 
 
+def test_elevator_command_is_routed_with_payload() -> None:
+    """Asansor komutu govdesiyle koprunun elevator komutuna iletilir."""
+    backend = FakeBackend()
+    body = json.dumps({'command': 'start', 'elevator_id': 'a1'}).encode()
+    response = api.handle(backend, 'POST', '/api/command/elevator', body)
+    assert response.status == 200
+    assert backend.commands == [('elevator', {'command': 'start', 'elevator_id': 'a1'})]
+
+
 def test_static_path_is_confined_to_web_root(tmp_path: Path) -> None:
     """Kok disina cikis, bilinmeyen tur ve olmayan dosya reddedilir."""
     (tmp_path / 'index.html').write_text('<html></html>')

@@ -559,6 +559,8 @@ body[data-panel="transform"] .panel-head { background: var(--accent); color: var
 .wp-type-picker .mini-btn.active { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
 .wp-pose { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .wp-pose input { width: 100%; min-width: 0; }
+.wp-elevator { display: grid; grid-template-columns: 1.4fr 1.4fr 0.7fr; gap: 6px; }
+.wp-elevator input, .wp-elevator select { width: 100%; min-width: 0; }
 
 /* Cok haritali ayar paneli: genis, kolay tiklanir dugmeler */
 .compare-section { display: grid; gap: 10px; }

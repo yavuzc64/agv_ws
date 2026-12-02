@@ -8,10 +8,20 @@
  */
 
 import {
-  cloneWaypoints, createWaypoint, findWaypoint, isValidWaypointId, makeWaypointId,
-  normalizeAngle, setWaypointPose, WAYPOINT_TYPES, waypointPose,
+  cloneWaypoints, createWaypoint, ELEVATOR_ROLES, elevatorChains, elevatorInfo, findWaypoint,
+  isValidWaypointId, makeWaypointId, normalizeAngle, setElevatorInfo, setWaypointPose,
+  WAYPOINT_TYPES, waypointPose,
 } from '../waypoints.mjs';
 import { h } from './dom.mjs';
+
+/** Asansor kimligi her zaman bu onek ve bir sayidir (asansor1, asansor2, ...). */
+const ELEVATOR_ID_PREFIX = 'asansor';
+
+/** 'asansor3' -> '3'; bu bicimde degilse ''. */
+function elevatorNumber(elevatorId) {
+  const match = /^asansor(\d+)$/.exec(elevatorId);
+  return match ? String(Number(match[1])) : '';
+}
 
 /** Kimlikten oge bulur. */
 const $ = (id) => document.getElementById(id);
@@ -26,6 +36,8 @@ export const HANDLE_RADIUS_PX = 8;
 const POSITION_DECIMALS = 3;
 /** Yon alaninin gosterim basamagi [derece]. */
 const YAW_DECIMALS = 1;
+/** Asansor rota cizgisinin rengi. */
+const ELEVATOR_ROUTE_COLOR = '#f59e0b';
 
 /** Nokta listesi ve duzenleyicisi. */
 export class WaypointController {
@@ -41,7 +53,8 @@ export class WaypointController {
         this.render();
       });
     }
-    for (const id of ['wp-id', 'wp-name', 'wp-type', 'wp-x', 'wp-y', 'wp-yaw']) {
+    for (const id of ['wp-id', 'wp-name', 'wp-type', 'wp-x', 'wp-y', 'wp-yaw', 'wp-elev', 'wp-role',
+      'wp-order']) {
       $(id).addEventListener('change', () => this.applyEditor());
     }
     $('wp-delete').addEventListener('click', () => this.remove(this.selectedId));
@@ -140,6 +153,11 @@ export class WaypointController {
       this.render();
       return;
     }
+    const elevator = this.readElevator();
+    if (!elevator) {
+      this.render();
+      return;
+    }
     const oldId = waypoint.id;
     this.change((document) => {
       const target = findWaypoint(document, oldId);
@@ -147,9 +165,54 @@ export class WaypointController {
       target.name = $('wp-name').value.trim();
       target.type = $('wp-type').value;
       setWaypointPose(target, { x, y, yaw: normalizeAngle((yawDeg * Math.PI) / 180) });
+      setElevatorInfo(target, elevator);
     }, { tool: 'waypoint-edit', id: oldId }, { oldId, id });
     this.selectedId = id;
     this.render();
+  }
+
+  /**
+   * Asansor alanlarini okur ve denetler; gecersizse uyarir ve null verir. Gorev bos ise nokta
+   * asansorle ilgisizdir (asansor no ve sira yok sayilir). Gorev secilince asansor no bossa son
+   * kullanilan no (yoksa 1), ara rota sirasi bossa ayni asansorun siradaki bos numarasi yazilir.
+   */
+  readElevator() {
+    const role = $('wp-role').value;
+    if (!role) {
+      return { elevator: '', role: '', order: null };
+    }
+    const number = $('wp-elev').value === '' ? (this.lastElevatorNumber ?? 1)
+      : Number($('wp-elev').value);
+    if (!Number.isInteger(number) || number < 1) {
+      this.toast('Asansör no 1, 2, 3 gibi bir tam sayı olmalı.', 'warning');
+      return null;
+    }
+    const elevator = `${ELEVATOR_ID_PREFIX}${number}`;
+    const others = this.document.waypoints
+      .filter((waypoint) => waypoint.id !== this.selectedId)
+      .map((waypoint) => elevatorInfo(waypoint))
+      .filter((info) => info && info.elevator === elevator);
+    if (role !== 'route' && others.some((info) => info.role === role)) {
+      this.toast(`Asansör ${number} için "${ELEVATOR_ROLES[role]}" zaten var; her görevden `
+        + 'yalnız bir nokta olabilir (Ara rota hariç).', 'warning');
+      return null;
+    }
+    let order = null;
+    if (role === 'route') {
+      const taken = others.filter((info) => info.role === 'route').map((info) => info.order);
+      order = $('wp-order').value === '' ? Math.max(0, ...taken) + 1 : Number($('wp-order').value);
+      if (!Number.isInteger(order) || order < 1) {
+        this.toast('Sıra 1, 2, 3 gibi bir tam sayı olmalı.', 'warning');
+        return null;
+      }
+      if (taken.includes(order)) {
+        this.toast(`Asansör ${number} içinde ara rota sırası ${order} başka noktada var; `
+          + `boş sıra: ${Math.max(0, ...taken) + 1}.`, 'warning');
+        return null;
+      }
+    }
+    this.lastElevatorNumber = number;
+    return { elevator, role, order };
   }
 
   /** Liste ve secili nokta duzenleyicisini cizer. */
@@ -171,11 +234,21 @@ export class WaypointController {
       'wp-x': pose.x.toFixed(POSITION_DECIMALS), 'wp-y': pose.y.toFixed(POSITION_DECIMALS),
       'wp-yaw': ((pose.yaw * 180) / Math.PI).toFixed(YAW_DECIMALS),
     };
+    const info = elevatorInfo(selected);
+    Object.assign(fields, {
+      'wp-elev': info ? elevatorNumber(info.elevator) : '', 'wp-role': info ? info.role : '',
+      'wp-order': info && info.order ? String(info.order) : '',
+    });
     for (const [id, value] of Object.entries(fields)) {
       if (document.activeElement !== $(id)) {
         $(id).value = value;
       }
     }
+    if (info && elevatorNumber(info.elevator) !== '') {
+      this.lastElevatorNumber = Number(elevatorNumber(info.elevator));
+    }
+    $('wp-order').disabled = $('wp-role').value !== 'route';
+    $('wp-elev').disabled = !$('wp-role').value;
   }
 
   /** Liste satiri: tur rengi, ad (yoksa kimlik), koordinat; tiklayinca secer ve gorunume getirir. */
@@ -190,9 +263,45 @@ export class WaypointController {
         this.select(waypoint.id);
         this.editor.centerOnWorld(pose.x, pose.y);
       },
-    }, dot, h('span', { className: 'layer-name', text: waypoint.name || waypoint.id }),
+    }, dot, h('span', { className: 'layer-name', text: this.rowLabel(waypoint) }),
     h('span', { className: 'count', text: `${pose.x.toFixed(1)}, ${pose.y.toFixed(1)}` }));
     return row;
+  }
+
+  /** Liste etiketi: ad (yoksa kimlik) ve asansor noktasiysa asansor, gorev, sira. */
+  rowLabel(waypoint) {
+    const label = waypoint.name || waypoint.id;
+    const info = elevatorInfo(waypoint);
+    if (!info) {
+      return label;
+    }
+    const order = info.order ? ` ${info.order}` : '';
+    const number = elevatorNumber(info.elevator) || info.elevator;
+    return `${label} · Asansör ${number}: ${ELEVATOR_ROLES[info.role] || '?'}${order}`;
+  }
+
+  /** Asansor noktalarini rota sirasiyla ince kesikli cizgiyle birlestirir. */
+  drawElevatorRoutes(ctx) {
+    ctx.save();
+    ctx.setLineDash([6, 5]);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = ELEVATOR_ROUTE_COLOR;
+    for (const chain of Object.values(elevatorChains(this.document))) {
+      if (chain.length < 2) {
+        continue;
+      }
+      ctx.beginPath();
+      chain.forEach((waypoint, index) => {
+        const point = this.project(waypoint);
+        if (index === 0) {
+          ctx.moveTo(point.x, point.y);
+        } else {
+          ctx.lineTo(point.x, point.y);
+        }
+      });
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   /** Noktanin ekran konumu. */
@@ -221,6 +330,7 @@ export class WaypointController {
       return false;
     }
     ctx.font = '12px system-ui, sans-serif';
+    this.drawElevatorRoutes(ctx);
     for (const waypoint of waypoints) {
       const preview = override && override.id === waypoint.id ? override.pose : null;
       this.drawMarker(ctx, waypoint.type, preview ?? waypointPose(waypoint),

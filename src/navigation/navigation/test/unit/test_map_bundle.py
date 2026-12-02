@@ -18,8 +18,8 @@ import math
 from pathlib import Path
 
 from navigation.core.map_bundle import (
-    BundleError, find_address, load_bundle, merge_masks, publish_bundle, read_pgm, write_pgm,
-    yaw_from_pose)
+    _blocked_point, _corridor_warnings, _Grid, BundleError, find_address, load_bundle, merge_masks,
+    publish_bundle, read_pgm, write_pgm, yaw_from_pose)
 import pytest
 import yaml
 
@@ -284,3 +284,106 @@ def test_old_role_property_alone_is_not_published(tmp_path: Path) -> None:
     result = publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
     assert len(result.warnings) == 1
     assert load_bundle(str(tmp_path / 'nav'), 'kat0').keepout_yaml == ''
+
+
+def _elevator_points(room: bool = True, **overrides) -> list:
+    """Gecerli bir asansorun editor noktalari; overrides ile rol -> nokta listesi degisir."""
+    def point(name, role, x, y, yaw, **extra):
+        return _waypoint(name, 'via', _pose(x, y, yaw), dict(elevator='a1', role=role, **extra))
+
+    points = {
+        'front': [point('f', 'front', 1.0, 4.0, math.pi / 2)],
+        'cabin': [point('c', 'cabin', 1.0, 5.2, 0.0)],
+    }
+    if room:
+        points.update({
+            'door_out': [point('do', 'door_out', 3.0, 0.0, math.pi / 2)],
+            'door_in': [point('di', 'door_in', 3.0, 1.5, 0.0)],
+            'route': [point('r2', 'route', 1.0, 3.0, 0.0, order=2),
+                      point('r1', 'route', 3.0, 3.0, 0.0, order=1)]})
+    points.update(overrides)
+    return [waypoint for role in points.values() for waypoint in role]
+
+
+def test_elevator_is_published_and_loaded(tmp_path: Path) -> None:
+    """Asansor noktalari elevators.yaml'a yazilir; route properties.order sirasina dizilir."""
+    editor = make_editor_map(tmp_path, [], _elevator_points(), {})
+    publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
+    elevator = load_bundle(str(tmp_path / 'nav'), 'kat0').elevators[0]
+    assert elevator.elevator_id == 'a1'
+    assert elevator.door_out[:2] == (3.0, 0.0) and elevator.door_in[:2] == (3.0, 1.5)
+    assert [pose[:2] for pose in elevator.route] == [(3.0, 3.0), (1.0, 3.0)]
+    assert elevator.front[:2] == (1.0, 4.0) and elevator.cabin[:2] == (1.0, 5.2)
+
+
+def test_elevator_without_room_needs_only_front_and_cabin(tmp_path: Path) -> None:
+    """Odasi olmayan katta yalniz front ve cabin yeterlidir."""
+    editor = make_editor_map(tmp_path, [], _elevator_points(room=False), {})
+    publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
+    elevator = load_bundle(str(tmp_path / 'nav'), 'kat0').elevators[0]
+    assert elevator.door_out is None and elevator.door_in is None and elevator.route == []
+
+
+def test_bundle_without_elevators_loads_empty(tmp_path: Path) -> None:
+    """Asansoru olmayan (ya da eski) paket bos asansor listesiyle yuklenir."""
+    editor = make_editor_map(tmp_path, [], [], {})
+    publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
+    assert not (tmp_path / 'nav' / 'kat0' / 'elevators.yaml').exists()
+    assert load_bundle(str(tmp_path / 'nav'), 'kat0').elevators == []
+
+
+def _drop(role: str) -> dict:
+    """Bir rolu noktalardan cikarmak icin override."""
+    return {role: []}
+
+
+def _move(role: str, x: float, y: float) -> dict:
+    """Bir rolun noktasini tasimak icin override (route disindaki roller)."""
+    base = {waypoint['id']: waypoint for waypoint in _elevator_points()}
+    ids = {'door_in': 'di', 'cabin': 'c', 'front': 'f', 'door_out': 'do'}
+    waypoint = dict(base[ids[role]])
+    waypoint['pose'] = _pose(x, y, 0.0 if role in ('door_in', 'cabin') else math.pi / 2)
+    return {role: [waypoint]}
+
+
+@pytest.mark.parametrize('overrides', [
+    _drop('front'), _drop('cabin'), _drop('door_in'), _drop('door_out'),
+    _move('door_in', 3.2, 1.5),    # kapi eksenine 0.2 m uzak
+    _move('door_in', 3.0, -1.0),   # eksenin gerisinde
+    _move('cabin', 1.2, 5.2),      # asansor eksenine 0.2 m uzak
+])
+def test_elevator_errors_raise(tmp_path: Path, overrides: dict) -> None:
+    """Eksik rol, eksenden sapma ve eksenin gerisindeki nokta yayini durdurur."""
+    editor = make_editor_map(tmp_path, [], _elevator_points(**overrides), {})
+    with pytest.raises(BundleError):
+        publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
+    assert not (tmp_path / 'nav' / 'kat0').exists()
+
+
+def test_elevator_property_errors_raise(tmp_path: Path) -> None:
+    """Bilinmeyen rol, goal turu, tekrar eden ve eksik route sirasi yayini durdurur."""
+    cases = {
+        'rol': [_waypoint('x', 'via', _pose(0, 0, 0), {'elevator': 'a1', 'role': 'baska'})],
+        'tur': [_waypoint('x', 'goal', _pose(0, 0, 0), {'elevator': 'a1', 'role': 'front'})],
+        'sira': [_waypoint('x', 'via', _pose(0, 0, 0), {'elevator': 'a1', 'role': 'route'})],
+        'tekrar': _elevator_points() + [
+            _waypoint('r3', 'via', _pose(2, 3, 0),
+                      {'elevator': 'a1', 'role': 'route', 'order': 1})],
+        'cift_front': _elevator_points() + [
+            _waypoint('f2', 'via', _pose(1, 4, 0), {'elevator': 'a1', 'role': 'front'})],
+    }
+    for name, waypoints in cases.items():
+        editor = make_editor_map(tmp_path / name, [], waypoints, {})
+        with pytest.raises(BundleError):
+            publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
+
+
+def test_elevator_corridor_warning(tmp_path: Path) -> None:
+    """Hat boyunca 0.35 m icinde dolu hucre varsa yalniz uyari verilir."""
+    pixels = bytearray([FREE]) * (WIDTH * HEIGHT)
+    pixels[5] = 0
+    grid = _Grid(WIDTH, HEIGHT, bytes(pixels), 0.05, (0.0, 0.0), 0, 0.65)
+    assert _blocked_point(grid, (0.0, 0.1, 0.0), (0.2, 0.1, 0.0), 0.35) is not None
+    free = _Grid(WIDTH, HEIGHT, bytes([FREE]) * (WIDTH * HEIGHT), 0.05, (0.0, 0.0), 0, 0.65)
+    assert _blocked_point(free, (0.0, 0.1, 0.0), (0.2, 0.1, 0.0), 0.35) is None
+    assert _corridor_warnings('a1', [(0.0, 0.1, 0.0), (0.2, 0.1, 0.0)], grid)

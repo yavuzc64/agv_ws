@@ -1,0 +1,39 @@
+# Asansor yurutucusunun tek asamasi (/agv_elevator/ride). Cagiran: agv_manager (tek istemci).
+# Nav2 bu asamalarda calismaz; robotu yalniz yurutucu surer (/cmd_vel_gate). Asamalar arasindaki
+# bekleme, onay ve iptal kararlarini manager verir.
+
+# Goal
+uint8 STAGE_TO_FRONT = 0     # door_out -> door_in -> route -> front (oda kapisindan asansor onune)
+uint8 STAGE_ENTER_CABIN = 1  # front -> cabin; kabin noktasina varinca ya da onde stop_clearance kalinca durur
+uint8 STAGE_EXIT_CABIN = 2   # bosluk kontrolu, yerinde donus, cabin -> front
+uint8 STAGE_TO_DOOR = 3      # front -> route (ters) -> door_in -> door_out
+uint8 stage
+string elevator_id
+# Asamanin noktalari sirayla, map cercevesinde (x, y, yaw = orientation z-donusu); manager doldurur.
+geometry_msgs/Pose[] route
+# STAGE_EXIT_CABIN: cikista bakilacak yon [rad] (hedef katin front noktasina); NaN = donme.
+float32 exit_heading
+# Devam: bu segmentten baslanir (0 = bastan); onceki segmentler yapilmis sayilir.
+uint8 start_segment
+# Eksen kontrolu yapilacak route indeksleri: robotun kapi eksenine yanal sapmasi sinirda olmali.
+uint8[] axis_check
+---
+# Result
+string REASON_OK = "ok"
+string REASON_CANCELED = "canceled"
+string REASON_GATE_FAILED = "gate_failed"       # GatePass takildi, deneme siniri doldu
+string REASON_AXIS_OFF = "axis_off"             # kapi eksenine oturulamadi, kapiya girilmedi
+string REASON_PIVOT_BLOCKED = "pivot_blocked"   # kabinde donmek icin bosluk yok
+string REASON_NO_POSE = "no_pose"               # TF ya da nokta yok
+string REASON_TIMEOUT = "timeout"
+bool success
+uint8 segment           # son tamamlanan segmentin ardindan siradaki (devam icin start_segment)
+string reason
+string message
+---
+# Feedback
+string step             # PIVOT, GATE_PASS, RETREAT, CABIN_ENTER, CABIN_TURN, ...
+uint8 segment           # uzerinde calisilan segment
+uint8 segment_count
+float32 front_clearance_m   # lidar on mesafesi [m]; NaN = olculemedi
+string message

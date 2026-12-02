@@ -9,6 +9,7 @@ uint8 MODE_NAVIGATING = 3   # navigasyon gorevi yurutuluyor
 uint8 MODE_RECOVERING = 4   # agv_recovery manevrasi suruyor
 uint8 MODE_HELP = 5         # isik + siren, operator onayi bekleniyor; motor gucu kesikken onaysiz kalkar
 uint8 MODE_FAULT = 6        # bir surec grubu sagliksiz ya da yeniden baslatiliyor
+uint8 MODE_ELEVATOR = 7     # asansor gorevi: Nav2 bekler, agv_elevator surer ya da operator onayi beklenir
 
 # Navigasyon gorevinin durumu (tasarim 3.5).
 uint8 TASK_NONE = 0
@@ -24,6 +25,8 @@ uint8 TASK_FAILED = 9
 uint8 TASK_SUSPENDED = 10  # kol devraldi ya da grup arizasi: hedef korunur, mod kalkinca surer
 uint8 TASK_RELOCALIZE = 11  # robot dururken konum kontrolu basarisiz: yerel arama, gerekirse donus adimlari
 uint8 TASK_GATE = 12         # gecit manevrasi: lidarla ortalayarak A'dan B'ye duz gecis (agv_recovery)
+uint8 TASK_ELEVATOR = 13     # asansor asamasi suruyor (agv_elevator); Nav2 bosta
+uint8 TASK_ELEVATOR_WAIT = 14  # asansor gorevi operator onayi bekliyor (elevator_waiting_for)
 
 # Surec grubunun durumu (group_states elemanlari).
 uint8 GROUP_STOPPED = 0
@@ -49,3 +52,8 @@ string floor                # etkin haritanin kati
 string last_transition_reason   # son mod ya da gorev degisikliginin nedeni
 bool task_held              # gorev bekletiliyor (~/hold ya da kurtarma testinde takilma)
 bool recovery_test_mode     # acikken takilma ve kose kilidinde manevra yerine bekletilir
+string elevator_id          # suren asansor gorevinin asansoru; gorev yoksa bos
+uint8 elevator_stage        # ElevatorRide.STAGE_* (suren ya da siradaki asama)
+string elevator_step        # yurutucunun ic adimi (PIVOT, GATE_PASS, ...); bos olabilir
+string elevator_waiting_for # door_open, floor_ready, resume; onay beklenmiyorsa bos
+float32 elevator_clearance_m  # lidar on mesafesi [m]; NaN = yok

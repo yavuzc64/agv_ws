@@ -2,6 +2,8 @@
 
 **BLUF:** `ros2 launch agv_manager elevator_scenario.launch.py` robotu dışarıdan komut vermeden asansör odası önüne sürer, oda kapısından ve asansör kapısından lidarla ortalayarak geçirir ve kabinde önde 40 cm kalınca durdurur. Sahada denenmedi.
 
+**Not (K27):** bu betikli senaryo eski yoldur. Asansör görevi artık manager'dan `/agv_manager/elevator` servisi ve konsol paneliyle yürür; ayrıntı `docs/ASANSOR_BINIS.md` ve `docs/DECISION_LOG.md` K27. Bu senaryo saha denemesi geçince arşive taşınacaktır.
+
 ## Akış
 
 1. Manager `IDLE` olunca (`start_delay_s` sonra) kendiliğinden başlar.

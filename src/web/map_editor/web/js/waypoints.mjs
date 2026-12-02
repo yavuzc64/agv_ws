@@ -15,6 +15,18 @@ export const WAYPOINT_TYPES = {
   via: { label: 'Ara', color: '#38bdf8', prefix: 'ara' },
 };
 
+/**
+ * Asansor noktasi gorevleri, rota sirasi (door_out -> door_in -> route -> front -> cabin).
+ * Navigasyon paketi (navigation/core/map_bundle.py ELEVATOR_ROLES) ayni adlari bekler.
+ */
+export const ELEVATOR_ROLES = {
+  door_out: 'Oda kapısı dışı',
+  door_in: 'Oda kapısı içi',
+  route: 'Ara rota',
+  front: 'Asansör önü',
+  cabin: 'Kabin ortası',
+};
+
 /** Nokta kimligi kurali (sunucu ile ayni). */
 const WAYPOINT_ID_PATTERN = /^[a-z0-9][a-z0-9_]{0,47}$/;
 
@@ -104,4 +116,60 @@ export function hitTestWaypoint(document, project, screenX, screenY, radiusPx) {
     }
   }
   return best;
+}
+
+/** Noktanin asansor bilgisi {elevator, role, order}; asansor noktasi degilse null. */
+export function elevatorInfo(waypoint) {
+  const properties = waypoint.properties ?? {};
+  if (typeof properties.elevator !== 'string' || properties.elevator === '') {
+    return null;
+  }
+  const order = Number(properties.order);
+  return {
+    elevator: properties.elevator,
+    role: properties.role in ELEVATOR_ROLES ? properties.role : '',
+    order: Number.isInteger(order) && order > 0 ? order : null,
+  };
+}
+
+/**
+ * Noktanin asansor ozelliklerini yerinde yazar; baska ozelliklere dokunmaz. Asansor kimligi bos
+ * ise uc anahtar da silinir; order yalniz route gorevinde tutulur. Asansor noktasi 'via' turundedir
+ * (hedef olursa adres listesine karisirdi).
+ */
+export function setElevatorInfo(waypoint, { elevator, role, order }) {
+  const properties = { ...(waypoint.properties ?? {}) };
+  delete properties.elevator;
+  delete properties.role;
+  delete properties.order;
+  const id = (elevator ?? '').trim();
+  if (id) {
+    properties.elevator = id;
+    if (role) {
+      properties.role = role;
+    }
+    if (role === 'route' && Number.isInteger(order) && order > 0) {
+      properties.order = order;
+    }
+    waypoint.type = 'via';
+  }
+  waypoint.properties = properties;
+}
+
+/** Asansorlerin kimligine gore sirali noktalari: {kimlik: [nokta, ...]} (rota sirasiyla). */
+export function elevatorChains(document) {
+  const rank = { door_out: 0, door_in: 1, route: 2, front: 3, cabin: 4 };
+  const chains = {};
+  for (const waypoint of document.waypoints) {
+    const info = elevatorInfo(waypoint);
+    if (info && info.role) {
+      (chains[info.elevator] ??= []).push({ waypoint, info });
+    }
+  }
+  for (const [id, items] of Object.entries(chains)) {
+    items.sort((a, b) => rank[a.info.role] - rank[b.info.role]
+      || (a.info.order ?? 0) - (b.info.order ?? 0));
+    chains[id] = items.map((item) => item.waypoint);
+  }
+  return chains;
 }
