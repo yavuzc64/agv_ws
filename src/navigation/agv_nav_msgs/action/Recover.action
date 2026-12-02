@@ -20,6 +20,10 @@ geometry_msgs/Point gate_from
 geometry_msgs/Point gate_to
 float32 gate_speed
 bool gate_reverse           # REASON_GATE_EXIT: robot cikisa ters bakiyor, eksen boyunca geri git
+# REASON_GATE_PASS: B'ye bu kadar ya da daha az kalmisken lidar ortalamasi iptal sinirini asar ama
+# A->B dogrusu asmazsa (acik odada kasa biter, onde duvar gorunur) iptal yerine dogru izlenir [m].
+# 0 = kapali: lidar sinirin ustundeyse manevra iptal edilir.
+float32 gate_path_fallback_m 0.0
 ---
 # Result
 uint8 PRIMITIVE_NONE = 255

@@ -45,6 +45,11 @@ struct GatePassParams
   double blend_time_s{0.4};          /**< Lidar ile yol takibi arasi gecis suresi [s]. */
   double finish_tolerance_m{0.05};   /**< B'ye bu kadar kalinca manevra biter [m]. */
   double abort_shift_m{0.25};        /**< Ortalama hatasi bunu asarsa manevra iptal [m]. */
+  /** B'ye bu kadar kalmisken lidar kestirimi sinir disi ise yol dogrusu izlenir [m]; 0 kapali. */
+  double fallback_within_m{0.0};
+  double fallback_hold_s{2.0};       /**< Reddedilen lidara yeniden guvenmeden once bekleme [s]. */
+  double body_half_width_m{0.30};    /**< Geri dusme koridorunun yarim eni [m]. */
+  double body_front_m{0.30};         /**< Govde on kenarinin base_link'e uzakligi [m]. */
   double abort_heading_rad{0.6};     /**< Yon hatasi bunu asarsa iptal (pivot yok) [rad]. */
   double stall_time_s{4.0};          /**< Bu surede ilerleme olmazsa iptal [s]. */
   double stall_progress_m{0.02};     /**< Stall suresinde gereken en az ilerleme [m]. */
@@ -79,6 +84,7 @@ struct GatePassStep
   double shift_m{0.0};             /**< Yanal hata, sola pozitif (robot sola gitmeli) [m]. */
   double lidar_weight{0.0};        /**< Lidar kestiriminin agirligi (0 yol takibi, 1 lidar). */
   SideDistances sides;             /**< Lidar yan mesafeleri. */
+  bool is_lidar_rejected{false};   /**< Lidar sinir disi bulundu, yol dogrusu izleniyor. */
 };
 
 /**
@@ -112,6 +118,7 @@ private:
   double axis_yaw_rad_{0.0};
   agv_nav_core::Twist2D last_command_;
   double lidar_weight_{0.0};
+  double reject_left_s_{0.0};
   double previous_shift_m_{0.0};
   double shift_rate_{0.0};
   bool has_previous_{false};
@@ -127,6 +134,15 @@ private:
  */
 SideDistances estimateSideDistances(
   const std::vector<agv_nav_core::Point2D> & points, double axis_error_rad,
+  const GatePassParams & params);
+
+/**
+ * Govdenin B'ye kadar supurecegi koridorda (yol eksenine gore |yanal| < body_half_width_m, on
+ * kenarin B'de varacagi yere kadar) en az nearest_rank nokta var mi bakar. B'nin otesindeki duvar
+ * sayilmaz.
+ */
+bool isPathBlocked(
+  const std::vector<agv_nav_core::Point2D> & points, double axis_error_rad, double remaining_m,
   const GatePassParams & params);
 
 }  // namespace agv_recovery

@@ -194,6 +194,84 @@ TEST(GatePass, AbortsOnLargeCenterError)
   EXPECT_FALSE(step.succeeded);
 }
 
+/** Bir yan acilinca lidar sinir disina tasar; geri dusme acikken yol dogrusu izlenip varilir. */
+TEST(GatePass, FollowsPathLineWhenOneSideOpensUp)
+{
+  Walls walls;
+  walls.left_y = 0.92;     // lidar kaymasi 0.30 m, dogrudan sapma 0
+  walls.right_y = -0.32;
+  GatePassParams params;
+  GatePass strict(params, {0.0, 0.0}, {1.5, 0.0});
+  Robot strict_robot{{0.0, 0.0, 0.0}};
+  EXPECT_FALSE(run(strict, strict_robot, walls).succeeded);
+
+  params.fallback_within_m = 10.0;
+  GatePass gate(params, {0.0, 0.0}, {1.5, 0.0});
+  Robot robot{{0.0, 0.0, 0.0}};
+  EXPECT_TRUE(run(gate, robot, walls).succeeded);
+  EXPECT_NEAR(robot.pose.y_m, 0.0, 0.03);
+}
+
+/** Geri dusme yalniz B'ye verilen mesafe icinde calisir. */
+TEST(GatePass, FallbackIsLimitedToRemainingDistance)
+{
+  Walls walls;
+  walls.left_y = 0.92;
+  walls.right_y = -0.32;
+  GatePassParams params;
+  params.fallback_within_m = 0.3;
+  GatePass gate(params, {0.0, 0.0}, {1.5, 0.0});
+  Robot robot{{0.0, 0.0, 0.0}};
+  EXPECT_FALSE(run(gate, robot, walls).succeeded);
+}
+
+/** Koridora giren engel (kapi kanadi) lidari sinir disina tasirsa geri dusme calismaz. */
+TEST(GatePass, FallbackNeverDrivesIntoAnObstacleInThePath)
+{
+  GatePassParams params;
+  params.fallback_within_m = 10.0;
+  GatePass gate(params, {0.0, 0.0}, {1.5, 0.0});
+  const Pose2D pose{0.0, 0.0, 0.0};
+  Walls walls;
+  walls.left_y = 0.60;
+  walls.right_y = -0.60;
+  walls.door_start = 0.0;
+  auto points = scanWalls(pose, walls);
+  for (double x = 0.65; x < 0.75; x += 0.02) {
+    points.push_back({x, 0.08});
+  }
+  GatePassStep step;
+  for (int i = 0; i < 40 && !step.is_finished; ++i) {
+    step = gate.update({pose, points, kDt});
+    EXPECT_FALSE(step.is_lidar_rejected);
+  }
+  EXPECT_TRUE(step.is_finished);
+  EXPECT_FALSE(step.succeeded);
+}
+
+/** B'nin otesindeki duvar koridoru kapatmaz; B'den onceki kapatir. */
+TEST(GatePass, WallBeyondTheTargetDoesNotBlockThePath)
+{
+  const std::vector<Point2D> wall{{0.80, -0.1}, {0.80, 0.0}, {0.80, 0.1}};
+  EXPECT_FALSE(agv_recovery::isPathBlocked(wall, 0.0, 0.38, GatePassParams{}));
+  EXPECT_TRUE(agv_recovery::isPathBlocked(wall, 0.0, 1.80, GatePassParams{}));
+}
+
+/** Robot dogrudan da sinirin otesindeyse geri dusme iptali engellemez. */
+TEST(GatePass, FallbackDoesNotHideLargePathError)
+{
+  GatePassParams params;
+  params.fallback_within_m = 10.0;
+  GatePass gate(params, {0.0, 0.0}, {1.5, 0.0});
+  const Pose2D pose{0.0, 0.30, 0.0};
+  Walls walls;
+  walls.has_left = false;
+  walls.has_right = false;
+  const GatePassStep step = gate.update({pose, scanWalls(pose, walls), kDt});
+  EXPECT_TRUE(step.is_finished);
+  EXPECT_FALSE(step.succeeded);
+}
+
 /** Komuta ragmen ilerlenmezse (monitor durdurdu) stall suresinde iptal edilir. */
 TEST(GatePass, AbortsWhenNotProgressing)
 {

@@ -28,6 +28,7 @@ class World(Node):
         self.scan_range = scan_range
         self.recover_goals = []
         self.fail_next = 0
+        self.fallbacks = []
         self.land_offset = (0.0, 0.0)
         self.broadcaster = TransformBroadcaster(self)
         self.create_timer(0.02, self.tick)
@@ -68,6 +69,7 @@ class World(Node):
 
     def execute(self, goal_handle):
         goal = goal_handle.request
+        self.fallbacks.append(round(goal.gate_path_fallback_m, 2))
         self.recover_goals.append((goal.reason, (goal.gate_from.x, goal.gate_from.y),
                                    (goal.gate_to.x, goal.gate_to.y), goal.gate_speed))
         for _ in range(5):
@@ -143,6 +145,8 @@ def main():
           [g[3] for g in world.recover_goals])
     check('robot ended at front', math.hypot(world.pose[0] - 1.0, world.pose[1] - 4.0) < 0.01)
     print('feedback steps', sorted(set(feedback)))
+    check('path fallback off at door entry only', world.fallbacks == [0.0, 10.0, 10.0],
+          world.fallbacks)
 
     # 2) Door entry retry: first GatePass fails -> retreat -> retry.
     world.recover_goals.clear()
@@ -200,9 +204,11 @@ def main():
     time.sleep(0.5)
     world.recover_goals.clear()
     world.pose[:] = [1.0, 5.2, math.pi / 2]  # facing the elevator door (away from exit)
+    world.fallbacks.clear()
     result, _ = run_stage(client, executor_node, 2, cabin_route)
     check('exit cabin pivots 180 then GatePass', result is not None and result.success
           and len(world.recover_goals) == 1, (result.reason, result.message) if result else None)
+    check('cabin exit fallback only near the front', world.fallbacks == [0.8], world.fallbacks)
     check('robot faces exit direction', abs(math.sin(world.pose[2] / 2 - (-math.pi / 2) / 2)) < 0.1
           or abs(world.pose[2] + math.pi / 2) < 0.1 or abs(world.pose[2] - 3 * math.pi / 2) < 0.1,
           world.pose[2])

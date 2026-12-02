@@ -194,6 +194,10 @@ class ElevatorExecutor(Node):
         self._declare('gate_retry_wait_s', 1.0, 'Yeniden denemeden once bekleme [s]')
         self._declare('exit_heading_min_distance_m', 1.0,
                       'Hedef bundan yakinsa cikis yonu yerine hedefe bakilir [m]')
+        self._declare('room_fallback_m', 10.0,
+                      'Oda parcasinda sinir disi lidar yerine dogru izlenebilecek son mesafe [m]')
+        self._declare('cabin_exit_fallback_m', 0.8,
+                      'Kabin cikisinda ayni sinir [m]; asansor kapisi bunun disinda kalmali')
         self._declare('axis_tol_m', 0.15, 'Eksen kontrolunde azami yanal sapma [m]')
         self._declare('pivot_max_rad_s', 0.3, 'Yerinde donus azami aci hizi [rad/s]')
         self._declare('pivot_min_rad_s', 0.1, 'Yerinde donus asgari aci hizi [rad/s]')
@@ -617,7 +621,28 @@ class ElevatorExecutor(Node):
         goal.gate_to.x, goal.gate_to.y = target
         goal.gate_speed = float(route_math.segment_speed_mps(
             job.stage, job.index, count, job.attempts, self.speeds))
+        goal.gate_path_fallback_m = float(self._path_fallback_m(job, count))
         return goal
+
+    def _path_fallback_m(self, job: _Job, count: int) -> float:
+        """Segmentte lidar sinir disiyken harita dogrusuna gecilebilecek son mesafeyi verir.
+
+        Kapi girisinde ve kabine giriste lidar sinir disiysa durmak gerekir; kabinden cikista
+        yalniz asansor kapisi gecildikten sonraki oda kisminda dogru izlenir.
+
+        Args:
+            job: Suren asama.
+            count: Segment sayisi.
+
+        Returns:
+            Hedefe kalan mesafe siniri [m]; 0 kapali.
+        """
+        if (job.stage == route_math.STAGE_ENTER_CABIN
+                or route_math.is_door_entry(job.stage, job.index)):
+            return 0.0
+        if job.stage == route_math.STAGE_EXIT_CABIN:
+            return self._number('cabin_exit_fallback_m')
+        return self._number('room_fallback_m')
 
     def _step_send(self, job: _Job, pose: route_math.Pose) -> None:
         """Recover hedefini gonderir.

@@ -77,6 +77,24 @@ SideDistances estimateSideDistances(
   return sides;
 }
 
+bool isPathBlocked(
+  const std::vector<Point2D> & points, double axis_error_rad, double remaining_m,
+  const GatePassParams & params)
+{
+  const double cos_e = std::cos(axis_error_rad);
+  const double sin_e = std::sin(axis_error_rad);
+  const double reach_m = params.body_front_m + std::max(0.0, remaining_m);
+  int count = 0;
+  for (const Point2D & point : points) {
+    const double along = point.x_m * cos_e + point.y_m * sin_e;
+    const double lateral = -point.x_m * sin_e + point.y_m * cos_e;
+    if (along > 0.0 && along <= reach_m && std::abs(lateral) < params.body_half_width_m) {
+      ++count;
+    }
+  }
+  return count >= std::max(1, params.nearest_rank);
+}
+
 GatePass::GatePass(
   const GatePassParams & params, const Point2D & from, const Point2D & to, bool is_reverse)
 : params_(params), from_(from), to_(to), is_reverse_(is_reverse)
@@ -134,11 +152,36 @@ GatePassStep GatePass::update(const GatePassInput & raw_input)
   step.sides = estimateSideDistances(input.points, heading_error, params_);
   const double path_shift_m = -path_offset_m;
   const bool has_both = step.sides.has_left && step.sides.has_right;
-  const double target_weight = has_both ? 1.0 : 0.0;
-  const double blend_step = input.dt_s / std::max(params_.blend_time_s, 1e-3);
-  lidar_weight_ += std::clamp(target_weight - lidar_weight_, -blend_step, blend_step);
   const double lidar_shift_m =
     has_both ? (step.sides.left_m - step.sides.right_m) / 2.0 : path_shift_m;
+  // Acik alanda bir yanin bitmesi ya da ondeki duvarin yan sayilmasi lidari sinir disina tasir;
+  // konum dogruyu gosteriyorsa lidar bir sure birakilir (saha 2026-12-02). Yolda gercek engel
+  // (orn. kapanan kapi kanadi) varsa lidar birakilmaz.
+  const double remaining_m = length_m_ - step.progress_m;
+  const bool is_blocked = isPathBlocked(input.points, heading_error, remaining_m, params_);
+  const bool is_implausible = remaining_m <= params_.fallback_within_m &&
+    std::abs(lidar_shift_m) > params_.abort_shift_m &&
+    std::abs(path_shift_m) <= params_.abort_shift_m;
+  const bool was_rejected = reject_left_s_ > 0.0;
+  if (is_blocked) {
+    reject_left_s_ = 0.0;
+  } else if (is_implausible) {
+    reject_left_s_ = params_.fallback_hold_s;
+  } else {
+    reject_left_s_ = std::max(0.0, reject_left_s_ - input.dt_s);
+  }
+  step.is_lidar_rejected = reject_left_s_ > 0.0;
+  if (step.is_lidar_rejected) {
+    lidar_weight_ = 0.0;
+    if (!was_rejected) {
+      has_previous_ = false;   // kaynak degisimi turev sicramasi uretmesin
+      shift_rate_ = 0.0;
+    }
+  } else {
+    const double target_weight = has_both ? 1.0 : 0.0;
+    const double blend_step = input.dt_s / std::max(params_.blend_time_s, 1e-3);
+    lidar_weight_ += std::clamp(target_weight - lidar_weight_, -blend_step, blend_step);
+  }
   step.lidar_weight = lidar_weight_;
   step.shift_m = lidar_weight_ * lidar_shift_m + (1.0 - lidar_weight_) * path_shift_m;
   if (std::abs(step.shift_m) > params_.abort_shift_m) {

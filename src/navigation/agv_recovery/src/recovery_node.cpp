@@ -255,6 +255,9 @@ private:
     declareDouble("gate_stall_time", 4.0, "Bu surede ilerleme olmazsa iptal [s]", 1.0, 30.0);
     declareDouble("gate_stall_progress", 0.02, "Stall suresinde gereken ilerleme [m]", 0.0, 0.5);
     declareDouble("gate_timeout", 40.0, "Gecit manevrasinin en uzun suresi [s]", 5.0, 300.0);
+    declareDouble(
+      "gate_fallback_hold", 2.0, "Sinir disi lidara yeniden guvenmeden once bekleme [s]", 0.0,
+      30.0);
     declareDouble("gate_scan_timeout", 0.5, "Gecitte tarama en fazla yasi [s]", 0.1, 5.0);
   }
 
@@ -285,6 +288,7 @@ private:
     p.stall_time_s = get_parameter("gate_stall_time").as_double();
     p.stall_progress_m = get_parameter("gate_stall_progress").as_double();
     p.timeout_s = get_parameter("gate_timeout").as_double();
+    p.fallback_hold_s = get_parameter("gate_fallback_hold").as_double();
     gate_params_ = p;
     gate_scan_timeout_s_ = get_parameter("gate_scan_timeout").as_double();
     gate_exit_speed_mps_ = get_parameter("gate_exit_speed").as_double();
@@ -571,6 +575,9 @@ private:
     if (goal.gate_speed > 0.0F) {
       params.speed_mps = goal.gate_speed;
     }
+    params.fallback_within_m = is_exit ? 0.0 : goal.gate_path_fallback_m;
+    params.body_half_width_m = get_parameter("body_width").as_double() / 2.0;
+    params.body_front_m = get_parameter("body_length").as_double() / 2.0;
     gate_pass_ = std::make_unique<GatePass>(
       params, to_odom(goal.gate_from.x, goal.gate_from.y), to_odom(goal.gate_to.x, goal.gate_to.y),
       is_exit && goal.gate_reverse);
@@ -597,6 +604,12 @@ private:
     }
     const GatePassStep step = gate_pass_->update({readPose(), readPoints(), dt_s});
     publishCommand(step.command);
+    if (step.is_lidar_rejected) {
+      RCLCPP_WARN_THROTTLE(
+        get_logger(), *get_clock(), 2000,
+        "gecit: lidar ortalamasi sinir disi, yol dogrusu izleniyor (ilerleme %.2f m)",
+        step.progress_m);
+    }
     auto feedback = std::make_shared<Recover::Feedback>();
     feedback->primitive = last_primitive_;
     feedback->distance_m = static_cast<float>(step.progress_m);

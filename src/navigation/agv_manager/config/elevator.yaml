@@ -16,6 +16,8 @@ agv_elevator:
     gate_auto_retries: 3             # kullanici 2026-12-02: takilinca onay istemeden yeniden dene; kabine giris haric
     gate_retry_wait_s: 1.0           # [s] TAHMIN
     exit_heading_min_distance_m: 1.0  # [m] kabin cikisinda hedef bundan yakinsa dogrudan hedefe bakilir
+    room_fallback_m: 10.0            # [m] oda parcasi (oda kapisi cikisi dahil): sinir disi lidar yerine harita dogrusu
+    cabin_exit_fallback_m: 0.8       # [m] TAHMIN; kabinden cikista yalniz hedefe bu kadar kala (asansor kapisi gecildikten sonra)
     axis_tol_m: 0.15                 # [m] eksen kontrolunde azami yanal sapma; kapi payi her yanda ~5 cm (K26)
     pivot_max_rad_s: 0.3             # [rad/s]
     pivot_min_rad_s: 0.1             # [rad/s]

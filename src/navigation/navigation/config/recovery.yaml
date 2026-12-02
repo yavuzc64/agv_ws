@@ -127,6 +127,7 @@ agv_recovery:
     gate_blend_time: 0.4           # [s] lidar <-> yol takibi gecisi
     gate_finish_tolerance: 0.05    # [m]
     gate_abort_shift: 0.25         # [m] ortalama hatasi bunu asarsa iptal
+    gate_fallback_hold: 2.0        # [s] TAHMIN; sinir disi lidar bu kadar birakilir (hedefte gate_path_fallback_m)
     gate_abort_heading: 0.6        # [rad] yon hatasi bunu asarsa iptal (pivot yok)
     gate_stall_time: 4.0           # [s]
     gate_stall_progress: 0.02      # [m]
