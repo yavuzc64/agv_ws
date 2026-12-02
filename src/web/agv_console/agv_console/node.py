@@ -36,7 +36,7 @@ from agv_nav_msgs.msg import (
 from agv_nav_msgs.msg import MotionHealth
 from agv_nav_msgs.srv import GoToAddress, RunRecovery
 from ament_index_python.packages import get_package_share_directory
-from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import Odometry, Path as PathMsg
 from navigation.core.map_bundle import BundleError, load_bundle, read_pgm
 from rcl_interfaces.msg import ParameterDescriptor
@@ -101,6 +101,9 @@ class ConsoleNode(Node):
         self.decisions: List[dict] = []
         self.recoveries: List[dict] = []
         self.addresses: List[dict] = []
+        self.joystick = (0.0, 0.0)
+        self.joystick_stamp_s = float('-inf')
+        self.joystick_active = False
         self._create_interfaces()
         web_root = self.get_parameter('web_root').value or os.path.join(
             get_package_share_directory('agv_console'), 'web')
@@ -124,7 +127,11 @@ class ConsoleNode(Node):
                 ('path_max_points', 300, 'Tarayiciya giden yolun en cok nokta sayisi'),
                 ('motor_silent_s', 1.5, '/wheel_odom bu kadar susarsa motor gucu kesik [s]'),
                 ('initial_pose_xy_std', 0.25, 'Ilk poz konum belirsizligi [m]'),
-                ('initial_pose_yaw_std', 0.07, 'Ilk poz yon belirsizligi [rad]')):
+                ('initial_pose_yaw_std', 0.07, 'Ilk poz yon belirsizligi [rad]'),
+                ('joystick_topic', '/cmd_vel_teleop', 'Kumanda konusu; twist_mux kol girdisi'),
+                ('joystick_max_linear_mps', 0.30, 'Kumanda tam itis ileri hizi [m/s]'),
+                ('joystick_max_angular_rad_s', 0.60, 'Kumanda tam itis donme hizi [rad/s]'),
+                ('joystick_timeout_s', 0.30, 'Komut bu kadar gelmezse kumanda durur [s]')):
             self.declare_parameter(name, default, ParameterDescriptor(description=description))
 
     def _create_interfaces(self) -> None:
@@ -147,6 +154,9 @@ class ConsoleNode(Node):
         self.initial_pose_pub = self.create_publisher(
             PoseWithCovarianceStamped, '/initialpose', 10)
         self.goal_pub = self.create_publisher(PoseStamped, '/goal_pose', 10)
+        self.joystick_pub = self.create_publisher(
+            Twist, self.get_parameter('joystick_topic').value, 10)
+        self.create_timer(0.05, self._on_joystick_timer)
         self.service_clients = {
             'cancel': self.create_client(Trigger, '/agv_manager/cancel'),
             'acknowledge': self.create_client(Trigger, '/agv_manager/acknowledge'),
@@ -444,6 +454,8 @@ class ConsoleNode(Node):
         try:
             if name in ('initial_pose', 'goal'):
                 return self._publish_pose(name, payload)
+            if name == 'joystick':
+                return self._set_joystick(payload)
             if name == 'go_to_address':
                 response = self._call('go_to_address', GoToAddress.Request(
                     address=str(payload['address'])))
@@ -462,6 +474,47 @@ class ConsoleNode(Node):
             return self._result(response, response and response.success)
         except (KeyError, TypeError, ValueError) as error:
             return {'ok': False, 'message': f'gecersiz komut verisi: {error}'}
+
+    def _set_joystick(self, payload: dict) -> dict:
+        """Kumanda komutunu saklar ve hemen yayinlar; tarayici ~20 Hz tekrarlar.
+
+        Args:
+            payload: linear ve angular, her biri -1..1 (tam itisin orani).
+
+        Returns:
+            {'ok': True, 'message': ''}.
+        """
+        linear = max(-1.0, min(1.0, float(payload['linear'])))
+        angular = max(-1.0, min(1.0, float(payload['angular'])))
+        with self.lock:
+            self.joystick = (linear, angular)
+            self.joystick_stamp_s = time.monotonic()
+        self._publish_joystick(linear, angular)
+        return {'ok': True, 'message': ''}
+
+    def _publish_joystick(self, linear: float, angular: float) -> None:
+        """Oranlari parametre tavanlariyla carpip Twist olarak yayinlar.
+
+        Args:
+            linear: -1..1, ileri pozitif.
+            angular: -1..1, sola pozitif.
+        """
+        message = Twist()
+        message.linear.x = linear * self.get_parameter('joystick_max_linear_mps').value
+        message.angular.z = angular * self.get_parameter('joystick_max_angular_rad_s').value
+        self.joystick_pub.publish(message)
+
+    def _on_joystick_timer(self) -> None:
+        """Komut taze ise yayini surdurur; bayatlayinca bir kez sifir yayinlayip susar."""
+        with self.lock:
+            linear, angular = self.joystick
+            age_s = time.monotonic() - self.joystick_stamp_s
+        if age_s < self.get_parameter('joystick_timeout_s').value:
+            self.joystick_active = True
+            self._publish_joystick(linear, angular)
+        elif self.joystick_active:
+            self.joystick_active = False
+            self._publish_joystick(0.0, 0.0)
 
     def _publish_pose(self, name: str, payload: dict) -> dict:
         """Ilk poz ya da serbest hedefi yayinlar.

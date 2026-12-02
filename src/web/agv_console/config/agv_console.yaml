@@ -12,3 +12,10 @@ agv_console:
     motor_silent_s: 1.5          # [s] manager motor_loss_detect_s (1 s) uzerinde
     initial_pose_xy_std: 0.25    # [m] manager pose_restore_xy_std (0.2) civari
     initial_pose_yaw_std: 0.07   # [rad]
+    # Kumanda paneli: tarayicidaki sanal joystick /cmd_vel_teleop'a yayinlar (twist_mux oncelik 100,
+    # manager bunu MANUAL sayar ve gorevi askiya alir). Komut ~20 Hz tekrarlanir; joystick_timeout_s
+    # boyunca gelmezse (sekme kapandi, ag koptu) sifir yayinlanir. udp_teleop ile ayni anda kullanma.
+    joystick_topic: "/cmd_vel_teleop"
+    joystick_max_linear_mps: 0.30    # [m/s] udp_teleop normal_speed ile ayni
+    joystick_max_angular_rad_s: 0.60 # [rad/s] TAHMIN
+    joystick_timeout_s: 0.30         # [s] twist_mux teleop zaman asimi (0.2) civari

@@ -14,6 +14,8 @@ EN COK KULLANILAN CALISTIRMA KONFIGURASYONU
   Laptop: tarayicidan http://<robot-ip>:8090/ ; ROS kurulumu gerekmez.
   Kurtarma eylemleri: yerinde don, 90 derece konumlanma, R1-R6 manevralari, AMCL guncelleme, costmap temizleme, R7 yardim.
   Harita araclari: Pose Estimate ve Hedef bir kez kullanilinca Kaydir'a doner; sag tik / Esc iptal eder.
+  Kumanda: sag altta yuzen, kucultulebilir sanal joystick; once 'Kilidi ac', tutarken surer. Tavanlar
+  agv_console.yaml joystick_*; /cmd_vel_teleop'a yayinlar (manager MANUAL sayar). udp_teleop ile birlikte kullanma.
   Komutlar robotu SURER (adrese git, hedef, kurtarma donusleri): hiz tavani 0.40 m/s, e-stop elde.
 
 ARAYUZ
@@ -23,7 +25,7 @@ ARAYUZ
   /agv_manager/go_to_address, run_recovery, cancel, acknowledge, reload_map,
   /agv_manager/hold, recovery_test_mode                                                servis istemcisi
   HTTP  GET /api/state /api/static /api/map/{map,keepout,speed} /api/events (SSE, 2 Hz)
-        POST /api/command/{initial_pose,goal,go_to_address,cancel,acknowledge,reload_map,recovery,hold,test_mode}
+        POST /api/command/{initial_pose,goal,go_to_address,cancel,acknowledge,reload_map,recovery,hold,test_mode,joystick}
 
 TESTLER
   colcon test --packages-select agv_console && colcon test-result --verbose
