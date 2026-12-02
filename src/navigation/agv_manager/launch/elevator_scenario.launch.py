@@ -16,6 +16,8 @@
 
 ros2 launch agv_manager elevator_scenario.launch.py
 ros2 launch agv_manager elevator_scenario.launch.py params_file:=/baska/yaml
+ros2 launch agv_manager elevator_scenario.launch.py scenario:=exit_room   # on odadan cik
+ros2 launch agv_manager elevator_scenario.launch.py scenario:=round_trip  # gir, don, cik
 """
 
 import os
@@ -38,6 +40,10 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription([
         DeclareLaunchArgument('params_file', default_value=default_params,
                               description='Senaryo parametre dosyasi'),
+        DeclareLaunchArgument('scenario', default_value='board',
+                              description='board; exit_room: cik; round_trip: gir, don, cik'),
         Node(package='agv_manager', executable='elevator_scenario', name='elevator_scenario',
-             output='screen', parameters=[LaunchConfiguration('params_file')]),
+             output='screen',
+             parameters=[LaunchConfiguration('params_file'),
+                         {'scenario': LaunchConfiguration('scenario')}]),
     ])

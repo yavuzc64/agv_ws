@@ -21,6 +21,11 @@ Akis (agv_manager acik ve IDLE iken, baslatilinca kendiliginden):
 4. Asansor kapisindan GatePass ile lidarla ortalanarak girip, onde stop_clearance_m kalinca
    manevrayi iptal ederek durma.
 
+scenario:=exit_room ile calisinca binis yerine on odadan cikilir (robot asansor onunde ya da odanin
+icinde olmali): odanin icinde kapiya bakan bir noktaya normal surus, sonra kapidan disari GatePass.
+Global costmap'te kapi footprint'e dar kaldigindan oda disina planlayici yol bulamaz; kapi gecisi
+yine GatePass'tir.
+
 Haritada gecit bolgesi tanimli olmadigindan GatePass manager araciligiyla degil, bu dugumden
 dogrudan istenir; monitor profilini de bu dugum RECOVERY'ye alir ve bitince NAV'a doner.
 
@@ -47,20 +52,28 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from sensor_msgs.msg import LaserScan
-from std_msgs.msg import Header
+from std_msgs.msg import Header, String
+from tf2_ros import Buffer, TransformListener
 
 WAIT_READY = 'WAIT_READY'
 NAV_ROOM = 'NAV_ROOM'
 PASS_ROOM_DOOR = 'PASS_ROOM_DOOR'
 RETREAT_ROOM = 'RETREAT_ROOM'
 NAV_ELEVATOR = 'NAV_ELEVATOR'
+NAV_INSIDE = 'NAV_INSIDE'
+PASS_OUT = 'PASS_OUT'
+PIVOT_OUT = 'PIVOT_OUT'
+GO_ELEVATOR = 'GO_ELEVATOR'
+EXIT_MID = 'EXIT_MID'
 ENTER_ELEVATOR = 'ENTER_ELEVATOR'
 DONE = 'DONE'
 FAILED = 'FAILED'
-NAV_STEPS = (NAV_ROOM, NAV_ELEVATOR)
-NAV_POSE_PARAMS = {NAV_ROOM: 'room_door_pose', NAV_ELEVATOR: 'elevator_front_pose'}
-NEXT_AFTER_NAV = {NAV_ROOM: PASS_ROOM_DOOR, NAV_ELEVATOR: ENTER_ELEVATOR}
-GATE_STEPS = (PASS_ROOM_DOOR, RETREAT_ROOM, ENTER_ELEVATOR)
+NAV_STEPS = (NAV_ROOM, NAV_ELEVATOR, NAV_INSIDE)
+NAV_POSE_PARAMS = {NAV_ROOM: 'room_door_pose', NAV_ELEVATOR: 'elevator_front_pose',
+                   NAV_INSIDE: 'room_door_pose'}
+NEXT_AFTER_NAV = {NAV_ROOM: PASS_ROOM_DOOR, NAV_ELEVATOR: ENTER_ELEVATOR, NAV_INSIDE: PASS_OUT}
+GATE_STEPS = (PASS_ROOM_DOOR, RETREAT_ROOM, ENTER_ELEVATOR, PASS_OUT, GO_ELEVATOR, EXIT_MID)
+PIVOT_STEPS = GATE_STEPS + (PIVOT_OUT,)
 POSE_LENGTH = 3
 STOP_PUBLISH_COUNT = 10
 LOG_PERIOD_S = 10.0
@@ -80,6 +93,8 @@ class ElevatorScenario(Node):
         self.stop_sent = 0
         self.last_log_s = 0.0
         self.manager_state: Optional[ManagerState] = None
+        self.tf_buffer = Buffer()
+        self.tf_listener = TransformListener(self.tf_buffer, self)
         self.scan: Optional[LaserScan] = None
         self.scan_stamp_s = 0.0
         self.gate_profile_on = False
@@ -90,6 +105,8 @@ class ElevatorScenario(Node):
         self.create_subscription(ManagerState, self._text('state_topic'), self._on_state, latched)
         self.create_subscription(LaserScan, self._text('scan_topic'), self._on_scan,
                                  qos_profile_sensor_data)
+        self.plc_field_pub = self.create_publisher(String, self._text('plc_field_mode_topic'), 10)
+        self.last_pivot_pub_s = -1e9
         self.cmd_pub = self.create_publisher(Twist, self._text('cmd_vel_topic'), 10)
         self.create_subscription(
             Twist, self._text('recovery_cmd_topic'), self._on_recovery_cmd, 10)
@@ -140,6 +157,17 @@ class ElevatorScenario(Node):
         """Hedef, zamanlama, yaklasma ve konu parametrelerini tanimlar."""
         self._declare('room_door_pose', [0.0], 'Asansor odasi onu [x, y, yaw], map cercevesi')
         self._declare('elevator_front_pose', [0.0], 'Asansor onu [x, y, yaw], map cercevesi')
+        self._declare('scenario', 'board', 'board; exit_room: cik; round_trip: gir, don, cik')
+        self._declare('exit_skip_nav', 1.0, 'Cikista nav atlanir (1) ya da yapilir (0)')
+        self._declare('plc_field_mode_topic', '/plc/field_mode', 'plc_driver alan modu istegi')
+        self._declare('plc_pivot_enabled', 1.0, 'Gecitte PLC pivot (1) ya da yok (0)')
+        self._declare('exit_axis_tol_m', 0.15, 'Ara noktada eksene azami yanal sapma [m]')
+        self._declare('pivot_max_rad_s', 0.3, 'Cikis oncesi donus azami aci hizi [rad/s]')
+        self._declare('pivot_min_rad_s', 0.1, 'Cikis oncesi donus asgari aci hizi [rad/s]')
+        self._declare('pivot_tolerance_rad', 0.08, 'Donus bitis toleransi [rad]')
+        self._declare('pivot_timeout_s', 40.0, 'Donus azami suresi [s]')
+        self._declare('exit_inside_m', 1.8, 'Cikista kapiya bakan nokta, kapi noktasindan ice [m]')
+        self._declare('exit_outside_m', 1.0, 'Cikista gecisin bitecegi nokta, disa [m]')
         self._declare('room_door_back_m', 0.6, 'Oda kapisi hedefi bu kadar geriye alinir [m]')
         self._declare('elevator_back_m', 0.0, 'Asansor onu hedefi bu kadar geriye alinir [m]')
         self._declare('room_door_pass_m', 1.2, 'Oda kapisi gecisinde yol ekseninde gidilecek [m]')
@@ -223,14 +251,30 @@ class ElevatorScenario(Node):
         self.settled_since_s: Optional[float] = None
         self.cancel_sent_s: Optional[float] = None
 
+    def _refresh_plc_pivot(self) -> None:
+        """Gecit adimlarinda PLC'yi pivot modunda tutar (1 Hz yenileme); bitince normale alir."""
+        if self._number('plc_pivot_enabled') < 0.5:
+            return
+        now_s = self._now_s()
+        if self.step in PIVOT_STEPS:
+            if now_s - self.last_pivot_pub_s >= 1.0:
+                self.last_pivot_pub_s = now_s
+                self.plc_field_pub.publish(String(data='pivot'))
+        elif self.last_pivot_pub_s > -1e8 and self.step in (DONE, FAILED, NAV_ELEVATOR):
+            self.last_pivot_pub_s = -1e9
+            self.plc_field_pub.publish(String(data='normal'))
+
     def _on_timer(self) -> None:
         """Gecerli adimi bir kez isletir."""
+        self._refresh_plc_pivot()
         if self.step == WAIT_READY:
             self._wait_ready()
         elif self.step in NAV_STEPS:
             self._run_nav_step()
         elif self.step in GATE_STEPS:
             self._run_gate_step()
+        elif self.step == PIVOT_OUT:
+            self._run_pivot()
         else:
             self._finish()
 
@@ -309,7 +353,10 @@ class ElevatorScenario(Node):
             message = self.manager_state.message if self.manager_state else 'durum yok'
             self._log_waiting(f'manager ve action sunuculari bekleniyor: {message}')
             return
-        self._set_step(NAV_ROOM)
+        first = NAV_ROOM
+        if self._text('scenario') == 'exit_room':
+            first = PASS_OUT if self._number('exit_skip_nav') > 0.5 else NAV_INSIDE
+        self._set_step(first)
 
     # ---------------------------------------------------------------- hedef pozlari
 
@@ -344,6 +391,23 @@ class ElevatorScenario(Node):
                               else 'elevator_back_m')
         return [values[0] - back_m * math.cos(values[2]),
                 values[1] - back_m * math.sin(values[2]), values[2]]
+
+    def _inside_values(self) -> Optional[List[float]]:
+        """Cikis icin oda icinde, kapiya (disari) bakan noktayi verir.
+
+        Nokta kapi noktasindan yol ekseni boyunca exit_inside_m iceridedir; boylece GatePass'e
+        giristeki gibi kapiya kadar kosu yolu kalir.
+
+        Returns:
+            [x, y, yaw]; kapi noktasi tanimsizsa None.
+        """
+        values = self._pose_values('room_door_pose')
+        if values is None:
+            return None
+        inside_m = self._number('exit_inside_m')
+        yaw_out = math.atan2(-math.sin(values[2]), -math.cos(values[2]))
+        return [values[0] + inside_m * math.cos(values[2]),
+                values[1] + inside_m * math.sin(values[2]), yaw_out]
 
     def _stamped_pose(self, values: List[float]) -> PoseStamped:
         """Uretir: map cercevesinde PoseStamped.
@@ -398,7 +462,7 @@ class ElevatorScenario(Node):
         if now_s - self.last_goal_try_s < self._number('goal_retry_s'):
             return
         self.last_goal_try_s = now_s
-        values = self._staged_values(name)
+        values = self._inside_values() if self.step == NAV_INSIDE else self._staged_values(name)
         if values is None:
             self._fail(f'{name} tanimsiz: [x, y, yaw] gerekir')
             return
@@ -439,12 +503,123 @@ class ElevatorScenario(Node):
             SetMonitorProfile.Request(profile=profile))
         self.gate_profile_on = profile == SetMonitorProfile.Request.PROFILE_RECOVERY
 
+    def _robot_xy(self) -> Optional[tuple]:
+        """Robotun map cercevesindeki konumunu TF'ten okur.
+
+        Returns:
+            (x, y) [m]; TF yoksa None.
+        """
+        try:
+            translation = self.tf_buffer.lookup_transform(
+                'map', 'base_link', rclpy.time.Time()).transform.translation
+        except Exception as error:  # noqa: B902 - TF hatasi yedek noktaya dusurur
+            self.get_logger().warn(f'robot pozu okunamadi: {error}')
+            return None
+        return translation.x, translation.y
+
+    def _exit_mid_xy(self) -> Optional[tuple]:
+        """Cikis ara noktasi: kapi ekseninde, girisin bittigi (room_door_pass_m) nokta.
+
+        Returns:
+            (x, y) [m]; kapi noktasi tanimsizsa None.
+        """
+        values = self._pose_values('room_door_pose')
+        if values is None:
+            return None
+        far = self._number('room_door_pass_m')
+        return values[0] + far * math.cos(values[2]), values[1] + far * math.sin(values[2])
+
+    def _axis_offset_m(self, robot_xy: tuple) -> Optional[float]:
+        """Robotun kapi eksenine yanal uzakligi.
+
+        Args:
+            robot_xy: Robot konumu (x, y).
+
+        Returns:
+            Mutlak yanal uzaklik [m]; kapi noktasi tanimsizsa None.
+        """
+        values = self._pose_values('room_door_pose')
+        if values is None:
+            return None
+        dx, dy = robot_xy[0] - values[0], robot_xy[1] - values[1]
+        return abs(math.cos(values[2]) * dy - math.sin(values[2]) * dx)
+
+    def _exit_mid_goal(self) -> Optional[Recover.Goal]:
+        """Robotun yerinden cikis ara noktasina duz GatePass hedefini kurar.
+
+        Returns:
+            Hedef; robot konumu ya da kapi noktasi yoksa None.
+        """
+        robot_xy = self._robot_xy()
+        mid = self._exit_mid_xy()
+        if robot_xy is None or mid is None:
+            return None
+        goal = Recover.Goal(reason=Recover.Goal.REASON_GATE_PASS)
+        goal.gate_from.x, goal.gate_from.y = robot_xy
+        goal.gate_to.x, goal.gate_to.y = mid
+        goal.gate_speed = float(self._number('room_door_speed_mps'))
+        self.get_logger().info(
+            f'cikis ara hatti: ({robot_xy[0]:.2f}, {robot_xy[1]:.2f}) -> '
+            f'({mid[0]:.2f}, {mid[1]:.2f})')
+        return goal
+
+    def _elevator_front_goal(self) -> Optional[Recover.Goal]:
+        """Oda kapisindan sonra asansor onune robotun yerinden duz GatePass hedefini kurar.
+
+        Returns:
+            Hedef; poz ya da robot konumu yoksa None.
+        """
+        values = self._pose_values('elevator_front_pose')
+        robot_xy = self._robot_xy()
+        if values is None or robot_xy is None:
+            return None
+        goal = Recover.Goal(reason=Recover.Goal.REASON_GATE_PASS)
+        goal.gate_from.x, goal.gate_from.y = robot_xy
+        goal.gate_to.x, goal.gate_to.y = values[0], values[1]
+        goal.gate_speed = float(self._number('room_door_speed_mps'))
+        self.get_logger().info(
+            f'asansor onu hatti: ({robot_xy[0]:.2f}, {robot_xy[1]:.2f}) -> '
+            f'({values[0]:.2f}, {values[1]:.2f})')
+        return goal
+
+    def _exit_goal(self) -> Optional[Recover.Goal]:
+        """Odadan cikis GatePass hedefini kurar: ictenki noktadan kapinin disina duz hat.
+
+        Returns:
+            Hedef; kapi noktasi tanimsizsa None.
+        """
+        values = self._pose_values('room_door_pose')
+        inside = self._inside_values()
+        if values is None or inside is None:
+            return None
+        outside_m = self._number('exit_outside_m')
+        goal = Recover.Goal(reason=Recover.Goal.REASON_GATE_PASS)
+        # Hat robotun gercek konumundan baslar: nav hedefi toleransi (0.15 m) ve dolasma yuzunden
+        # robot nominal noktadan >0.25 m yanda kalabilir ve GatePass ilk adimda iptal eder.
+        robot_xy = self._robot_xy()
+        goal.gate_from.x, goal.gate_from.y = robot_xy if robot_xy else (inside[0], inside[1])
+        if self._text('scenario') == 'round_trip':
+            # Hat kapi ekseninden gecer: ara noktadan baslar (robot eksene EXIT_MID'de oturtuldu).
+            goal.gate_from.x, goal.gate_from.y = self._exit_mid_xy()
+        self.get_logger().info(
+            f'cikis hatti basi: ({goal.gate_from.x:.2f}, {goal.gate_from.y:.2f})')
+        goal.gate_to.x = values[0] - outside_m * math.cos(values[2])
+        goal.gate_to.y = values[1] - outside_m * math.sin(values[2])
+        goal.gate_speed = float(self._number('room_door_speed_mps'))
+        return goal
+
     def _gate_goal(self) -> Optional[Recover.Goal]:
         """Adimin gecit hedefini kurar: robotun bakis yonunde duz hat, ya da geri cekilme.
 
         Returns:
             Hedef; poz tanimsizsa None.
         """
+        if self.step == PASS_OUT:
+            return self._exit_goal()
+        if self.step == GO_ELEVATOR:
+            return self._elevator_front_goal()
+        if self.step == EXIT_MID:
+            return self._exit_mid_goal()
         is_elevator = self.step == ENTER_ELEVATOR
         name = 'elevator_front_pose' if is_elevator else 'room_door_pose'
         values = self._pose_values(name)
@@ -476,6 +651,50 @@ class ElevatorScenario(Node):
             speed_mps = self._number('room_door_retry_speed_mps')
         goal.gate_speed = float(speed_mps)
         return goal
+
+    def _robot_yaw_rad(self) -> Optional[float]:
+        """Robotun map cercevesindeki yonunu TF'ten okur.
+
+        Returns:
+            Yaw [rad]; TF yoksa None.
+        """
+        try:
+            rotation = self.tf_buffer.lookup_transform(
+                'map', 'base_link', rclpy.time.Time()).transform.rotation
+        except Exception:  # noqa: B902 - TF yoksa pivot beklenir
+            return None
+        return math.atan2(2.0 * (rotation.w * rotation.z + rotation.x * rotation.y),
+                          1.0 - 2.0 * (rotation.y * rotation.y + rotation.z * rotation.z))
+
+    def _run_pivot(self) -> None:
+        """Oldugu yerde kapiya (disari) bakana kadar yavasca doner, sonra PASS_OUT'a gecer."""
+        values = self._pose_values('room_door_pose')
+        yaw_rad = self._robot_yaw_rad()
+        if values is None or yaw_rad is None:
+            self._publish_zero()
+            if self._now_s() - self.step_started_s > PROFILE_WAIT_S:
+                self._fail('pivot icin robot yonu okunamadi')
+            return
+        if self._now_s() - self.step_started_s > self._number('pivot_timeout_s'):
+            self._publish_zero()
+            self._fail('disari bakacak sekilde donme suresi doldu')
+            return
+        target_rad = values[2] + math.pi
+        robot_xy = self._robot_xy()
+        mid = self._exit_mid_xy()
+        if self._text('scenario') == 'round_trip' and robot_xy and mid:
+            target_rad = math.atan2(mid[1] - robot_xy[1], mid[0] - robot_xy[0])
+        error_rad = math.atan2(math.sin(target_rad - yaw_rad), math.cos(target_rad - yaw_rad))
+        if abs(error_rad) <= self._number('pivot_tolerance_rad'):
+            self._publish_zero()
+            self.get_logger().info(f'donuldu, kalan aci {error_rad:.3f} rad')
+            self._set_step(EXIT_MID if self._text('scenario') == 'round_trip' else PASS_OUT)
+            return
+        speed = max(self._number('pivot_min_rad_s'),
+                    min(self._number('pivot_max_rad_s'), abs(error_rad)))
+        command = Twist()
+        command.angular.z = math.copysign(speed, error_rad)
+        self.cmd_pub.publish(command)
 
     def _run_gate_step(self) -> None:
         """Monitor profilini ayarlar, GatePass'i gonderir, sonucunu ya da on mesafeyi izler."""
@@ -550,6 +769,24 @@ class ElevatorScenario(Node):
         self.goal_handle.cancel_goal_async()
         self.cancel_sent_s = self._now_s()
 
+    def _finish_exit_mid(self, status: int, message: str) -> None:
+        """Ara nokta gecisi bitince robot kapi eksenine oturdu mu diye bakar, sonra cikisa gecer.
+
+        Args:
+            status: GatePass sonuc durumu.
+            message: GatePass sonuc mesaji.
+        """
+        if status != GoalStatus.STATUS_SUCCEEDED:
+            self._fail(f'cikis ara noktasina gecis basarisiz (durum {status}): {message}')
+            return
+        robot_xy = self._robot_xy()
+        offset_m = self._axis_offset_m(robot_xy) if robot_xy else None
+        if offset_m is None or offset_m > self._number('exit_axis_tol_m'):
+            self._fail(f'robot kapi eksenine oturmadi (yanal sapma {offset_m}); kapiya girilmedi')
+            return
+        self.get_logger().info(f'kapi eksenine oturuldu, yanal sapma {offset_m:.2f} m')
+        self._set_step(PASS_OUT)
+
     def _handle_gate_result(self) -> None:
         """Isler: gecit bitince sonraki adima gecer ya da senaryoyu durdurur."""
         status = self.result_future.result().status
@@ -560,6 +797,24 @@ class ElevatorScenario(Node):
                 self._set_step(DONE)
             else:
                 self._fail(f'kabine giris beklenmedik bitti (durum {status}): {message}')
+            return
+        if self.step == GO_ELEVATOR:
+            if status == GoalStatus.STATUS_SUCCEEDED:
+                self.get_logger().info('ASANSOR ONUNE GELINDI: yerinde donup cikilacak')
+                self._set_step(PIVOT_OUT)
+            else:
+                self._fail(f'asansor onune gecis basarisiz (durum {status}): {message}')
+            return
+        if self.step == EXIT_MID:
+            self._finish_exit_mid(status, message)
+            return
+        if self.step == PASS_OUT:
+            if status == GoalStatus.STATUS_SUCCEEDED:
+                self.get_logger().info('ON ODADAN CIKILDI: kapinin disinda, navigasyon calisir')
+                self._set_monitor_profile(SetMonitorProfile.Request.PROFILE_NAV)
+                self._set_step(DONE)
+            else:
+                self._fail(f'odadan cikis gecisi basarisiz (durum {status}): {message}')
             return
         if self.step == RETREAT_ROOM:
             if status == GoalStatus.STATUS_SUCCEEDED:
@@ -576,6 +831,10 @@ class ElevatorScenario(Node):
                 f'oda kapisi gecisi takildi ({message}); yavasca geri cekilip yeniden denenecek '
                 f'({self.room_attempts}/{self.get_parameter("room_door_max_attempts").value})')
             self._set_step(RETREAT_ROOM)
+            return
+        if self._text('scenario') == 'round_trip':
+            # Profil RECOVERY kalir, navigasyon acilmaz: asansor onune duz gidilir.
+            self._set_step(GO_ELEVATOR)
             return
         self._set_monitor_profile(SetMonitorProfile.Request.PROFILE_NAV)
         self._set_step(NAV_ELEVATOR)

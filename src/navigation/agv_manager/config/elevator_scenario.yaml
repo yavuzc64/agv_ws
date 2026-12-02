@@ -12,6 +12,17 @@ elevator_scenario:
     # 0.15) varinca kapi kasasi monitorun on payina (0.35 m) girdi ve GatePass ilerleyemedi. Hedef kapidan
     # bu kadar geriye alinir; GatePass oradan baslar, kasaya varmadan yanal hatayi duzeltir.
     # Donme hizi egrilikle sinirli (gate_max_curvature 0.25): 10 cm yanal hatayi gidermek ~1.5 m yol ister.
+    # scenario:=exit_room (launch argumani): oda icinden cikis. Nokta kapi noktasindan ice exit_inside_m;
+    # gecis kapi noktasinin exit_outside_m disinda biter (girisin baslangici ile ayni).
+    exit_skip_nav: 1.0               # 1: robot elle odaya konur, nav atlanir, GatePass robotun yerinden baslar
+    plc_pivot_enabled: 1.0           # gecit adimlarinda PLC alan modu pivot (1 Hz yenilenir)
+    exit_axis_tol_m: 0.15            # [m] round_trip: ara noktada kapi eksenine azami yanal sapma, asarsa kapiya girilmez
+    pivot_max_rad_s: 0.3             # [rad/s] round_trip: iceride 180 derece donus (navigasyonsuz)
+    pivot_min_rad_s: 0.1
+    pivot_tolerance_rad: 0.08
+    pivot_timeout_s: 40.0
+    exit_inside_m: 1.8               # [m] TAHMIN; girisin gecis bitis noktasi (1.8 m) planlayicinin ulastigi yer
+    exit_outside_m: 1.0              # [m]
     room_door_back_m: 1.0            # [m] TAHMIN; robotun arkasinda 1 m bos yer olmali
     elevator_back_m: 0.0             # [m] oda ici bos alan bilinmiyor; ayni sorun olursa artirilir
     # Saha 2026-12-02: 1.2 m ile robot kapinin hemen otesinde (2.08, 3.43) kaldi, 1.8 m ise gecit 40 s'de bitmedi; planlama footprint (0.70 kare)

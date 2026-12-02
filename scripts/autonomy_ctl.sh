@@ -3,6 +3,8 @@
 # Kullanim: autonomy_ctl.sh start | stop | status | attach | logs
 #           autonomy_ctl.sh elevator-start | elevator-stop | elevator-status | elevator-attach | elevator-logs
 # Uzaktan: ssh robot ~/agv_ws/scripts/autonomy_ctl.sh start
+#           autonomy_ctl.sh exit-start   (on odadan cikis senaryosu; 'elevator' oturumu, MOTOR SURER)
+#           autonomy_ctl.sh roundtrip-start   (oda kapisindan gir, yerinde don, cik; navigasyonsuz; MOTOR SURER)
 #           autonomy_ctl.sh console-start [port=8090] | console-stop | console-status | console-attach | console-logs
 # Konsol: tarayicidan http://<robot-ip>:<port>/ ; komutlari robotu SURER (e-stop elde).
 # Senaryo MOTOR SURER: robotu izleyen biri ve e-stop elde olmali; once otonomi IDLE olmali.
@@ -59,6 +61,12 @@ case "${1:-}" in
   elevator-start)
     has_session "$AUTONOMY_SESSION" || { echo "once otonomiyi baslat: $0 start"; exit 1; }
     start_session "$ELEVATOR_SESSION" "ros2 launch agv_manager elevator_scenario.launch.py" ;;
+  exit-start)
+    has_session "$AUTONOMY_SESSION" || { echo "once otonomiyi baslat: $0 start"; exit 1; }
+    start_session "$ELEVATOR_SESSION" "ros2 launch agv_manager elevator_scenario.launch.py scenario:=exit_room" ;;
+  roundtrip-start)
+    has_session "$AUTONOMY_SESSION" || { echo "once otonomiyi baslat: $0 start"; exit 1; }
+    start_session "$ELEVATOR_SESSION" "ros2 launch agv_manager elevator_scenario.launch.py scenario:=round_trip" ;;
   elevator-stop) stop_session "$ELEVATOR_SESSION" ;;
   elevator-status) show_status "$ELEVATOR_SESSION" ;;
   elevator-attach) tmux attach -t "$ELEVATOR_SESSION" ;;
