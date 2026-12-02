@@ -234,6 +234,8 @@ private:
     declareDouble("gate_max_omega", 0.25, "Gecit azami donme hizi [rad/s]", 0.02, 1.0);
     declareDouble("gate_alpha", 0.8, "Gecit donme hizi degisim siniri [rad/s^2]", 0.05, 5.0);
     declareDouble("gate_heading_gain", 1.5, "Yon hatasi kazanci [1/s]", 0.1, 10.0);
+    declareDouble("gate_max_curvature", 0.0,
+      "Gecitte donme hizi egrilik x hiz ile sinirlanir [1/m]; 0 = sinir yok", 0.0, 5.0);
     declareDouble("gate_shift_kp", 3.0, "Yanal hata -> yon farki kazanci [rad/m]", 0.0, 20.0);
     declareDouble("gate_shift_kd", 0.5, "Yanal hata turevi kazanci [rad/(m/s)]", 0.0, 20.0);
     declareDouble("gate_max_heading_offset", 0.3, "Yanal duzeltmenin yone ekledigi aci [rad]",
@@ -265,6 +267,7 @@ private:
     p.max_omega_rad_s = get_parameter("gate_max_omega").as_double();
     p.alpha_rad_s2 = get_parameter("gate_alpha").as_double();
     p.heading_gain = get_parameter("gate_heading_gain").as_double();
+    p.max_curvature_per_m = get_parameter("gate_max_curvature").as_double();
     p.shift_kp = get_parameter("gate_shift_kp").as_double();
     p.shift_kd = get_parameter("gate_shift_kd").as_double();
     p.max_heading_offset_rad = get_parameter("gate_max_heading_offset").as_double();

@@ -51,6 +51,7 @@ KISITLAR
   yeniden başlatılır.
 
 AYRINTI
+  docs/ASANSOR_SENARYOSU.md         asansöre biniş senaryosu (elevator_scenario, kapıdan geçiş + kabin)
   docs/DAVRANIS.md                  modlar, kol, e-stop, lokalizasyon kaybı, açılış
   ../../../docs/CustomNav/PLAN.md   fazlar ve açık sorular
   ../../../docs/CustomNav/KURTARMA_MERDIVENI.md   takılma koşulları ve manevralar

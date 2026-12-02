@@ -164,12 +164,19 @@ GatePassStep GatePass::update(const GatePassInput & raw_input)
   const double offset = clampAbs(
     params_.shift_kp * step.shift_m + params_.shift_kd * shift_rate_,
     params_.max_heading_offset_rad);
-  const double omega_target = clampAbs(
-    params_.heading_gain * (heading_error + offset), params_.max_omega_rad_s);
   const double slow = std::clamp(
     1.0 - std::abs(step.shift_m) / std::max(params_.slow_shift_m, 1e-3),
     params_.min_speed_fraction, 1.0);
   const double speed_target = params_.speed_mps * slow;
+  // Monitor komutu sabit yay varsayip ileri tahmin eder: yavasken ayni donme hizi cok keskin bir
+  // yay demektir ve yan duvara carpacak gorunur. Donme hizi egrilik x hiz ile sinirlanir; hedef
+  // hiz kullanilir ki duruktan kalkarken donme hic sifira inmesin.
+  const double omega_limit = params_.max_curvature_per_m > 0.0 ?
+    std::min(params_.max_omega_rad_s, params_.max_curvature_per_m *
+      std::max(speed_target, std::abs(last_command_.linear_mps))) :
+    params_.max_omega_rad_s;
+  const double omega_target = clampAbs(
+    params_.heading_gain * (heading_error + offset), omega_limit);
   step.command.linear_mps = rateLimit(
     speed_target, last_command_.linear_mps, params_.accel_mps2 * input.dt_s);
   step.command.angular_rad_s = rateLimit(

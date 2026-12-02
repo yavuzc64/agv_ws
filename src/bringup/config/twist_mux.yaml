@@ -13,6 +13,10 @@ twist_mux:
         topic: /cmd_vel_teleop
         timeout: 0.2      # [s] udp_teleop 50 Hz yayinlar; 10 paket kacinca kol sessiz sayilir ve otonom devralir
         priority: 100     # kol her zaman once gelir
+      gate:
+        topic: /cmd_vel_gate
+        timeout: 0.3      # [s] asansor senaryosu (agv_manager elevator_scenario) gecit adimlarinda monitoru atlar
+        priority: 20      # monitor (auto, 10) ustunde, kol (100) altinda; kol yine once gelir
       auto:
         topic: /cmd_vel_auto
         timeout: 0.3      # [s] monitor her dongude yayinlar (durdugunda sifir); sessiz kalirsa girdi duser

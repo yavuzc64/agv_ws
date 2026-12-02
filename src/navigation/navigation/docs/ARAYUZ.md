@@ -15,6 +15,7 @@ gamepad_udp_sender → udp_teleop ─────── /cmd_vel_teleop ──�
 | `/cmd_vel_nav` | Twist | controller_server → monitör | monitör nav profilinde geri komutu sıfırlar |
 | `/cmd_vel_recovery` | Twist | agv_recovery → monitör | kurtarma profili: sekizgen gövde, geri açık; yan, arka ve dönüş payları PLC'ye yakın, ilerlerken ön pay 0,35 m |
 | `/cmd_vel_auto` | Twist | monitör → twist_mux | öncelik 10, zaman aşımı 0.3 s |
+| `/cmd_vel_gate` | Twist | `elevator_scenario` → twist_mux | öncelik 20, zaman aşımı 0.3 s; yalnız asansör senaryosunun geçit adımlarında, `agv_recovery` komutu monitör atlanarak aktarılır (kullanıcı kararı 2026-12-02); kol yine önce gelir |
 | `/cmd_vel_teleop` | Twist | udp_teleop → twist_mux, agv_manager | öncelik 100, zaman aşımı 0.2 s; tazeyse mod MANUAL ve görev askıya alınır (`TASK_SUSPENDED`); konu `manual_resume_delay_s` susunca görev yeniden planlanıp sürer |
 | `/cmd_vel` | Twist | twist_mux → roboteq_driver, agv_motion_health | |
 | `/ramp_override` | std_msgs/Float64 | agv_recovery → roboteq_driver | manevra sürerken geçici doğrusal ivme ve fren [m/s²]; 0,3 s gelmezse sürücü normal rampaya döner, `ramp_override_max` (2,0) aşılmaz |

@@ -48,7 +48,10 @@ agv_collision_monitor:
     recovery_margin_front: 0.05   # [m] TAHMIN; yerinde donus
     # Kurtarmada ilerlerken (R4, R6, cikis) on pay: nav margin_front ile ayni; 5 cm ile R4 duvara
     # cok yaklasti (saha 2026-11-27).
-    recovery_drive_margin_front: 0.35   # [m]
+    # Kullanici karari (2026-12-02): kapi gecisi icin 0.05. 0.35'te kapi ortalamasi icin saga donerken
+    # enflasyonlu on kose kapi kasasina savruluyor ve monitor ilerlemeyi sifirliyordu. PLC onde 30 cm
+    # keser, bu pay artik PLC'nin ustunde degil; kapidan gecis disinda R4/R6/cikis da etkilenir.
+    recovery_drive_margin_front: 0.05   # [m]
     # Kullanici kurali (2026-11-18): PLC mesafesinde carpisma yoksa robot doner. Yerinde donus (dogrusal
     # hiz pivot_linear_threshold altinda) her profilde sekizgen + recovery_margin_* ile denetlenir.
     pivot_uses_recovery_body: true
@@ -59,4 +62,8 @@ agv_collision_monitor:
     field_gate_enabled: true
     field_mode_topic: "/agv_manager/field_mode"
     recovery_margin_rear: 0.03    # [m] TAHMIN
-    recovery_margin_side: 0.03    # [m] TAHMIN
+    # Saha 2026-12-02: kapi araligi ~0.75 m, robot 0.65 m. 0.03 ile robotun kapi ortasina +-2 cm icinde
+    # girmesi gerekiyordu, GatePass bunu tutturamadi (STOPPED). 0.015'te de sag kasa 0.34 m yanda payda
+    # kaldi. Kullanici karari (2026-12-02): surtme riski kabul, kapidan ortalayarak gecmesi onemli;
+    # 0 ile tolerans +-5 cm. Gecit basarili olunca ya da kapi icin gerekmeyince geri artirilir.
+    recovery_margin_side: 0.0     # [m] TAHMIN

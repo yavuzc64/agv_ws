@@ -31,6 +31,7 @@ struct GatePassParams
   double max_omega_rad_s{0.25};      /**< Azami donme hizi [rad/s]. */
   double alpha_rad_s2{0.8};          /**< Donme hizi degisim siniri [rad/s^2]. */
   double heading_gain{1.5};          /**< Yon hatasi kazanci [1/s]. */
+  double max_curvature_per_m{0.0};   /**< Donme hizi <= egrilik x hiz [1/m]; 0 = sinir yok. */
   double shift_kp{3.0};              /**< Yanal hata -> yon farki kazanci [rad/m]. */
   double shift_kd{0.5};              /**< Yanal hata turevi kazanci [rad/(m/s)]. */
   double max_heading_offset_rad{0.3};  /**< Yanal duzeltmenin yone ekledigi en buyuk aci [rad]. */

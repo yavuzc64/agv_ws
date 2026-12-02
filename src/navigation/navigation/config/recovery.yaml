@@ -103,15 +103,22 @@ agv_recovery:
     map_frame: "map"
     gate_speed: 0.15               # [m/s] kullanici
     gate_exit_speed: 0.10          # [m/s] TAHMIN; gecit cikis kurtarmasi (REASON_GATE_EXIT), geri gidis dahil
-    gate_accel: 0.2                # [m/s^2]
+    gate_accel: 0.5                # [m/s^2] kullanici karari 2026-12-02: daha atak (0.2'de robot cok yavas kaliyordu)
     gate_max_omega: 0.25           # [rad/s]
     gate_alpha: 0.8                # [rad/s^2]
     gate_heading_gain: 1.5         # [1/s]
+    # Monitor komutu sabit yay varsayar; yavasken ayni donme hizi keskin yay olur ve yan kasaya carpacak
+    # gorunur (saha 2026-12-02). Donme hizi <= egrilik x ileri hiz; 0.25 1/m = 4 m yaricap.
+    gate_max_curvature: 0.25       # [1/m] TAHMIN
     gate_shift_kp: 3.0             # [rad/m] yanal hata -> yon farki
     gate_shift_kd: 0.5             # [rad/(m/s)]
     gate_max_heading_offset: 0.3   # [rad] yanal duzeltmenin ekledigi en buyuk aci
-    gate_slow_shift: 0.07          # [m] bu hatada hiz asgariye iner; kapida yan bosluk ~12.5 cm (0.90 - 0.65)
-    gate_min_speed_fraction: 0.3
+    # [m] 3 cm hatada hiz yariya iner (saha 2026-12-02, onceki 0.07); bu hatada hiz asgariye iner
+    gate_slow_shift: 0.03
+    # Hiz asgari bu oranin altina inmez; gate_speed ile carpimi monitorun pivot_linear_threshold'u
+    # (0.05 m/s) ustunde kalmali: altinda monitor komutu yerinde donus sayar, Hokuyo pivot moduna
+    # gecilmedikce (manager disinda gecit istendiginde gecilmez) cikisi sifirlar (saha 2026-12-02).
+    gate_min_speed_fraction: 0.5
     gate_window_back: 0.3          # [m] yan duvar penceresi, robotun arkasi
     gate_window_front: 0.8         # [m] yan duvar penceresi, robotun onu
     gate_window_side: 1.0          # [m]
@@ -123,5 +130,5 @@ agv_recovery:
     gate_abort_heading: 0.6        # [rad] yon hatasi bunu asarsa iptal (pivot yok)
     gate_stall_time: 4.0           # [s]
     gate_stall_progress: 0.02      # [m]
-    gate_timeout: 40.0             # [s]
+    gate_timeout: 150.0            # [s] saha 2026-12-02: yavas (0.06-0.12 m/s) ve ~2.5 m yolda 40 s yetmedi
     gate_scan_timeout: 0.5         # [s] tarama bundan yasliysa durur
