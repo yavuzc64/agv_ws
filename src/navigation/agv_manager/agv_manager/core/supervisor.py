@@ -48,6 +48,8 @@ class GroupConfig:
         restart_backoff_s: Yeniden baslatmadan once bekleme [s]; her denemede katlanir.
         stable_s: Bu kadar kesintisiz calisan grubun deneme sayaci sifirlanir [s].
         auto_restart: false ise bozulan grup yeniden baslatilmaz, FAILED olur.
+        on_demand: true ise grup acilista baslamaz (SLEEPING), wake ile acilir ve
+            all_running hesabina girmez.
     """
 
     name: str
@@ -58,6 +60,7 @@ class GroupConfig:
     restart_backoff_s: float = 3.0
     stable_s: float = 60.0
     auto_restart: bool = True
+    on_demand: bool = False
 
 
 @dataclass
@@ -157,8 +160,9 @@ class Supervisor:
 
     @property
     def all_running(self) -> bool:
-        """Tum gruplar RUNNING mi."""
-        return all(group.state is GroupState.RUNNING for group in self._groups.values())
+        """Istege bagli olmayan tum gruplar RUNNING mi."""
+        return all(group.state is GroupState.RUNNING for group in self._groups.values()
+                   if not group.config.on_demand)
 
     @property
     def any_failed(self) -> bool:
@@ -172,7 +176,12 @@ class Supervisor:
             now_s: Tekduze saat [s].
         """
         for group in self._groups.values():
-            if group.state is GroupState.STOPPED:
+            if group.state is not GroupState.STOPPED:
+                continue
+            if group.config.on_demand:
+                group.state = GroupState.SLEEPING
+                group.reason = 'istek bekliyor'
+            else:
                 self._start(group, now_s)
 
     def reset_failed(self, now_s: float) -> None:

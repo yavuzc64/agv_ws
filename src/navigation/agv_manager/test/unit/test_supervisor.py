@@ -195,3 +195,20 @@ def test_wake_ignored_unless_sleeping() -> None:
     supervisor.wake('lidar')
     supervisor.tick(1.0, {'lidar': HEALTHY})
     assert supervisor.state('lidar') is GroupState.RUNNING and runner.starts == ['lidar']
+
+
+def test_on_demand_group_waits_for_wake_and_is_not_required() -> None:
+    """Istege bagli grup acilista baslamaz, all_running'i bozmaz, wake ile acilir."""
+    supervisor, runner = _supervisor(on_demand=True)
+    supervisor.tick(1.0, {})
+    assert supervisor.state('lidar') is GroupState.SLEEPING
+    assert supervisor.all_running and not runner.starts
+    supervisor.wake('lidar')
+    supervisor.tick(2.0, {'lidar': SICK})
+    assert supervisor.state('lidar') is GroupState.STARTING
+    assert supervisor.all_running
+    supervisor.tick(3.0, {'lidar': HEALTHY})
+    assert supervisor.state('lidar') is GroupState.RUNNING
+    supervisor.sleep('lidar')
+    supervisor.tick(4.0, {})
+    assert supervisor.state('lidar') is GroupState.SLEEPING and not runner.is_alive('lidar')

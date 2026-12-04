@@ -410,6 +410,10 @@ class ManagerNode(Node):
                       'Aranan pozun duvara en az uzakligi [m]')
         self._declare('relocalize_jump_m', 0.3, 'Bundan uzak duzeltme sicrama sayilir [m]')
         self._declare('relocalize_jump_min_match', 0.55, 'Sicrama icin gereken en az uyum')
+        self._declare('odom_hold_only_without_lidar', False,
+                      'Lidar olcumu gecerliyken teker hizi tutulmaz (slip_gate duzeltir)')
+        self._declare('recovery_apply_pose', True,
+                      'Takilma noktasi ve dogrulama olcumu pozu AMCL ye verilsin mi')
         self._declare('odom_hold_in_follow', False,
                       'Normal suruste patinajda teker hizini tut (yanlis alarm konumu bozar)')
         self._declare('loc_min_match', 0.25, 'Durgun kontrolde konum dogru sayilan tarama uyumu')
@@ -518,6 +522,11 @@ class ManagerNode(Node):
         self._declare('gate_entry_heading_rad', 0.35,
                       'Dogrudan gecit manevrasi icin en buyuk yon hatasi [rad]')
         self._declare('elevator_action', '/agv_elevator/ride', 'Asansor yurutucusu action adi')
+        self._declare('elevator_group', 'elevator', 'Yurutucunun surec grubu')
+        self._declare('elevator_start_wait_s', 20.0,
+                      'Istege bagli yurutucunun hazir olmasi icin en uzun bekleme [s]')
+        self._declare('elevator_linger_s', 5.0,
+                      'Gorev bitince istege bagli yurutucu bu kadar sonra kapatilir [s]')
         self._declare('elevator_settle_s', 1.0,
                       'Nav2 -> yurutucu devrinde robotun duruyor sayilmasi icin sure [s]')
         self._declare('elevator_still_linear_mps', 0.02, 'Duruyor sayilan dogrusal hiz [m/s]')
@@ -572,6 +581,7 @@ class ManagerNode(Node):
             self._declare(f'{name}.max_restarts', 3, 'Ust uste yeniden baslatma siniri')
             self._declare(f'{name}.restart_backoff_s', 3.0, 'Yeniden baslatma beklemesi [s]')
             self._declare(f'{name}.auto_restart', True, 'Bozulunca yeniden baslatilsin mi')
+            self._declare(f'{name}.on_demand', False, 'Yalniz gerektiginde acilsin mi')
             self.group_rules[name] = {
                 key: [item for item in self._value(f'{name}.{key}') if item != EMPTY]
                 for key in ('required_nodes', 'health_topics', 'lifecycle_managers')}
@@ -583,7 +593,8 @@ class ManagerNode(Node):
                 unhealthy_grace_s=self._value(f'{name}.unhealthy_grace_s'),
                 max_restarts=self._value(f'{name}.max_restarts'),
                 restart_backoff_s=self._value(f'{name}.restart_backoff_s'),
-                auto_restart=self._value(f'{name}.auto_restart')))
+                auto_restart=self._value(f'{name}.auto_restart'),
+                on_demand=self._value(f'{name}.on_demand')))
         return configs
 
     # ---------------------------------------------------------------- arayuzler
@@ -2353,6 +2364,8 @@ class ManagerNode(Node):
         is_recovering = (self.task.state is TaskState.RECOVER or self.operator.is_busy
                          or (self.task.state is TaskState.RELOCALIZE
                              and self.task.is_relocalize_turning))
+        if sample.ref_valid and self._value('odom_hold_only_without_lidar'):
+            return
         if not is_recovering:
             if not self._value('odom_hold_in_follow'):
                 return

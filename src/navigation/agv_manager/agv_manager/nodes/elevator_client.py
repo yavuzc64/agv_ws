@@ -97,6 +97,32 @@ class ElevatorClient:
         self._goal_handle = None
         self._result_future = None
         self._is_handed_in = False
+        self._sleep_due_s: Optional[float] = None
+
+    @property
+    def _on_demand_group(self) -> str:
+        """Istege bagli yurutucu grubunun adi; grup surekli aciksa ya da yoksa bos."""
+        node = self.node
+        name = node._value('elevator_group')
+        if name in node.group_rules and node._value(f'{name}.on_demand'):
+            return name
+        return ''
+
+    def _wake_executor(self) -> None:
+        """Istege bagli yurutucuyu acar ve bekleyen kapatmayi iptal eder."""
+        self._sleep_due_s = None
+        if self._on_demand_group:
+            self.node.supervisor.wake(self._on_demand_group)
+
+    def _sleep_executor_when_due(self, now_s: float) -> None:
+        """Gorev bittikten elevator_linger_s sonra istege bagli yurutucuyu kapatir.
+
+        Args:
+            now_s: Tekduze saat [s].
+        """
+        if self._sleep_due_s is not None and now_s >= self._sleep_due_s:
+            self._sleep_due_s = None
+            self.node.supervisor.sleep(self._on_demand_group)
 
     # ---------------------------------------------------------------- servis
 
@@ -135,6 +161,7 @@ class ElevatorClient:
         if refusal:
             return f'reddedildi: {refusal}'
         elevator = self._elevator(request.elevator_id)
+        self._wake_executor()
         self._run(self.task.start(elevator.elevator_id, elevator.door_out is not None))
         return f'asansor gorevi baslatildi: {elevator.elevator_id}' if self.task.is_active \
             else f'reddedildi: {node.operator.last_reason or self.task.message}'
@@ -161,7 +188,7 @@ class ElevatorClient:
         if self._elevator(request.elevator_id) is None:
             ids = ', '.join(item.elevator_id for item in bundle.elevators) or 'yok'
             return f"haritada '{request.elevator_id}' asansoru yok (var olanlar: {ids})"
-        if not self.client.server_is_ready():
+        if not self._on_demand_group and not self.client.server_is_ready():
             return f'{node._value("elevator_action")} sunucusu hazir degil'
         return ''
 
@@ -339,6 +366,7 @@ class ElevatorClient:
             now_s: Tekduze saat [s].
         """
         if not self.task.is_active:
+            self._sleep_executor_when_due(now_s)
             return
         if self.task.is_nav_running:
             self._watch_nav()
@@ -437,7 +465,9 @@ class ElevatorClient:
             now_s: Tekduze saat [s].
         """
         if not self.client.server_is_ready():
-            if time.monotonic() - self._phase_since_s > SERVER_LOST_S:
+            wait_s = (self.node._value('elevator_start_wait_s') if self._on_demand_group
+                      else SERVER_LOST_S)
+            if time.monotonic() - self._phase_since_s > wait_s:
                 self._fail_stage('asansor yurutucusu hazir degil')
             return
         goal = self._build_goal()
@@ -576,6 +606,8 @@ class ElevatorClient:
         self.node.get_logger().info(
             f'asansor gorevi bitti (basari={success}): {self.task.message}')
         self.node.operator.decide('task', f'asansor: {self.task.message}')
+        if self._on_demand_group:
+            self._sleep_due_s = time.monotonic() + self.node._value('elevator_linger_s')
         if success:
             self.node.schedule_post_recovery_check()
 

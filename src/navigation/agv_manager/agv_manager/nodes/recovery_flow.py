@@ -275,7 +275,8 @@ class RecoveryFlow:
             self._say(f'takilma noktasi: x={match.x_m:.2f} y={match.y_m:.2f} '
                       f'(uyum %{match.ratio * 100:.0f}, guncel poz %{current_ratio * 100:.0f})')
             if (match.ratio >= value('verify_min_match')
-                    and match.ratio >= current_ratio + value('anchor_min_gain')):
+                    and match.ratio >= current_ratio + value('anchor_min_gain')
+                    and value('recovery_apply_pose')):
                 self._apply_pose(match)
         else:
             self._say('takilma noktasi olculemedi', warn=True)
@@ -313,7 +314,7 @@ class RecoveryFlow:
             self._say('kurtulma dogrulanamadi: olcum yapilamadi', warn=True)
             report(False)
             return
-        if check.is_localized:
+        if check.is_localized and self.node._value('recovery_apply_pose'):
             self._apply_pose(check.pose)
         verdict = 'kurtuldu' if check.is_escaped else 'kurtulamadi'
         self._say(f'dogrulama: {verdict}; takilma noktasindan {check.distance_m:.2f} m, uyum '

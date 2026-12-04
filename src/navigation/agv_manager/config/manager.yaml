@@ -74,8 +74,10 @@ agv_manager:
       startup_grace_s: 15.0
       max_restarts: 3
     localization:
-      command: ["ros2", "launch", "localization", "localization.launch.py", "slam:=false"]
-      required_nodes: ["ekf_filter_node", "imu_preprocess"]
+      # lidar_vx:=true: teker ileri hizi, motion_health lidar patinaji esigi asinca duzeltilir (slip_gate).
+      # Saha denemesi (2026-12-04); geri almak icin lidar_vx:=false ve slip_gate'i listeden cikar.
+      command: ["ros2", "launch", "localization", "localization.launch.py", "slam:=false", "lidar_vx:=true"]
+      required_nodes: ["ekf_filter_node", "imu_preprocess", "slip_gate"]
       health_topics: ["/odometry/filtered"]
       health_timeout_s: 1.0
       lifecycle_managers: [""]
@@ -115,6 +117,8 @@ agv_manager:
       required_nodes: ["agv_elevator"]
       health_topics: [""]
       lifecycle_managers: [""]
+      # Bosta bir cekirdegin ~%35'ini harciyordu: yalniz asansor gorevi surerken acilir (2026-12-04).
+      on_demand: true
       startup_grace_s: 20.0
       max_restarts: 3
 
@@ -202,6 +206,12 @@ agv_manager:
     # Teker artigi bu esikleri asarsa odom_fusion EKF'ye sifir ileri hiz verir (patinaj odometriyi
     # surukleyemesin; donme jiroskoptan gelir): kurtarmada; normal suruste yalniz odom_hold_in_follow ile.
     odom_hold_topic: "/odom_hold"
+    # Lidar olcumu gecerliyken tutulmaz: slip_gate teker hizini zaten duzeltir, tutmak gercek hareketi
+    # atiyordu (saha 2026-12-04). lidar_vx:=false yapilirsa bunu da false yap.
+    odom_hold_only_without_lidar: true
+    # false: takilma noktasi ve kurtulma dogrulamasi pozu AMCL'ye vermez, yalniz karar icin kullanilir
+    # (koridorda yanlis poz daha yuksek uyum aliyor; saha 2026-12-04, ~1.8 m geri cekme).
+    recovery_apply_pose: false
     # Her manevradan hemen sonra (gorev ya da operator) robot dururken konum duzeltilir: uyum yeterli
     # olsa da yakinda relocalize_min_gain kadar daha iyi poz varsa AMCL'ye verilir. Ek olarak:
     # Kurtarmadan sonra normal surus bu kadar surer ve yeni kurtarma gerekmezse robot kisa durup konumu
