@@ -23,6 +23,7 @@ Kullanim:
     ros2 launch localization localization.launch.py ekf:=false
     ros2 launch localization localization.launch.py slam:=false use_sim_time:=true  # bag icin
     ros2 launch localization localization.launch.py slam:=false adaptive:=true  # patinaj kapisi
+    ros2 launch localization localization.launch.py slam:=false lidar_vx:=true  # lidar duzeltmesi
 
 Onkosul: sensorler (hokuyo, realsense) ve robot modeli (description) ayrica calismali. EKF acikken
 surucu odom -> base_link'i yayinlamamali (bringup manual_drive odom_tf:=false); ekf:=false ise
@@ -56,8 +57,15 @@ def generate_launch_description() -> LaunchDescription:
     sim_time = {'use_sim_time': use_sim_time}
     ekf = LaunchConfiguration('ekf')
     adaptive = LaunchConfiguration('adaptive')
+    lidar_vx = LaunchConfiguration('lidar_vx')
+    use_gate = PythonExpression(
+        ["'", adaptive, "' == 'true' or '", lidar_vx, "' == 'true'"])
     wheel_topic = {'odom0': PythonExpression(
-        ["'/wheel_odom/adaptive' if '", adaptive, "' == 'true' else '/wheel_odom'"])}
+        ["'/wheel_odom/adaptive' if ", use_gate, " else '/wheel_odom'"])}
+    gate_mode = {
+        'yaw_gate_enabled': ParameterValue(adaptive, value_type=bool),
+        'health_topic': ParameterValue(PythonExpression(
+            ["'/motion_health' if '", lidar_vx, "' == 'true' else ''"]), value_type=str)}
     return LaunchDescription([
         DeclareLaunchArgument(
             'slam', default_value='true', description='slam_toolbox map -> odom yayinlasin mi'),
@@ -69,6 +77,10 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             'adaptive', default_value='false',
             description='Patinaj kapisi (slip_gate) acik mi; EKF /wheel_odom/adaptive okur'),
+        DeclareLaunchArgument(
+            'lidar_vx', default_value='false',
+            description='Ileri hiz lidarla olculen patinaja gore duzeltilsin mi (motion_health '
+                        'v_ref_probe > 0 iken); EKF /wheel_odom/adaptive okur'),
         DeclareLaunchArgument(
             'slam_params_file', default_value=os.path.join(config, 'slam_toolbox.yaml'),
             description='slam_toolbox parametre dosyasi'),
@@ -87,8 +99,8 @@ def generate_launch_description() -> LaunchDescription:
             executable='slip_gate',
             name='slip_gate',
             output='screen',
-            parameters=[os.path.join(config, 'slip_gate.yaml'), sim_time],
-            condition=IfCondition(adaptive),
+            parameters=[os.path.join(config, 'slip_gate.yaml'), sim_time, gate_mode],
+            condition=IfCondition(use_gate),
         ),
         Node(
             package='odom_fusion',

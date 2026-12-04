@@ -63,6 +63,12 @@ public:
       "tilt_filter_time", 0.5, "Egim alcak geciren filtre zaman sabiti [s]", 0.0, 10.0);
     tilt_reference_time_s_ = declareDouble(
       "tilt_reference_time", 3.0, "Acilista duz zemin referansinin alindigi sure [s]", 0.5, 60.0);
+    decimation_ = static_cast<int>(declare_parameter("v_ref_decimation", 1));
+    full_rate_slip_mps_ = declareDouble(
+      "v_ref_full_rate_slip", 0.05, "Patinaj bunu asinca her tarama islenir [m/s]", 0.0, 2.0);
+    full_rate_yaw_rad_s_ = declareDouble(
+      "v_ref_full_rate_yaw", 0.1, "Teker-gyro farki bunu asinca her tarama islenir [rad/s]",
+      0.0, 3.0);
     logic_ = std::make_unique<HealthLogic>(readHealthParams());
     estimator_ = std::make_unique<ScanMotionEstimator>(readScanMotionParams());
     createInterfaces();
@@ -135,6 +141,9 @@ private:
     params.max_range_m =
       declareDouble("v_ref_max_range", 10.0, "Bundan uzak noktalar atilir [m]", 0.5, 60.0);
     params.min_points = static_cast<int>(declare_parameter("v_ref_min_points", 40));
+    params.probe_m = declareDouble(
+      "v_ref_probe", 0.0, "Ayirt ediciligin olculdugu en iyi kayma cevresi; 0 = eski olcut [m]",
+      0.0, 0.5);
     return params;
   }
 
@@ -154,6 +163,9 @@ private:
       estimator_->invalidate();
       return;
     }
+    if (!isScanDue()) {
+      return;
+    }
     const agv_nav_core::ScanGeometry geometry{
       message->angle_min, message->angle_increment, message->range_min, message->range_max};
     estimator_->update(
@@ -161,6 +173,22 @@ private:
       {lidar_transform_.x_m, lidar_transform_.y_m},
       rclcpp::Time(message->header.stamp).seconds(), travel_m_, gyro_yaw_rad_);
     scan_stamp_ = current;
+  }
+
+  /**
+   * Bu tarama islenecek mi: normalde decimation_ taramada biri; odometri risk altindaysa (olculen
+   * patinaj ya da teker-gyro donus farki esik ustunde) her tarama.
+   */
+  bool isScanDue()
+  {
+    const bool is_at_risk =
+      (estimator_->isValid() && std::abs(estimator_->slipSpeed()) > full_rate_slip_mps_) ||
+      std::abs(encoder_angular_rad_s_ - gyro_angular_rad_s_) > full_rate_yaw_rad_s_;
+    if (!is_at_risk && ++skipped_scans_ < decimation_) {
+      return false;
+    }
+    skipped_scans_ = 0;
+    return true;
   }
 
   /** Lidar cercevesinden base_link'e sabit donusumu TF'ten alir; basarirsa true dondurur. */
@@ -387,6 +415,10 @@ private:
   bool has_tilt_{false};                  /**< Egim olcumu var mi. */
   bool has_tilt_reference_{false};        /**< Duz zemin referansi alindi mi. */
   uint8_t last_classification_{0};        /**< Son yayinlanan sinif. */
+  int decimation_{1};                     /**< Normalde kac taramada biri islenir. */
+  int skipped_scans_{0};                  /**< Son islenen taramadan beri gelen tarama. */
+  double full_rate_slip_mps_{0.05};       /**< Her taramaya gecis patinaj esigi [m/s]. */
+  double full_rate_yaw_rad_s_{0.1};       /**< Her taramaya gecis donus farki esigi [rad/s]. */
 };
 
 }  // namespace agv_motion_health

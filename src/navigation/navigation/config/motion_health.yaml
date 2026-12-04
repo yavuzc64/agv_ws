@@ -38,3 +38,9 @@ agv_motion_health:
     v_ref_max_range: 10.0         # [m]
     v_ref_max_yaw_rate: 0.5       # [rad/s]
     v_ref_min_points: 40
+    # Saha denemesi (2026-12-04). v_ref_probe > 0: ayirt edicilik en iyi kaymanin bu kadar cevresinde
+    # olculur (koridorda yanlis "duruyor" uretmez; v_ref_min_travel uygulanmaz). 0 = eski olcut.
+    v_ref_probe: 0.05             # [m]
+    v_ref_decimation: 3           # normalde 3 taramada biri islenir; 1 = her tarama
+    v_ref_full_rate_slip: 0.05    # [m/s] TAHMIN; patinaj bunu asinca her tarama
+    v_ref_full_rate_yaw: 0.1      # [rad/s] TAHMIN; teker-gyro farki bunu asinca her tarama

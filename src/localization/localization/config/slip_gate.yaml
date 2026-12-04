@@ -1,5 +1,6 @@
 # odom_fusion/slip_gate: tekerlek ve jiroskop yaw hizi farkina bakarak tekerlek kovaryansini uyarlar.
-# Yalniz localization.launch.py adaptive:=true ile calisir; EKF o zaman /wheel_odom/adaptive'i okur.
+# localization.launch.py adaptive:=true (yaw kapisi) ya da lidar_vx:=true (lidar duzeltmesi) ile calisir;
+# EKF o zaman /wheel_odom/adaptive'i okur. yaw_gate_enabled ve health_topic degerlerini launch yazar.
 slip_gate:
   ros__parameters:
     input_topic: /wheel_odom
@@ -21,3 +22,6 @@ slip_gate:
     base_vx_variance: 0.0        # 0: surucunun degeri korunur
     wz_factor: 100.0             # patinajda yaw hizi varyansi x100 (tekerlek fiilen devre disi)
     vx_factor: 10.0              # TAHMIN: patinajda ileri hiz varyansi x10; sahada dogrulanacak
+    lidar_min_slip: 0.08         # [m/s] TAHMIN; teker-lidar farki bunu asinca ileri hiz duzeltilir (F0: 4 kayit)
+    lidar_max_age_s: 0.2         # [s] /motion_health 20 Hz
+    lidar_min_wheel_speed: 0.02  # [m/s] altinda teker yonu belirsiz

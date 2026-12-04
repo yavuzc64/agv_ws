@@ -10,6 +10,7 @@
   <maintainer email="yavuzcengiz.9304@gmail.com">agv</maintainer>
   <license>Apache-2.0</license>
 
+  <depend>agv_nav_msgs</depend>
   <depend>rclpy</depend>
   <depend>nav_msgs</depend>
   <depend>sensor_msgs</depend>

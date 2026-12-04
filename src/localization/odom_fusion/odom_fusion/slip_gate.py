@@ -18,11 +18,16 @@
 hiz icin olculen kovaryansi yazar; patinaj algilanirsa kovaryansi buyutur, boylece EKF o sirada
 tekerlege guvenmez. Cikis /wheel_odom/adaptive; EKF bunu odom0 olarak okur (localization
 launch'inda adaptive:=true).
+
+health_topic verilirse (launch'ta lidar_vx:=true) ileri hiz, agv_motion_health'in lidarla olctugu
+patinaj esigi astiginda duzeltilir; olcum yoksa, gecersizse ya da eskiyse teker hizi aynen gecer.
+yaw_gate_enabled false iken kovaryanslara dokunulmaz.
 """
 
 from collections import deque
 from typing import Deque, Optional, Tuple
 
+from agv_nav_msgs.msg import MotionHealth
 from nav_msgs.msg import Odometry
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
@@ -30,6 +35,7 @@ from rclpy.node import Node
 from sensor_msgs.msg import Imu
 from std_msgs.msg import Bool, Float64
 
+from .lidar_correction import LidarSlipCorrection
 from .slip_detector import mean_between, SlipDetector
 
 YAW_RATE_COV_INDEX = 35
@@ -77,8 +83,21 @@ class SlipGateNode(Node):
             nis_on=float(declare('nis_on', 36.0, 'Patinaj baslama esigi (NIS)')),
             nis_off=float(declare('nis_off', 6.0, 'Patinaj bitis esigi (NIS)')),
             hold_off_s=float(declare('hold_off_s', 0.3, 'Bitis icin bekleme [s]')))
+        self.yaw_gate_enabled = bool(declare(
+            'yaw_gate_enabled', True, 'Yaw farkina gore kovaryans uyarlama'))
+        health_topic = str(declare(
+            'health_topic', '', 'agv_motion_health cikisi; bos = lidar duzeltmesi kapali'))
+        self.correction = LidarSlipCorrection(
+            min_slip_mps=float(declare(
+                'lidar_min_slip', 0.08, 'Teker-lidar farki bunu asinca duzeltilir [m/s]')),
+            max_age_s=float(declare('lidar_max_age_s', 0.2, 'Lidar olcumu en fazla bu yasta [s]')),
+            min_wheel_mps=float(declare(
+                'lidar_min_wheel_speed', 0.02, 'Teker bundan yavassa duzeltilmez [m/s]')))
         self._imu: Deque[Tuple[float, float]] = deque()
-        self.create_subscription(Imu, imu_topic, self._on_imu, 50)
+        if health_topic:
+            self.create_subscription(MotionHealth, health_topic, self._on_health, 10)
+        if self.yaw_gate_enabled:
+            self.create_subscription(Imu, imu_topic, self._on_imu, 50)
         self.create_subscription(Odometry, input_topic, self._on_odom, 20)
         self.odom_pub = self.create_publisher(Odometry, output_topic, 20)
         self.slip_pub = self.create_publisher(Bool, 'slip_gate/slipping', 10)
@@ -93,6 +112,11 @@ class SlipGateNode(Node):
         self._imu.append((stamp, msg.angular_velocity.z))
         while self._imu and self._imu[0][0] < stamp - IMU_HISTORY_S:
             self._imu.popleft()
+
+    def _on_health(self, msg: MotionHealth) -> None:
+        """Lidarla olculen patinaji saklar."""
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        self.correction.update(stamp, msg.r_slip, msg.v_ref_valid)
 
     def _gyro_rate(self, stamp: float) -> Optional[float]:
         """Odometri zamanina denk gelen jiroskop ortalamasi; veri taze degilse None."""
@@ -112,9 +136,10 @@ class SlipGateNode(Node):
         return out
 
     def _on_odom(self, msg: Odometry) -> None:
-        """Farki degerlendirir, kovaryansi ayarlar ve odometriyi yeniden yayinlar."""
+        """Ileri hizi duzeltir, kovaryansi ayarlar ve odometriyi yeniden yayinlar."""
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
-        gyro = self._gyro_rate(stamp)
+        msg.twist.twist.linear.x = self.correction.apply(stamp, msg.twist.twist.linear.x)
+        gyro = self._gyro_rate(stamp) if self.yaw_gate_enabled else None
         if gyro is None:
             self.odom_pub.publish(msg)
             return

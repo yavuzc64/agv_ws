@@ -39,7 +39,7 @@ DEFAULT_TOPICS = ('/scan /odometry/filtered /wheel_odom /imu/yaw_rate /camera/ca
                   '/cmd_vel /plan /agv_manager/active_path '
                   '/diagnostics /initialpose /amcl_pose /speed_limit '
                   '/agv_collision_monitor/state /motion_health /agv_local_planner/debug '
-                  '/agv_manager/state')
+                  '/agv_manager/state /wheel_odom/adaptive /odom_hold /odom_offline')
 OUTPUT_ROOT = '~/agv_ws/test_logs'
 # 60 sn: bir parcanin bozulmasi tum kaydi goturmesin, S2'de parca parca oynatmak kolay olsun
 MAX_BAG_DURATION_S = 60

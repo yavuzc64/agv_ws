@@ -34,6 +34,8 @@ struct ScanMotionParams
   double min_range_m{0.0};   /**< Lidara bundan yakin noktalar (kendi parcalari) atilir [m]. */
   double max_range_m{0.0};   /**< Bundan uzak noktalar atilir [m]. */
   int min_points{0};         /**< Karsilastirma icin gereken en az eslesen nokta. */
+  /** Ayirt edicilik en iyinin bu kadar cevresinde olculur [m]; 0 = teker ve sifir kaymayla. */
+  double probe_m{0.0};
 };
 
 /**
@@ -67,6 +69,12 @@ private:
   bool computeError(
     const std::vector<agv_nav_core::Point2D> & points, const agv_nav_core::Point2D & lidar,
     const Frame & reference, double shift_m, double turn_rad, double & error_m) const;
+  void compareEnds(
+    const std::vector<agv_nav_core::Point2D> & points, const agv_nav_core::Point2D & lidar,
+    const Frame & reference, double stamp_s, double wheel_m, double turn_rad);
+  void compareNeighbours(
+    const std::vector<agv_nav_core::Point2D> & points, const agv_nav_core::Point2D & lidar,
+    const Frame & reference, double stamp_s, double wheel_m, double turn_rad);
 
   ScanMotionParams params_;     /**< Ayarlar. */
   std::deque<Frame> history_;   /**< Son pencere kadar tarama. */
