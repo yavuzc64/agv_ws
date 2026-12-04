@@ -1,0 +1,25 @@
+TEST MODE
+cd ~/agv_ws/src/web/mobile_server
+MOBILE_SERVER_MOCK=1 MOBILE_SERVER_PORT=8095 MOBILE_SERVER_CONFIG=config/mobile_server.dev.yaml npm start
+
+TEST MODE UZUN (102)
+cd ~/agv_ws/src/web/mobile_server
+MOBILE_SERVER_PORT=8095 npm run start:scenario
+
+TEST MODE UZUN, SES SECEREK (calisan sunucuyu once Ctrl+C ile durdur)
+MOBILE_SERVER_VOICE=erkek MOBILE_SERVER_PORT=8095 npm run start:scenario
+MOBILE_SERVER_VOICE=kadin MOBILE_SERVER_PORT=8095 npm run start:scenario
+
+MAIN PROJECT
+source /opt/ros/jazzy/setup.bash && source ~/agv_ws/install/setup.bash
+export ROS_DOMAIN_ID=42
+ros2 launch mobile_server mobile_server.launch.py voice:=erkek
+ros2 launch mobile_server mobile_server.launch.py voice:=kadin
+
+KURAL DENEME (sunucu acik, tablet bagli olmali)
+curl -X POST localhost:8095/api/v1/media/preview -d '{"rule_id":"engel"}'
+curl -X POST localhost:8095/api/v1/media/preview -d '{"rule_id":"yardim"}'
+curl -X POST localhost:8095/api/v1/media/preview -d '{"rule_id":"vardi","waypoint_id":"db07"}'
+
+MUZIK DENEME (once media/rules.yaml icinde "yolda" altindaki "# music:" satirini ac)
+curl -X POST localhost:8095/api/v1/media/preview -d '{"rule_id":"yolda"}'

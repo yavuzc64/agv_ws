@@ -1,0 +1,21 @@
+{
+  "name": "mobile_server",
+  "version": "0.1.0",
+  "description": "Tablet/mobil uygulama ile AGV ROS 2 sistemi arasindaki REST + SSE koprusu",
+  "private": true,
+  "license": "Apache-2.0",
+  "main": "src/index.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "start:mock": "MOBILE_SERVER_MOCK=1 node src/index.js",
+    "start:scenario": "node tools/scenario_server.js",
+    "test": "node --test test/unit/"
+  },
+  "dependencies": {
+    "yaml": "^2.6.0"
+  },
+  "optionalDependencies": {
+    "rclnodejs": "^1.0.0"
+  }
+}

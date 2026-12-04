@@ -1,0 +1,20 @@
+# Konusma cumleleri. Degistirince: tools/make_voices.py (kullanim dosyanin basinda).
+# Dosya adi = anahtar; ses klasoru: files/ses/<ses>/<anahtar>.ogg
+phrases:
+  merhaba: "Merhaba. Kargonuz için lütfen bir oda seçin."
+  gidis_genel: "Yola çıkıyorum."
+  devam: "Yolculuk devam ediyor."
+  yol_verin: "Pardon, yol verir misiniz lütfen?"
+  yol_acin: "Hâlâ bekliyorum. Lütfen yolu açar mısınız?"
+  kurtarma: "Engelden kurtulmaya çalışıyorum. Lütfen biraz bekleyin."
+  yardim: "Yardıma ihtiyacım var. Lütfen kontrol edip yardım onayı düğmesine basın."
+  yaklasti: "Neredeyse geldim."
+  varis_genel: "Hedefe vardım. Lütfen kargonuzu alın."
+  onay_bekliyor: "Kargonuzu aldıktan sonra lütfen ekrandan onaylayın."
+  iptal: "Görev iptal edildi."
+  batarya_dusuk: "Bataryam azalıyor. Lütfen beni şarj edin."
+# Her "goal" noktasi icin ayri dosya: files/ses/<ses>/<grup>/<nokta_kimligi>.ogg
+# {ad} noktanin adidir; rakamlar yaziyla okunur. Ek uyumu gerektirmeyen cumleler kullanin.
+per_destination:
+  gidis: "Hedefim, {ad}. Yola çıkıyorum."
+  varis: "{ad}, teslimat noktasına geldim. Lütfen kargonuzu alın."

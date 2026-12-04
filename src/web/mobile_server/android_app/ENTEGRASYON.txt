@@ -1,0 +1,88 @@
+AGV Kargo tablet uygulamasi - projeye ekleme adimlari
+
+BLUF: Bu klasordeki dosyalari Android Studio projesine kopyala, manifest'e 4 satir ekle, derle.
+Disaridan hicbir kutuphane (Gradle bagimliligi) gerekmez: yalnizca Android'in kendi siniflari ve
+org.json kullanilir. 2026-12-04 degisiklikleri derlenmedi ve cihazda calistirilmadi: tablete
+yuklemeden once Android Studio'da derle; hata cikarsa hata satirini bana yapistir.
+
+1) DOSYALARI KOPYALA
+   java/com/example/agv_tablet_ui/*.java  -> app/src/main/java/com/example/agv_tablet_ui/
+       (MainActivity, DevActivity, ApiClient, EventStream, Settings, Waypoint, VehicleStatus, Texts,
+        MediaManager, MediaGate, MediaAsset, MediaCache, MediaFetcher, CuePlayer, MusicPlayer,
+        MediaOverlay)
+   res/layout/activity_main.xml     -> app/src/main/res/layout/
+   res/layout/activity_dev.xml      -> app/src/main/res/layout/
+   Sablonun olusturdugu MainActivity.java ve activity_main.xml'in USTUNE yaz. Dosyalar zaten
+   "package com.example.agv_tablet_ui;" ile yazildi, paket adi degistirmen gerekmez.
+   Sablondaki EdgeToEdge/AppCompat kodu gerekmez: bizim MainActivity duz Activity kullanir.
+
+2) (bos birakildi; paket adi uyarlandi)
+
+3) MANIFEST
+   app/src/main/AndroidManifest.xml dosyasinin yerine bu klasordeki AndroidManifest.xml'i kopyala
+   (senin sablon ayarlarin korundu; eklenenler: INTERNET izni, usesCleartextTraffic, dikey kilit,
+   DevActivity kaydi, ana ekran secimi icin HOME filtresi
+   ve MainActivity singleTask). Tema/ikon adlari farkliysa yalniz o satirlari kendi projene gore duzelt.
+
+4) GRADLE
+   Degisiklik gerekmez. Sartlar: minSdk 24, Java 8 (lambda kullanildi). Yeni sablonlarda
+   compileOptions zaten VERSION_1_8 veya 11'dir; degilse app/build.gradle'a ekle:
+     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+
+5) SUNUCUYU HAZIRLA (PC / robot bilgisayari)
+   Denemek icin (ROS gerekmez, sahte arac + sahte oda listesi):
+     cd ~/agv_ws/src/web/mobile_server
+     MOBILE_SERVER_MOCK=1 MOBILE_SERVER_CONFIG=config/mobile_server.dev.yaml npm start
+   Tablet ve bilgisayar ayni agda olmali; bilgisayarin IP'sini ogren (ip a). Guvenlik duvari
+   8095 portunu engelliyorsa ac. Tarayicidan http://<ip>:8095/api/v1/health denenebilir.
+
+6) ILK CALISTIRMA
+   Uygulama ilk acilista Gelistirici sayfasini acar: sunucu adresini yaz (ornek 192.168.1.14:8095),
+   "Kaydet". Ana ekran acilir: ustte "Bagli" yesil olmali, liste dolmali.
+   Deneme akisi: "Oda 205" ara -> sec -> GOREVI BASLAT -> onay. Sahte arac 3 sn "gidiyor"
+   gosterir, sonra "Hedefe varildi" bandi cikar. Gorev sirasinda IPTAL ET denenebilir.
+   Sunucuyu kapatinca kirmizi "Sunucuya baglanilamiyor" bandi ve pasif dugmeler gorulmeli;
+   sunucu acilinca kendiliginden toparlanir.
+
+7) GERCEK ROBOT
+   Sunucuyu ROS ile (MOCK olmadan) ac: README.txt "EN COK KULLANILAN CALISTIRMA KONFIGURASYONU".
+   Oda isimleri yayinlanmis harita paketinin adresleridir (gelistirici arayuzundeki liste). Baslat
+   robotu SURER: guvenli alan, e-stop elde.
+
+8) SES VE GORSEL (istege bagli)
+   Sunucuyu ornek icerikle ac (adim 5'teki komut projedeki media klasorunu kullanir). Ana ekranda
+   "Ses ve gorsel: acik" satiri gorunur; sunucu medyayi kapattiysa satir gizlidir.
+   Tablette sirayla dene:
+     a) Gorev baslat: baslangic sesi, gorev panelinde mavi gorsel, varista tam ekran gorsel.
+        Sahte gidis 3 sn surer.
+     b) PC'den: curl -X POST localhost:8095/api/v1/media/preview -d '{"rule_id":"engel"}'
+        (kose gorseli), ayni sekilde "yardim" (ust bant) ve "vardi" (tam ekran).
+     c) Her gorsel tek dokunusla kapanmali; o dokunus alttaki dugmeye gecmemeli.
+     d) Sunucuyu kapat: kopma sesi. Ac: geri geldi sesi. Sonrasinda 120 sn yeni indirme yapilmaz;
+        denemede rahatsiz ederse config media.auto_suspend.enabled: false.
+     e) CIHAZ DENEMESI: ornek icerikte video yok. Kendi MP4'unu media/files/gorsel/ altina
+        koy, bir kuralin visual alanina yaz (display icinde loop: true). Oynama, ses, dugmelerin
+        tepkisi ve 30 dk dongude isinma/bellek kontrol edilmeli.
+     f) MUZIK: media/rules.yaml icinde "yolda" sahnesindeki "# music:" satirini ac, sonra
+        curl -X POST localhost:8095/api/v1/media/preview -d '{"rule_id":"yolda"}'
+        8 sn dongude calmali, sonra susmali. Eski APK muzigi calmaz (digerleri eskisi gibi).
+   Yeni Gradle bagimliligi ve manifest degisikligi gerekmez.
+
+9) ANA EKRAN UYGULAMASI
+   Manifest guncel APK ile kurulunca tabletin ana ekran tusuna bas: Android hangi uygulamanin
+   kullanilacagini sorar. Bu uygulamayi ve "Her zaman" secenegini sec. Geri almak: Android
+   Ayarlar > Uygulamalar > varsayilan ana ekran uygulamasi.
+
+EKRANLAR
+   Ana ekran: durum seridi, oda ara/sec listesi, GOREVI BASLAT (onayli), gorev paneli (durum, kalan
+   mesafe, konum), GOREVI IPTAL ET, YARDIM ONAYI (yalniz Yardim/Ariza modunda), asansor onayi (yalniz
+   manager beklerken: yardim istegi yazisi ve "Kapi acik, gir", "Kata gelindi, cik").
+   Ekran metinleri yerlesiktir; sunucu GET /ui/texts ile degistirebilir (config ui.texts, docs/API.md).
+   Asansorde basilacak kat sayisi sunucudan gelir (state.elevator_target_floor); bossa satir gizlenir.
+   Asansor sureci iki onaydir: (1) asansor gelip kapi acilinca binmek icin, (2) hedef katta kapi
+   acilinca cikmak icin; ikinciden sonra asansorden ve odadan cikis ile yeni haritada ilerleme
+   kendiliginden surer. Tanimadigi onay turunde tablet genel "Onayla" gosterir. Asansor kullanma
+   karari ve secimi tablette yoktur; manager verir.
+   Gelistirici (sag ustteki dugme): sunucu adresi, baglanti denemesi, elle iptal/onay, ham /status,
+   tum noktalar (uzun bas: git), canli olay gunlugu.
+   Not: "durdur" ve "iptal" ayni islemdir; robot tarafinda ayri bir duraklatma API'si yok.
