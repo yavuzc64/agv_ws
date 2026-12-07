@@ -119,6 +119,54 @@ TEST(TurnAround, ChoosesTheFreeDirection)
   EXPECT_NE(left_s, right_s);
 }
 
+/** Sert sallanmada komut iki yone vurur, net aci hedefe birikince biter. */
+TEST(TurnAround, StrikesBothWaysAndFinishesOnNetAngle)
+{
+  TurnAroundParams params = makeParams();
+  params.strike_long_s = 0.9;
+  params.strike_short_s = 0.5;
+  params.strike_rate_rad_s = 1.9;
+  params.strike_min_progress_rad = 0.17;
+  TurnAround turn(params);
+  turn.start(1.0, 0.0);
+  double yaw_rad = 0.0;
+  bool struck_back = false;
+  for (int i = 0; i < 400; ++i) {
+    const auto step = turn.update(yaw_rad, 0.0, false, 0.05);
+    ASSERT_FALSE(step.has_failed);
+    if (step.is_finished) {
+      EXPECT_TRUE(struck_back);
+      EXPECT_NEAR(step.turned_rad, params.clearance_turn_rad, 0.15);
+      return;
+    }
+    struck_back = struck_back || step.command.angular_rad_s < 0.0;
+    yaw_rad += step.command.angular_rad_s * 0.05;
+  }
+  FAIL() << "bitmedi";
+}
+
+/** Robot hic donmuyorsa yon bir kez degisir, sonra basarisiz olur. */
+TEST(TurnAround, StuckStrikeReversesOnceThenFails)
+{
+  TurnAroundParams params = makeParams();
+  params.strike_long_s = 0.9;
+  params.strike_short_s = 0.5;
+  params.strike_rate_rad_s = 1.9;
+  params.strike_min_progress_rad = 0.17;
+  TurnAround turn(params);
+  turn.start(1.0, 0.0);
+  int changes = 0;
+  for (int i = 0; i < 400; ++i) {
+    const auto step = turn.update(0.0, 0.0, false, 0.05);
+    changes += step.changed_direction ? 1 : 0;
+    if (step.has_failed) {
+      EXPECT_EQ(changes, 1);
+      return;
+    }
+  }
+  FAIL() << "basarisiz olmadi";
+}
+
 /** Yeniden konumlanma ayari engel olmadan tam tur doner ve hizi sinirlar. */
 TEST(TurnAround, RelocalizeTurnsFullCircleWithoutObstacle)
 {

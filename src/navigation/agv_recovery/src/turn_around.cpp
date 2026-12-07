@@ -44,6 +44,9 @@ void TurnAround::start(double direction, double yaw_rad)
   elapsed_s_ = 0.0;
   direction_changes_ = 0;
   last_command_ = {};
+  strike_elapsed_s_ = 0.0;
+  cycle_start_rad_ = 0.0;
+  weak_cycles_ = 0;
 }
 
 /** Gecerli donus yonunu dondurur. */
@@ -61,6 +64,39 @@ void TurnAround::reverse(double yaw_rad)
   turned_rad_ = 0.0;
   last_seen_turn_rad_ = 0.0;
   stall_elapsed_s_ = 0.0;
+  strike_elapsed_s_ = 0.0;
+  cycle_start_rad_ = 0.0;
+  weak_cycles_ = 0;
+}
+
+/**
+ * Sert sallanma adimi: donus yonune uzun, tersine kisa vurus; net aci donus yonunde birikir. Iki
+ * cevrim art arda ilerletmezse yon bir kez degisir, sonra manevra basarisiz olur.
+ */
+TurnAroundStep TurnAround::strike(TurnAroundStep step, double yaw_rad, double dt_s)
+{
+  strike_elapsed_s_ += dt_s;
+  const double period_s = params_.strike_long_s + params_.strike_short_s;
+  if (strike_elapsed_s_ >= period_s) {
+    strike_elapsed_s_ -= period_s;
+    const bool is_weak = turned_rad_ - cycle_start_rad_ < params_.strike_min_progress_rad;
+    weak_cycles_ = is_weak ? weak_cycles_ + 1 : 0;
+    cycle_start_rad_ = turned_rad_;
+    if (weak_cycles_ >= 2) {
+      if (direction_changes_ >= params_.max_direction_changes) {
+        step.has_failed = true;
+        last_command_ = {};
+        return step;
+      }
+      reverse(yaw_rad);
+      step.changed_direction = true;
+      step.turned_rad = 0.0;
+    }
+  }
+  const double sign = strike_elapsed_s_ < params_.strike_long_s ? 1.0 : -1.0;
+  last_command_ = {0.0, direction_ * sign * params_.strike_rate_rad_s};
+  step.command = last_command_;
+  return step;
 }
 
 /**
@@ -92,6 +128,9 @@ TurnAroundStep TurnAround::update(
     step.has_failed = true;
     last_command_ = {};
     return step;
+  }
+  if (params_.strike_long_s > 0.0) {
+    return strike(step, yaw_rad, dt_s);
   }
   const bool is_commanding = std::abs(last_command_.angular_rad_s) >= params_.pivot.min_rate_rad_s;
   const bool is_turning = std::abs(measured_rate_rad_s) >= params_.stopped_rate_rad_s;
@@ -156,6 +195,7 @@ TurnAroundParams makeRelocalizeParams(
   params.clearance_turn_rad = turn_rad;
   params.pivot.max_rate_rad_s = std::min(base.pivot.max_rate_rad_s, rate_max_rad_s);
   params.timeout_s = timeout_s;
+  params.strike_long_s = 0.0;  // yeniden konumlanma taramasi icin donus yavas kalir
   return params;
 }
 

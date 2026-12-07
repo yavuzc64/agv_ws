@@ -52,6 +52,10 @@ struct LadderParams
   double field_wait_max_s{0.0};
   /** Bunun altindaki dogrusal komut yerinde donus sayilir; monitor ile ayni [m/s]. */
   double pivot_linear_threshold_mps{0.05};
+  /** R4 sonunda onde kalmasi istenen bosluk [m]; 0: R4 bosluga gore kisaltilmaz. */
+  double rock_front_clearance_m{0.0};
+  double rock_slip_allowance_m{0.0};  /**< Patinajda gidilmeyen yol payi [m]. */
+  double rock_min_forward_time_s{0.0};  /**< Bir ileri hamlenin en kisa suresi [s]. */
 };
 
 /** Hokuyo alan modunun merdiven icin anlami. */
@@ -74,6 +78,8 @@ struct LadderInput
   FieldState field_state{FieldState::UNKNOWN};  /**< Onayli alan modu. */
   /** Basamak basindan beri lidarla olculen yer degistirme [m]; olculemezse deger yoktur. */
   std::function<std::optional<double>()> measure_lidar_distance;
+  /** Govde on kenari ile ondeki en yakin engel [m]; tarama yoksa deger yoktur. */
+  std::optional<double> front_free_m;
 };
 
 /** Bir kontrol adiminin sonucu. */
@@ -90,6 +96,8 @@ struct LadderStep
   bool freed{false};                /**< Robot kurtuldu. */
   bool started_step{false};         /**< Bu adimda yeni bir basamak basladi. */
   std::string message;              /**< Bitis ya da basamak aciklamasi. */
+  double rock_forward_s{0.0};       /**< R4 ilk ileri hamle suresi [s]. */
+  double rock_second_s{0.0};        /**< R4 uzun ileri hamle suresi [s]; 0: yok. */
 };
 
 /**
@@ -123,6 +131,7 @@ private:
   LadderStep finish(bool freed, const std::string & message);
 
   LadderParams params_;                          /**< Ayarlar. */
+  agv_nav_core::PrimitiveParams step_primitive_;  /**< Suren basamagin manevra ayarlari. */
   std::vector<agv_nav_core::Primitive> ladder_;  /**< Basamak sirasi. */
   std::vector<agv_nav_core::Pose2D> trail_;      /**< R2 icin ters iz, yeniden eskiye. */
   std::size_t step_index_{0};                    /**< Suren basamak. */
@@ -143,6 +152,8 @@ private:
   std::optional<double> lidar_distance_m_;       /**< Son biten basamagin lidar olcumu [m]. */
   double left_response_rad_{0.0};                /**< R6 sol darbede donulen aci [rad]. */
   double right_response_rad_{0.0};               /**< R6 sag darbede donulen aci [rad]. */
+  double front_wait_s_{0.0};                     /**< R4 oncesi on bosluk icin beklenen sure [s]. */
+  static constexpr double kFrontWaitMax_s = 1.0; /**< On bosluk en cok bu kadar beklenir [s]. */
   bool is_finished_{false};                      /**< Merdiven bitti. */
 };
 

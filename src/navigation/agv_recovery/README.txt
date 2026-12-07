@@ -28,6 +28,9 @@ MANEVRALAR
   STUCK merdiveni R0, R2, R4, R6, R7: sıra, mantık, mesafeler docs/CustomNav/KURTARMA_MERDIVENI.md. Başarı lidarla
     (basamak başı ve sonu taraması) ölçülür; ölçülemezse odometri.
   BOXED_IN (R8): engelden sonra 100°, en fazla 180° yerinde dönüş; sonra önü boşsa 30 cm düz.
+    turn_strike_long_time > 0 iken: dönüş yönüne uzun, tersine kısa sert vuruşlar (teker
+    turn_strike_wheel_speed); düz hamle STRAIGHT_STRIKE ile ayrı istenir. R4 ileri hamleleri
+    öndeki boşluğa (lidar ve front_limit_m) göre kısalır.
   RELOCALIZE (R9): 0.3 rad/s ile 90° dönüş adımı.
   GATE_PASS (R10): kapıda lidarla ortalayarak A'dan B'ye düz geçiş, 0.15 m/s, pivot yok (gate_*).
   GATE_EXIT (R11): geçit bölgesinde sorun olunca eksen boyunca ileri ya da geri çıkış, 0.10 m/s.

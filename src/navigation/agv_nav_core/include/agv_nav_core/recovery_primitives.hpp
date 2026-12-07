@@ -51,6 +51,12 @@ struct PrimitiveParams
   double wheel_test_pulse_s{0.0};   /**< R6 bir tekerin darbe suresi [s]. */
   double wheel_test_drive_s{0.0};   /**< R6 cekisli tekerle cikis suresi [s]. */
   double track_width_m{0.0};        /**< Etkin iz genisligi [m]. */
+  /** R4 beklemeden sonraki uzun ileri hamle [s]; negatif: 2 x rock_forward_time, 0: yok. */
+  double rock_second_time_s{-1.0};
+  /** R6 bias disindaki tekerin darbe suresi [s]; negatif: wheel_test_pulse ile ayni. */
+  double wheel_test_short_pulse_s{-1.0};
+  int wheel_test_bias{0};           /**< R6 uzun darbenin donus yonu: +1 sol, -1 sag, 0 yok. */
+  double wheel_test_straight_s{0.0};  /**< R6 sonundaki duz hamle [s]; 0: yok. */
 };
 
 /** Bir manevranin o anki komutu. */
@@ -60,15 +66,21 @@ struct PrimitiveCommand
   bool is_finished{false};  /**< Manevra suresini doldurdu mu. */
 };
 
+PrimitiveParams fitRockToFreeSpace(
+  const PrimitiveParams & params, double front_free_m, double clearance_m,
+  double slip_allowance_m, double min_forward_time_s);
+
 /** R6 tek teker testinin evresi. */
 enum class WheelTestPhase
 {
   LEFT_PULSE,
   RIGHT_PULSE,
   DRIVE,
+  STRAIGHT,
   FINISHED,
 };
 
+double wheelTestPulseTime(const PrimitiveParams & params, bool is_left_wheel);
 std::vector<Primitive> selectLadder(uint8_t classification, bool is_reverse_allowed);
 PrimitiveCommand computeOpenLoopCommand(
   Primitive primitive, double elapsed_s, const PrimitiveParams & params);

@@ -106,11 +106,43 @@ LadderStep StuckLadder::update(const LadderInput & input)
   if (!target_yaw_rad_) {
     target_yaw_rad_ = input.pose.yaw_rad + params_.heading_offset_rad;
   }
+  // On bosluk gelmeden R4 tam sureyle baslamasin: onceki basamagin lidar olcumu uzun surunce
+  // tarama bir adim eski kalabiliyor (saha 2026-12-07).
+  if (step_pending_ && ladder_[step_index_] == Primitive::R4_ROCK &&
+    params_.rock_front_clearance_m > 0.0 && !input.front_free_m && front_wait_s_ < kFrontWaitMax_s)
+  {
+    front_wait_s_ += input.dt_s;
+    last_linear_mps_ = 0.0;
+    step.primitive = Primitive::R4_ROCK;
+    step.attempt = attempt_;
+    step.message = primitiveName(Primitive::R4_ROCK);
+    return step;
+  }
   if (step_pending_) {
+    front_wait_s_ = 0.0;
     startStep(input.pose);
     step.started_step = true;
   }
   const Primitive primitive = ladder_[step_index_];
+  if (step.started_step) {
+    // Ondeki bosluk basamak basinda bir kez olculur; manevra surerken degismez.
+    step_primitive_ = params_.primitive;
+    if (primitive == Primitive::R4_ROCK && params_.rock_front_clearance_m > 0.0 &&
+      input.front_free_m)
+    {
+      step_primitive_ = agv_nav_core::fitRockToFreeSpace(
+        params_.primitive, *input.front_free_m, params_.rock_front_clearance_m,
+        params_.rock_slip_allowance_m, params_.rock_min_forward_time_s);
+    }
+    // R6 sonundaki duz hamle yalniz onde yer oldugu olculduyse yapilir.
+    const double straight_m =
+      step_primitive_.wheel_test_straight_s * step_primitive_.wheel_test_speed_mps;
+    if (primitive == Primitive::R6_WHEEL_TEST &&
+      input.front_free_m.value_or(0.0) < straight_m + params_.rock_front_clearance_m)
+    {
+      step_primitive_.wheel_test_straight_s = 0.0;
+    }
+  }
   if (primitive == Primitive::R7_HELP) {
     return finish(false, "merdiven tukendi: yardim gerekli");
   }
@@ -126,7 +158,7 @@ LadderStep StuckLadder::update(const LadderInput & input)
   } else if (primitive == Primitive::R6_WHEEL_TEST) {
     command = computeWheelTest(input);
   } else {
-    command = agv_nav_core::computeOpenLoopCommand(primitive, elapsed_s_, params_.primitive);
+    command = agv_nav_core::computeOpenLoopCommand(primitive, elapsed_s_, step_primitive_);
   }
   const bool is_timed_out = elapsed_s_ >= params_.primitive_timeout_s;
   step.primitive = primitive;
@@ -136,6 +168,10 @@ LadderStep StuckLadder::update(const LadderInput & input)
   step.lidar_distance_m = lidar_distance_m_;
   step.message = primitiveName(primitive);
   if (primitive == Primitive::R4_ROCK) {
+    const double second_s = step_primitive_.rock_second_time_s < 0.0 ?
+      2.0 * step_primitive_.rock_forward_time_s : step_primitive_.rock_second_time_s;
+    step.rock_forward_s = step_primitive_.rock_forward_time_s;
+    step.rock_second_s = second_s;
     steerTowardPath(input, &command.twist);
   }
   if (!command.is_finished && !is_timed_out) {
@@ -241,7 +277,7 @@ PrimitiveCommand StuckLadder::computeBacktrack(const Pose2D & pose)
  */
 PrimitiveCommand StuckLadder::computeWheelTest(const LadderInput & input)
 {
-  const auto phase = agv_nav_core::selectWheelTestPhase(elapsed_s_, params_.primitive);
+  const auto phase = agv_nav_core::selectWheelTestPhase(elapsed_s_, step_primitive_);
   const double response_rad = std::abs(input.yaw_rate_rad_s) * input.dt_s;
   if (phase == agv_nav_core::WheelTestPhase::LEFT_PULSE) {
     left_response_rad_ += response_rad;
@@ -249,7 +285,10 @@ PrimitiveCommand StuckLadder::computeWheelTest(const LadderInput & input)
     right_response_rad_ += response_rad;
   }
   return agv_nav_core::computeWheelTestCommand(
-    elapsed_s_, params_.primitive, left_response_rad_ >= right_response_rad_);
+    elapsed_s_, step_primitive_,
+    // Darbe sureleri farkli olabilir: toplam aci degil, saniyedeki donus karsilastirilir.
+    left_response_rad_ / agv_nav_core::wheelTestPulseTime(step_primitive_, true) >=
+    right_response_rad_ / agv_nav_core::wheelTestPulseTime(step_primitive_, false));
 }
 
 /** Ileri hamlelerde robotu yol yonune cevirir; geri hamle duz kalir. */

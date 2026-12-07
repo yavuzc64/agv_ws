@@ -37,6 +37,10 @@ struct TurnAroundParams
   double stopped_rate_rad_s{0.0};   /**< Bunun altindaki olculen donme durmus sayilir [rad/s]. */
   int max_direction_changes{0};     /**< En fazla yon degisimi; asilirsa manevra basarisiz. */
   double timeout_s{0.0};            /**< Manevranin en uzun suresi [s]. */
+  double strike_long_s{0.0};        /**< Sert sallanma: donus yonune vurus [s]; 0 = duz donus. */
+  double strike_short_s{0.0};       /**< Ters yone vurus [s]. */
+  double strike_rate_rad_s{0.0};    /**< Vurus donus hizi [rad/s]. */
+  double strike_min_progress_rad{0.0}; /**< Bir cevrimde bundan az net donus zayiftir [rad]. */
 };
 
 /** Manevranin bir adimi. */
@@ -66,6 +70,7 @@ public:
 
 private:
   void reverse(double yaw_rad);
+  TurnAroundStep strike(TurnAroundStep step, double yaw_rad, double dt_s);
 
   TurnAroundParams params_;            /**< Ayarlar. */
   double direction_{1.0};              /**< +1 sola, -1 saga. */
@@ -76,6 +81,9 @@ private:
   double elapsed_s_{0.0};              /**< Manevra suresi [s]. */
   int direction_changes_{0};           /**< Yapilan yon degisimi. */
   agv_nav_core::Twist2D last_command_; /**< Son komut. */
+  double strike_elapsed_s_{0.0};       /**< Sallanma cevriminde gecen sure [s]. */
+  double cycle_start_rad_{0.0};        /**< Cevrim basindaki net donus [rad]. */
+  int weak_cycles_{0};                 /**< Art arda ilerletmeyen cevrim. */
 };
 
 /** Donusten sonraki kisa duz cikisin ayarlari. */

@@ -99,3 +99,47 @@ TEST(RecoveryPrimitives, WheelTestMovesOneWheelAtATime)
   EXPECT_NEAR(left.linear_mps + left.angular_rad_s * half, 0.0, 1e-12);     // sag teker durur
   EXPECT_TRUE(agv_nav_core::computeWheelTestCommand(2.1, params, true).is_finished);
 }
+
+/** R4 ileri hamleleri ondeki bosluga gore yalniz kisalir; yer azalinca hamle sayisi duser. */
+TEST(RecoveryPrimitives, RockShortensWithFrontSpace)
+{
+  agv_nav_core::PrimitiveParams params;
+  params.rock_speed_mps = 0.4;
+  params.rock_back_time_s = 0.5;
+  params.rock_forward_time_s = 1.5;
+  params.rock_wait_time_s = 0.5;
+  const auto fit = [&params](double free_m) {
+      return agv_nav_core::fitRockToFreeSpace(params, free_m, 0.35, 0.2, 0.8);
+    };
+  EXPECT_DOUBLE_EQ(fit(3.0).rock_forward_time_s, 1.5);
+  EXPECT_LT(fit(3.0).rock_second_time_s, 0.0);
+  // 1.0 m bosluk: 1.05 m butce, 2.625 s iki hamleye bolunur.
+  EXPECT_NEAR(fit(1.0).rock_forward_time_s, 0.875, 1e-9);
+  EXPECT_NEAR(fit(1.0).rock_second_time_s, 1.75, 1e-9);
+  // 0.4 m bosluk: tek hamle, bekleme ve ikinci hamle yok.
+  const auto close = fit(0.4);
+  EXPECT_NEAR(close.rock_forward_time_s, 1.125, 1e-9);
+  EXPECT_DOUBLE_EQ(close.rock_second_time_s, 0.0);
+  EXPECT_TRUE(
+    agv_nav_core::computeOpenLoopCommand(Primitive::R4_ROCK, 1.7, close).is_finished);
+  // Engel dibinde ileri hamle yok denecek kadar kisadir.
+  EXPECT_LT(fit(0.0).rock_forward_time_s, 0.2);
+}
+
+TEST(WheelTest, BiasLengthensOnePulseAndAddsStraight)
+{
+  agv_nav_core::PrimitiveParams params;
+  params.wheel_test_speed_mps = 0.5;
+  params.track_width_m = 0.52;
+  params.wheel_test_pulse_s = 0.9;
+  params.wheel_test_short_pulse_s = 0.5;
+  params.wheel_test_drive_s = 1.0;
+  params.wheel_test_straight_s = 0.6;
+  params.wheel_test_bias = 1;  // sola: sag teker uzun
+  EXPECT_DOUBLE_EQ(agv_nav_core::wheelTestPulseTime(params, true), 0.5);
+  EXPECT_DOUBLE_EQ(agv_nav_core::wheelTestPulseTime(params, false), 0.9);
+  const auto straight = agv_nav_core::computeWheelTestCommand(2.6, params, true);
+  EXPECT_DOUBLE_EQ(straight.twist.linear_mps, 0.5);
+  EXPECT_DOUBLE_EQ(straight.twist.angular_rad_s, 0.0);
+  EXPECT_TRUE(agv_nav_core::computeWheelTestCommand(3.1, params, true).is_finished);
+}

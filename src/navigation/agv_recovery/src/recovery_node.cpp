@@ -335,6 +335,12 @@ private:
     declareDouble("turn_exit_clearance", 0.35, "Cikis sonunda onde kalacak bosluk [m]", 0.05, 2.0);
     declareDouble("turn_exit_timeout", 8.0, "Duz cikisin en uzun suresi [s]", 1.0, 30.0);
     declareDouble("turn_exit_stop_margin", 0.10, "Cikista durma yolu payi [m]", 0.0, 0.5);
+    declareDouble("turn_strike_long_time", 0.0, "Sert donus: yone vurus [s]; 0 = duz donus", 0.0,
+      3.0);
+    declareDouble("turn_strike_short_time", 0.5, "Sert donus: ters yone vurus [s]", 0.0, 3.0);
+    declareDouble("turn_strike_wheel_speed", 0.5, "Sert donuste teker hizi [m/s]", 0.05, 0.8);
+    declareDouble("turn_strike_min_progress_deg", 10.0, "Cevrim basina en az net donus [derece]",
+      0.0, 90.0);
     declareDouble(
       "relocalize_turn_deg", 90.0, "Yeniden konumlanma donus adimi [derece]", 10.0, 360.0);
     declareDouble("relocalize_rate_max", 0.3, "Yeniden konumlanma donus hizi [rad/s]", 0.05, 2.0);
@@ -369,9 +375,15 @@ private:
     declareDouble("rock_back_time", 0.5, "R4 geri hamle suresi [s]", 0.1, 5.0);
     declareDouble("rock_heading_gain", 1.0, "R4 yol yonune kazanc [1/s]", 0.0, 5.0);
     declareDouble("rock_heading_max_rate", 0.3, "R4 yonelme en buyuk donme [rad/s]", 0.0, 1.0);
+    declareDouble("rock_front_clearance", 0.0, "R4 on bosluk payi [m]; 0 = kisaltma yok", 0.0, 2.0);
+    declareDouble("rock_slip_allowance", 0.2, "R4 patinaj yol payi [m]", 0.0, 1.0);
+    declareDouble("rock_min_forward_time", 0.8, "R4 en kisa ileri hamle [s]", 0.1, 5.0);
     declareDouble("rock_wait_time", 0.5, "R4 ilk ileri hamleden sonra bekleme [s]", 0.0, 5.0);
     declareDouble("wheel_test_speed", 0.1, "R6 tek teker cevre hizi [m/s]", 0.01, 0.5);
     declareDouble("wheel_test_pulse", 0.8, "R6 bir tekerin darbe suresi [s]", 0.1, 5.0);
+    declareDouble("wheel_test_short_pulse", -1.0, "R6 bias disindaki teker [s]; -1 = ayni", -1.0,
+      5.0);
+    declareDouble("wheel_test_straight", 0.0, "R6 sonundaki duz hamle [m]; 0 = yok", 0.0, 1.0);
     declareDouble("wheel_test_drive", 1.5, "R6 cekisli tekerle cikis suresi [s]", 0.1, 10.0);
     declareDouble("field_wait_max", 3.0, "Alan modu icin basamak suresinin bekletilmesi [s]", 0.0,
       10.0);
@@ -398,6 +410,9 @@ private:
     primitive.wheel_test_speed_mps = get_parameter("wheel_test_speed").as_double();
     primitive.wheel_test_pulse_s = get_parameter("wheel_test_pulse").as_double();
     primitive.wheel_test_drive_s = get_parameter("wheel_test_drive").as_double();
+    primitive.wheel_test_short_pulse_s = get_parameter("wheel_test_short_pulse").as_double();
+    primitive.wheel_test_straight_s = get_parameter("wheel_test_straight").as_double() /
+      get_parameter("wheel_test_speed").as_double();
     primitive.track_width_m = get_parameter("track_width").as_double();
     if (primitive.track_width_m <= 0.0) {
       RCLCPP_ERROR(get_logger(), "track_width verilmeli (robot.yaml, launch)");
@@ -412,6 +427,9 @@ private:
     params.primitive_timeout_s = get_parameter("primitive_timeout").as_double();
     params.max_attempts_per_step =
       static_cast<int>(get_parameter("max_attempts_per_step").as_int());
+    params.rock_front_clearance_m = get_parameter("rock_front_clearance").as_double();
+    params.rock_slip_allowance_m = get_parameter("rock_slip_allowance").as_double();
+    params.rock_min_forward_time_s = get_parameter("rock_min_forward_time").as_double();
     params.heading_gain_per_s = get_parameter("rock_heading_gain").as_double();
     params.heading_max_rate_rad_s = get_parameter("rock_heading_max_rate").as_double();
     params.field_wait_max_s = get_parameter("field_wait_max").as_double();
@@ -467,6 +485,13 @@ private:
     params.max_direction_changes =
       static_cast<int>(get_parameter("max_direction_changes").as_int());
     params.timeout_s = get_parameter("timeout").as_double();
+    params.strike_long_s = get_parameter("turn_strike_long_time").as_double();
+    params.strike_short_s = get_parameter("turn_strike_short_time").as_double();
+    // Yerinde donuste teker hizi = donme hizi x iz genisligi / 2 (iz yoksa configure zaten durur).
+    params.strike_rate_rad_s = 2.0 * get_parameter("turn_strike_wheel_speed").as_double() /
+      std::max(get_parameter("track_width").as_double(), 0.1);
+    params.strike_min_progress_rad =
+      get_parameter("turn_strike_min_progress_deg").as_double() * kDegreesToRad;
     turn_params_ = params;
     exit_params_ = {
       get_parameter("turn_exit_distance").as_double(),
@@ -499,6 +524,8 @@ private:
     active_goal_ = pending_goal_;
     pending_goal_.reset();
     const auto goal = active_goal_->get_goal();
+    front_limit_m_ = goal->front_limit_m >= 0.0F ? goal->front_limit_m :
+      std::numeric_limits<double>::infinity();
     if (!last_odom_) {
       finishGoal(false, "odometri yok", false);
       return;
@@ -523,6 +550,12 @@ private:
       startGatePass(*goal);
       return;
     }
+    if (goal->reason == Recover::Goal::REASON_STRAIGHT_STRIKE) {
+      last_primitive_ = Recover::Result::PRIMITIVE_R8_TURN_AROUND;
+      forward_exit_ = std::make_unique<ForwardExit>(exit_params_, readPose());
+      last_step_time_ = now();
+      return;
+    }
     const bool is_relocalize = goal->reason == Recover::Goal::REASON_RELOCALIZE;
     if (goal->reason != Recover::Goal::REASON_BOXED_IN && !is_relocalize) {
       finishGoal(false, "bilinmeyen kurtarma nedeni", false);
@@ -531,7 +564,9 @@ private:
     last_primitive_ = is_relocalize ? Recover::Result::PRIMITIVE_R9_RELOCALIZE_TURN :
       Recover::Result::PRIMITIVE_R8_TURN_AROUND;
     const std::vector<agv_nav_core::Point2D> points = readPoints();
-    const double direction = chooseTurnDirection(
+    const double direction = goal->turn_direction != 0 && !is_relocalize ?
+      static_cast<double>(goal->turn_direction) :
+      chooseTurnDirection(
       points, turn_footprint_, arc_, min_points_, turn_params_.pivot.max_rate_rad_s);
     turn_around_ =
       std::make_unique<TurnAround>(is_relocalize ? relocalize_params_ : turn_params_);
@@ -631,6 +666,7 @@ private:
     }
     LadderParams params = ladder_params_;
     params.heading_offset_rad = goal.heading_offset;
+    params.primitive.wheel_test_bias = goal.turn_direction;
     if (goal.classification & agv_nav_core::kPathBlockedBit) {
       // Yasak bolgeden ayrilmak icin birkac cm yeter: geri gidis kisa ve donusu sinirlidir.
       params.backup_distance_m = get_parameter("blocked_backup_distance").as_double();
@@ -671,6 +707,7 @@ private:
     LadderParams single = ladder_params_;
     single.max_attempts_per_step = 1;
     single.heading_offset_rad = goal.heading_offset;
+    single.primitive.wheel_test_bias = goal.turn_direction;
     ladder_ = std::make_unique<StuckLadder>(
       single,
       std::vector<agv_nav_core::Primitive>{primitive, agv_nav_core::Primitive::R7_HELP},
@@ -714,11 +751,15 @@ private:
       RCLCPP_WARN(get_logger(), "donus kesildi, yon degisiyor");
     }
     publishCommand(step.command);
+    const bool is_strike = !is_relocalize && turn_params_.strike_long_s > 0.0;
+    if (is_strike && !step.is_finished && !step.has_failed) {
+      publishRamp();
+    }
     auto feedback = std::make_shared<Recover::Feedback>();
     feedback->primitive = last_primitive_;
     feedback->turned_rad = static_cast<float>(step.turned_rad);
     active_goal_->publish_feedback(feedback);
-    if (step.is_finished && !is_relocalize && exit_params_.distance_m > 0.0) {
+    if (step.is_finished && !is_relocalize && !is_strike && exit_params_.distance_m > 0.0) {
       turn_around_.reset();
       forward_exit_ = std::make_unique<ForwardExit>(exit_params_, readPose());
       last_step_time_ = now();
@@ -743,9 +784,12 @@ private:
       finishGoal(true, "donus tamamlandi; tarama yok, ilerlenmedi", false);
       return;
     }
-    const double front_free_m = readFrontFreeDistance(side_margin_m_);
+    const double front_free_m = std::min(readFrontFreeDistance(side_margin_m_), front_limit_m_);
     const ForwardExitStep step = forward_exit_->update(readPose(), front_free_m, dt_s);
     publishCommand(step.command);
+    if (turn_params_.strike_long_s > 0.0 && !step.is_finished) {
+      publishRamp();
+    }
     auto feedback = std::make_shared<Recover::Feedback>();
     feedback->primitive = last_primitive_;
     feedback->distance_m = static_cast<float>(step.travelled_m);
@@ -778,6 +822,11 @@ private:
     }
     input.field_state = field_state_;
     input.measure_lidar_distance = [this]() {return measureLidarDistance();};
+    if (last_scan_ &&
+      (stamp - rclcpp::Time(last_scan_->header.stamp)).seconds() < gate_scan_timeout_s_)
+    {
+      input.front_free_m = std::min(readFrontFreeDistance(side_margin_m_), front_limit_m_);
+    }
     const LadderStep step = ladder_->update(input);
     last_primitive_ = static_cast<uint8_t>(step.primitive);
     used_backtrack_ = used_backtrack_ ||
@@ -785,6 +834,11 @@ private:
     if (step.started_step) {
       captureShiftReference();
       RCLCPP_INFO(get_logger(), "basamak: %s (deneme %d)", step.message.c_str(), step.attempt);
+      if (step.primitive == agv_nav_core::Primitive::R4_ROCK) {
+        RCLCPP_INFO(
+          get_logger(), "R4: onde %.2f m bosluk, ileri hamleler %.1f + %.1f s",
+          input.front_free_m.value_or(-1.0), step.rock_forward_s, step.rock_second_s);
+      }
     }
     requestRamp(step);
     publishCommand(step.command);
@@ -826,7 +880,15 @@ private:
   {
     const bool is_moving_step = !step.is_finished &&
       step.primitive != agv_nav_core::Primitive::R0_STOP;
-    if (ramp_override_mps2_ <= 0.0 || !is_moving_step) {
+    if (is_moving_step) {
+      publishRamp();
+    }
+  }
+
+  /** Surucuden gecici sert rampa ister; ramp_override 0 ise istemez. */
+  void publishRamp()
+  {
+    if (ramp_override_mps2_ <= 0.0) {
       return;
     }
     std_msgs::msg::Float64 message;
@@ -998,6 +1060,7 @@ private:
   FieldState field_state_{FieldState::UNKNOWN};              /**< Onayli alan modu. */
   double wheel_speed_mps_{0.0};                              /**< Son teker ileri hizi. */
   rclcpp::Time wheel_time_{0, 0, RCL_ROS_TIME};              /**< Son teker odometrisi ani. */
+  double front_limit_m_{0.0};  /**< Hedefin haritadan bildirdigi ondeki bosluk [m]. */
   double ramp_override_mps2_{0.0};                           /**< Istenen gecici rampa. */
   std::shared_ptr<tf2_ros::Buffer> tf_buffer_;               /**< TF tamponu. */
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;  /**< TF dinleyicisi. */

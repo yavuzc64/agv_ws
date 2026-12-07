@@ -43,6 +43,14 @@ agv_recovery:
     turn_exit_clearance: 0.35     # [m] TAHMIN
     turn_exit_timeout: 8.0        # [s] pivot modundan cikis beklemesi dahil
     turn_exit_stop_margin: 0.10   # [m]
+    # Sert sallanarak donus (kullanici, 2026-12-07; manager.yaml turn_strike_enabled ile birlikte
+    # acilir): secilen yone uzun, tersine kisa vurus, ramp_override ivmesiyle. Net aci yukaridaki
+    # clearance_turn / max_turn kuralina uyar. Duz hamle manager konumu onaylayinca ayri istenir.
+    # 0.5 m/s teker ~1.9 rad/s eder. Sureler TAHMIN; long 0 = eski yavas donus.
+    turn_strike_long_time: 0.0    # [s] KAPALI (kullanici, 2026-12-07); sert donus icin 0.9
+    turn_strike_short_time: 0.5   # [s]
+    turn_strike_wheel_speed: 0.5  # [m/s] kullanici
+    turn_strike_min_progress_deg: 10.0  # iki cevrim art arda bunun altindaysa yon degisir
     # Yeniden konumlanma (REASON_RELOCALIZE): manager yerel aramada poz bulamazsa robot bir adim
     # doner ki lidar yeni duvarlar gorsun; manager durunca yeniden olcer, gerekirse yeni adim ister.
     # Engel donus acisini uzatmaz; carpismayi monitor (sekizgen) denetler.
@@ -89,12 +97,22 @@ agv_recovery:
     rock_back_time: 0.5           # [s] kullanici
     rock_forward_time: 1.5        # [s] kullanici
     rock_wait_time: 0.5           # [s] TAHMIN; ikinci geri gidisin yerine bekleme
+    # R4 basinda ondeki bosluk lidarla bir kez olculur ve ileri hamleler yalniz kisaltilir
+    # (kullanici, 2026-12-07). Izin verilen ileri yol = bosluk + geri hamle - clearance + allowance;
+    # allowance, patinaj cozulene kadar gidilmeyen yoldur. Tam R4 icin onde ~1.75 m gerekir.
+    rock_front_clearance: 0.35    # [m] TAHMIN; PLC 30 cm'de keser; 0 = kisaltma yok
+    rock_slip_allowance: 0.2      # [m] TAHMIN; sahada olculen kayip ~0.4 m (komut 1.96, gidilen 1.50)
+    rock_min_forward_time: 0.8    # [s] TAHMIN; bundan kisa iki hamle yerine tek hamle
     # Basamak yer degistirmesinin lidarla ileri-geri arandigi aralik; R4 net yolundan buyuk olmali.
     shift_range: 2.0              # [m] TAHMIN
     rock_heading_gain: 1.0        # [1/s] TAHMIN; ileri hamlelerde yol yonune yonelme
     rock_heading_max_rate: 0.3    # [rad/s] TAHMIN
-    wheel_test_speed: 0.3         # [m/s] R6 tek teker cevre hizi; kullanici (2026-11-25)
-    wheel_test_pulse: 0.8         # [s] R6
+    # Sert R6 (kullanici, 2026-12-07): haritada bos tarafa donduren teker uzun, digeri kisa; sonda
+    # onde yer olculduyse duz hamle. Eski: speed 0.3, pulse 0.8, short -1, straight 0.
+    wheel_test_speed: 0.5         # [m/s] R6 tek teker cevre hizi; kullanici
+    wheel_test_pulse: 0.9         # [s] R6 uzun darbe; TAHMIN
+    wheel_test_short_pulse: 0.5   # [s] R6 kisa darbe; TAHMIN
+    wheel_test_straight: 0.30     # [m] kullanici
     wheel_test_drive: 1.0         # [s] R6; ~0.15 m ve ~33 derece yay
 
     # Gecit manevrasi (REASON_GATE_PASS, v4 Faz 21): iki yan engelin (kapi kasasi, duvar) ortasindan
