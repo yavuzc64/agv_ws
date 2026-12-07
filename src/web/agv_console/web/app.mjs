@@ -7,6 +7,7 @@ const COLORS = { keepout: '#FF7B72', speed: '#F2B84B', fast: '#4FD1A5', gate: '#
   path: '#4CC2FF', robot: '#4CC2FF', pose: '#F2B84B', goal: '#4FD1A5', fail: '#FF7B72' };
 const state = {
   view: { cx: 0, cy: 0, scale: 40 }, info: null, layers: {}, snap: null, tool: 'pan', drag: null, mapId: null,
+  maps: [], loading: false, awaitingPose: null,
   show: { keepout: true, speed: true, fast: true, gates: true, addresses: true, path: true },
   dirty: true, logOpen: true, logHeight: 132, fittedFor: null, mouse: null,
 };
@@ -72,6 +73,12 @@ async function loadLayer(name, pixelToRgba) {
 }
 
 async function loadStatic() {
+  if (state.loading) return;
+  state.loading = true;
+  try { await fetchStatic(); } finally { state.loading = false; }
+}
+
+async function fetchStatic() {
   const info = await (await fetch('/api/static')).json();
   if (info.error) { toast(info.error); return; }
   state.info = info;
@@ -82,6 +89,7 @@ async function loadStatic() {
   };
   state.mapId = info.map_id;
   fillAddresses();
+  window.dispatchEvent(new Event('agv-map-loaded'));
   if (state.fittedFor !== info.map_id) { fitView(); state.fittedFor = info.map_id; }
   state.dirty = true;
 }
@@ -303,6 +311,41 @@ $('run-recovery').addEventListener('click', () => {
   send('recovery', { action: item[0], timeout_s: Number($('recovery-timeout').value) });
 });
 
+// ---- Harita / kat secimi -------------------------------------------------------------------
+async function loadMaps() {
+  try { state.maps = (await (await fetch('/api/maps')).json()).maps; } catch (error) { return; }
+  const select = $('map-select'), chosen = select.value;
+  select.replaceChildren(
+    Object.assign(document.createElement('option'), { value: '', textContent: 'Harita seç…' }),
+    ...state.maps.map((item) => Object.assign(document.createElement('option'), {
+      value: item.id, disabled: Boolean(item.error), title: item.error,
+      textContent: item.error ? `${item.id} (bozuk paket)` : `${item.id} · kat ${item.floor} · ${item.addresses} adres`,
+    })));
+  if (state.maps.some((item) => item.id === chosen)) select.value = chosen;
+}
+
+function renderMapPanel(snap) {
+  const manager = snap.manager, select = $('map-select');
+  const current = manager ? manager.map_id : '';
+  $('map-current').textContent = current ? `${current} · kat ${manager.floor}` : '-';
+  const busy = !manager || !['NONE', 'DONE', 'FAILED'].includes(manager.task) || Boolean(manager.elevator.id);
+  $('map-load').disabled = busy || !select.value || select.value === current;
+  if (state.awaitingPose === current && snap.pose) state.awaitingPose = null;
+  const note = $('map-note');
+  if (busy) note.textContent = manager ? 'Görev sürerken harita değiştirilemez.' : 'Manager yok.';
+  else if (state.awaitingPose) note.textContent = 'Harita yüklendi. “2D Pose Estimate” ile robotun yerini ver; poz gelene kadar mod BOOT kalır.';
+  else note.textContent = '';
+  note.classList.toggle('warn', Boolean(state.awaitingPose));
+}
+
+$('map-select').addEventListener('focus', loadMaps);
+$('map-select').addEventListener('change', () => { if (state.snap) renderMapPanel(state.snap); });
+$('map-load').addEventListener('click', async () => {
+  const id = $('map-select').value;
+  if (!window.confirm(`Harita “${id}” yüklenecek. Navigasyon yeniden açılır ve ilk pozu yeniden vermen gerekir.\nRobot bu haritanın katında mı?`)) return;
+  if (await send('set_map', { map_id: id })) state.awaitingPose = id;
+});
+
 // ---- Karar gunlugu paneli ------------------------------------------------------------------
 const maxLogHeight = () => Math.max(48, $('stage').clientHeight - 24 - 20 - 50);
 function applyLog() {
@@ -503,7 +546,7 @@ function renderLog(snap) {
 
 function render(snap) {
   renderHeader(snap); renderTiles(snap); renderGroups(snap); renderTask(snap); renderAlert(snap);
-  renderTasks(snap); renderRecoveries(snap); renderLog(snap);
+  renderTasks(snap); renderRecoveries(snap); renderLog(snap); renderMapPanel(snap);
 }
 
 function setLink(ok) {
@@ -527,5 +570,6 @@ function connect() {
 new ResizeObserver(resize).observe($('stage'));
 fillRecovery(); applyLog(); setTool('pan');
 resize();
+loadMaps();
 loadStatic().then(connect);
 requestAnimationFrame(loop);

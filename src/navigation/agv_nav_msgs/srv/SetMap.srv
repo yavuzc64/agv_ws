@@ -1,0 +1,5 @@
+# Etkin harita paketini degistirir (kat degisimi). Yalniz gorev yokken kabul edilir.
+string map_id     # maps_root altindaki paket adi
+---
+bool success
+string message

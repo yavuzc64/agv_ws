@@ -91,6 +91,14 @@ class RecoveryFlow:
         self._job.cancel()
         self.is_warning = False
 
+    def reset_map(self) -> None:
+        """Onceki haritaya ait pozlari, takilma noktasini ve yasak bolge maskesini unutur."""
+        self.cancel()
+        self.poses = PoseBuffer(
+            self.node._value('pose_buffer_period_s'), self.node._value('pose_buffer_size'))
+        self.anchor = None
+        self._keepout = None
+
     def prepare(self, goal: Recover.Goal, send: Callable[[Recover.Goal], None]) -> None:
         """Kurtarma istegini hazirlar: takilma noktasi, arka bosluk, yol yonu ve uyari.
 

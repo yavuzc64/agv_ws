@@ -23,6 +23,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/GoToAddress.srv"
   "srv/RunRecovery.srv"
   "srv/ElevatorCommand.srv"
+  "srv/SetMap.srv"
   "action/Recover.action"
   "action/ElevatorRide.action"
   DEPENDENCIES std_msgs geometry_msgs action_msgs builtin_interfaces

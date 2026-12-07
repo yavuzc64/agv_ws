@@ -61,7 +61,7 @@ from agv_manager.nodes.recovery_flow import RecoveryFlow
 from agv_nav_msgs.action import Recover
 from agv_nav_msgs.msg import (
     Address, AddressList, FieldMode as FieldModeMsg, ManagerState, MonitorState, MotionHealth)
-from agv_nav_msgs.srv import GoToAddress, SetMonitorProfile
+from agv_nav_msgs.srv import GoToAddress, SetMap, SetMonitorProfile
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav2_msgs.action import ComputePathToPose, FollowPath, NavigateToPose
@@ -74,6 +74,7 @@ import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
 from rclpy.task import Future
 from rosidl_runtime_py.utilities import get_message
@@ -239,9 +240,9 @@ class ManagerNode(Node):
         self.plc_field_state = ''
         self.pivot_requested = False
         self.in_fast_zone = False
-        self.gate_polygons = [gate.polygon for gate in self.bundle.gates] if self.bundle else []
-        self.fast_polygons = [zone.polygon for zone in self.bundle.fast_zones] \
-            if self.bundle else []
+        self._apply_zones()
+        # Operator haritayi degistirdi: kayitli poz verilmez, ilk poz arayuzden beklenir.
+        self.is_pose_restore_blocked = False
         self.last_field_key: Optional[tuple] = None
         self.last_field_publish_s = float('-inf')
         self.goal: Optional[PoseStamped] = None
@@ -658,6 +659,7 @@ class ManagerNode(Node):
             ClearEntireCostmap, '/local_costmap/clear_entirely_local_costmap')
         self.create_service(SetBool, '~/recovery_test_mode', self.on_recovery_test_mode)
         self.create_service(Trigger, '~/reload_map', self.on_reload_map)
+        self.create_service(SetMap, '~/set_map', self.on_set_map)
         self.create_service(GoToAddress, '~/go_to_address', self.on_go_to_address)
         self.address_pub = self.create_publisher(AddressList, '~/addresses', latched)
         self.active_path_pub = self.create_publisher(Path, '~/active_path', latched)
@@ -759,6 +761,8 @@ class ManagerNode(Node):
             message: AMCL pozu.
         """
         self.amcl_pose_seen = True
+        if self._is_navigation_awake():
+            self.is_pose_restore_blocked = False
         self.last_amcl_message = message
         position = message.pose.pose.position
         self.in_fast_zone = is_in_any_polygon(position.x, position.y, self.fast_polygons)
@@ -783,7 +787,8 @@ class ManagerNode(Node):
             message: AMCL pozu.
             now_s: Tekduze saat [s].
         """
-        if not self.is_localized or not self.map_key:
+        # Kapanmakta olan AMCL'nin pozu yeni haritanin katina yazilmasin.
+        if not self.is_localized or not self.map_key or not self._is_navigation_awake():
             return
         self.last_pose_save_s = now_s
         pose = message.pose.pose
@@ -1693,6 +1698,7 @@ class ManagerNode(Node):
             return response
         previous = self.map_key
         self._load_bundle()
+        self._apply_zones()
         self._publish_addresses()
         response.success = self.bundle is not None
         if not response.success:
@@ -1704,6 +1710,94 @@ class ManagerNode(Node):
             self.operator.decide('map', f'harita yuklendi: {self.map_key}')
             response.message = f'harita yuklendi: {self.map_key}; navigasyon yeniden aciliyor'
         return response
+
+    def on_set_map(self, request: SetMap.Request,
+                   response: SetMap.Response) -> SetMap.Response:
+        """Baska bir harita paketine gecer ve navigasyonu onunla yeniden acar (kat degisimi).
+
+        Gorev, asansor gorevi ya da kurtarma eylemi surerken ve motor gucu kesikken reddedilir.
+        BOOT, MANUAL ve HELP modlarinda kabul edilir: yanlis secilen harita, ilk poz
+        beklenirken de duzeltilebilmelidir. Paket yuklenemezse eski harita surer.
+
+        Args:
+            request: Paket kimligi.
+            response: Doldurulacak cevap.
+
+        Returns:
+            Cevap.
+        """
+        refusal = self._set_map_refusal(request.map_id)
+        if refusal:
+            response.message = f'harita degistirilmedi: {refusal}'
+            return response
+        try:
+            bundle = load_bundle(self._value('maps_root'), request.map_id)
+        except (BundleError, OSError, KeyError, TypeError, ValueError) as error:
+            response.message = f'harita degistirilmedi: paket yuklenemedi: {error}'
+            return response
+        self.set_parameters([Parameter('map_id', value=request.map_id)])
+        self.bundle = bundle
+        self._forget_map_state()
+        self._apply_zones()
+        self._publish_addresses()
+        for name in self.supervisor.names:
+            self.supervisor.set_command(name, expand_command(
+                self._value(f'{name}.command'), self._substitutions()))
+        self._restart_navigation_groups()
+        self.operator.decide('map', f'harita degistirildi: {self.map_key}, kat {self.floor}')
+        response.success = True
+        response.message = (f'harita {bundle.map_id} (kat {bundle.floor}) yukleniyor; '
+                            'ardindan 2D Pose Estimate ile ilk pozu verin')
+        return response
+
+    def _set_map_refusal(self, map_id: str) -> str:
+        """Haritanin su an degistirilememe nedenini verir.
+
+        Args:
+            map_id: Istenen paket kimligi.
+
+        Returns:
+            Neden; degistirilebiliyorsa bos.
+        """
+        if not map_id or os.path.basename(map_id) != map_id or map_id.startswith('.'):
+            return f'gecersiz harita kimligi: {map_id!r}'
+        if self.task.is_active or self.elevator.task.is_active or self.operator.is_busy:
+            return 'gorev, asansor gorevi ya da kurtarma eylemi suruyor; once bitirin ya da iptal'
+        if self.motor.is_lost:
+            return 'motor gucu kesik'
+        return ''
+
+    def _forget_map_state(self) -> None:
+        """Onceki haritaya ait poz, eslestirici, hedef ve yol bilgisini siler."""
+        self.is_pose_restore_blocked = True
+        self.matcher = None
+        self.last_amcl_message = None
+        self.amcl_pose_seen = False
+        self.is_localized = False
+        self.is_pose_searched = False
+        self.searched_pose = None
+        self.loc_check = None
+        self.post_check_due_s = None
+        self.in_fast_zone = self.in_gate_zone = False
+        self.task.in_gate_zone = False
+        self.goal = self.target_goal = self.path = self.gate_route = None
+        self.startup.reset()
+        self.recovery_flow.reset_map()
+        empty_path = Path()
+        empty_path.header.frame_id = self._value('map_frame')
+        self.active_path_pub.publish(empty_path)
+
+    def _apply_zones(self) -> None:
+        """Etkin paketin gecit ve hizli bolge cokgenlerini alir."""
+        self.gate_polygons = [gate.polygon for gate in self.bundle.gates] if self.bundle else []
+        self.fast_polygons = [zone.polygon for zone in self.bundle.fast_zones] \
+            if self.bundle else []
+
+    def _is_navigation_awake(self) -> bool:
+        """Navigasyon grubu kapatilmakta ya da uyutulmus degil mi."""
+        group = self._value('navigation_group')
+        return (group not in self.group_rules
+                or self.supervisor.state(group) is not GroupState.SLEEPING)
 
     def _restart_navigation_groups(self) -> None:
         """Navigasyon ve dolasma gruplarini kapatip yeniden acar; poz yeniden beklenir."""
@@ -1740,7 +1834,9 @@ class ManagerNode(Node):
                        or self.supervisor.state(localization_group) is GroupState.RUNNING)
         saved = None
         restorable, note = False, ''
-        if not self.amcl_pose_seen:
+        if not self.amcl_pose_seen and self.is_pose_restore_blocked:
+            note = 'harita degisti: ilk pozu arayuzden verin'
+        elif not self.amcl_pose_seen:
             saved = load_pose(self.pose_file, self.floor)
             restorable, note = self._check_saved_pose(saved)
             if restorable and self.searched_pose is not None:

@@ -19,7 +19,8 @@ import json
 from typing import Optional, Protocol
 
 COMMANDS = ('initial_pose', 'goal', 'go_to_address', 'cancel', 'acknowledge', 'reload_map',
-            'recovery', 'hold', 'test_mode', 'joystick', 'elevator')
+            'recovery', 'hold', 'test_mode', 'joystick', 'elevator',
+            'set_map')
 MAP_FILES = ('map', 'keepout', 'speed')
 JSON_TYPE = 'application/json; charset=utf-8'
 PGM_TYPE = 'image/x-portable-graymap'
@@ -33,6 +34,9 @@ class Backend(Protocol):
 
     def static_info(self) -> dict:
         """Harita meta verisini, bolgeleri ve adresleri dondurur."""
+
+    def map_list(self) -> dict:
+        """Secilebilir harita paketlerini dondurur."""
 
     def map_file(self, name: str) -> Optional[bytes]:
         """Harita ya da maske PGM dosyasini dondurur; yoksa None."""
@@ -126,6 +130,8 @@ def _handle_get(backend: Backend, path: str) -> ApiResponse:
         return _json(200, backend.snapshot())
     if path == '/api/static':
         return _json(200, backend.static_info())
+    if path == '/api/maps':
+        return _json(200, backend.map_list())
     prefix = '/api/map/'
     if path.startswith(prefix):
         name = path[len(prefix):]

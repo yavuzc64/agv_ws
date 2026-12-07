@@ -27,6 +27,7 @@ import threading
 import time
 from typing import List, Optional
 
+from agv_console.core.map_list import list_maps
 from agv_console.core.state_view import (
     downsample, pose_uncertainty, quaternion_from_yaw, TaskHistory, yaw_from_quaternion)
 from agv_console.core.system_stats import SystemStats
@@ -34,7 +35,7 @@ from agv_console.http_server import make_server
 from agv_nav_msgs.msg import (
     AddressList, Decision, FieldMode, ManagerState, RecoveryHistory)
 from agv_nav_msgs.msg import MotionHealth
-from agv_nav_msgs.srv import ElevatorCommand, GoToAddress, RunRecovery
+from agv_nav_msgs.srv import ElevatorCommand, GoToAddress, RunRecovery, SetMap
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import Odometry, Path as PathMsg
@@ -183,7 +184,8 @@ class ConsoleNode(Node):
             'recovery': self.create_client(RunRecovery, '/agv_manager/run_recovery'),
             'hold': self.create_client(SetBool, '/agv_manager/hold'),
             'test_mode': self.create_client(SetBool, '/agv_manager/recovery_test_mode'),
-            'elevator': self.create_client(ElevatorCommand, '/agv_manager/elevator')}
+            'elevator': self.create_client(ElevatorCommand, '/agv_manager/elevator'),
+            'set_map': self.create_client(SetMap, '/agv_manager/set_map')}
 
     # ------------------------------------------------------------------ abonelikler
 
@@ -195,6 +197,9 @@ class ConsoleNode(Node):
         """
         goal = message.goal.pose.position
         with self.lock:
+            if self.manager and self.manager.map_id != message.map_id:
+                # Eski haritadaki poz ve yol yeni haritanin ustunde gosterilmesin.
+                self.amcl, self.path = None, []
             self.manager, self.manager_stamp_s = message, time.monotonic()
             self.history.update(time.monotonic(), message.task_state, (goal.x, goal.y))
 
@@ -449,6 +454,14 @@ class ConsoleNode(Node):
                       else self.get_parameter('map_id').value)
         return load_bundle(self.get_parameter('maps_root').value, map_id)
 
+    def map_list(self) -> dict:
+        """Secilebilir harita paketlerini listeler.
+
+        Returns:
+            {'maps': [...]}.
+        """
+        return {'maps': list_maps(self.get_parameter('maps_root').value)}
+
     def map_file(self, name: str) -> Optional[bytes]:
         """Harita ya da maske PGM dosyasinin baytlarini dondurur.
 
@@ -485,6 +498,9 @@ class ConsoleNode(Node):
                     elevator_id=str(payload.get('elevator_id', '')),
                     target_floor=str(payload.get('target_floor', ''))))
                 return self._result(response, response and response.accepted)
+            if name == 'set_map':
+                response = self._call('set_map', SetMap.Request(map_id=str(payload['map_id'])))
+                return self._result(response, response and response.success)
             if name == 'go_to_address':
                 response = self._call('go_to_address', GoToAddress.Request(
                     address=str(payload['address'])))

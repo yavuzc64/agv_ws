@@ -20,16 +20,18 @@ EN COK KULLANILAN CALISTIRMA KONFIGURASYONU
   Asansor secilir, 'Asansore git' ile gorev baslar; kapi acik ve kata gelindi onaylari ile 'Devam et'
   buradan verilir (/agv_manager/elevator servisi: start, confirm, cancel). Asansor listesi aktif harita
   paketinin elevators.yaml dosyasindan gelir.
+  Harita / kat: yayinlanmis paketlerden (maps_root) secilip 'Haritayi degistir' ile yuklenir; adres ve
+  asansor listeleri yenilenir, ardindan 2D Pose Estimate verilir. Gorev surerken reddedilir.
   Komutlar robotu SURER (adrese git, hedef, kurtarma donusleri): hiz tavani 0.40 m/s, e-stop elde.
 
 ARAYUZ
   /agv_manager/state, field_mode, decisions, recovery_history, addresses, active_path   abone (transient_local)
   /plc/field_mode_state, /amcl_pose, /odometry/filtered, /wheel_odom                   abone
   /initialpose, /goal_pose                         yayin (2D Pose Estimate, serbest hedef)
-  /agv_manager/go_to_address, run_recovery, cancel, acknowledge, reload_map,
+  /agv_manager/go_to_address, run_recovery, cancel, acknowledge, reload_map, set_map,
   /agv_manager/hold, recovery_test_mode                                                servis istemcisi
-  HTTP  GET /api/state /api/static /api/map/{map,keepout,speed} /api/events (SSE, 2 Hz)
-        POST /api/command/{initial_pose,goal,go_to_address,cancel,acknowledge,reload_map,recovery,hold,test_mode,joystick,elevator}
+  HTTP  GET /api/state /api/static /api/maps /api/map/{map,keepout,speed} /api/events (SSE, 2 Hz)
+        POST /api/command/{initial_pose,goal,go_to_address,cancel,acknowledge,reload_map,recovery,hold,test_mode,joystick,elevator,set_map}
 
 TESTLER
   colcon test --packages-select agv_console && colcon test-result --verbose

@@ -116,6 +116,9 @@ function updateRoom() {
 }
 $('elev-select').addEventListener('change', () => { savePrefs({ selected: $('elev-select').value }); updateRoom(); render(); });
 
+// Harita (kat) degisince asansor listesi yenilenir.
+window.addEventListener('agv-map-loaded', () => { if (!panel.hidden) loadElevators().then(render); });
+
 $('elev-start').addEventListener('click', () => command({ command: 'start', elevator_id: $('elev-select').value }));
 $('elev-confirm').addEventListener('click', () => command({ command: 'confirm' }));
 $('elev-cancel').addEventListener('click', () => command({ command: 'cancel' }));

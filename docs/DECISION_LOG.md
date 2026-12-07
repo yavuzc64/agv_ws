@@ -487,3 +487,9 @@ K27 ek 6 (2026-12-02, GatePass kök neden düzeltmesi): `Recover` goal'una `gate
 K29 ek (2026-12-07 saha, kullanıcı): sert dönüş kapatıldı (`turn_strike_enabled: false`, `turn_strike_long_time: 0.0`, `turn_exit_speed: 0.40`); değiştirilmesi istenen kurtarma bu değilmiş. Yeni hızlar uygun bulundu.
 
 K29 ek 2 (2026-12-07 akşam saha): hızlı bölgede normal alanla 0,9, 0,88 üstünde geniş alan, 0,7 altında normal. 4 PLC kesmesi geniş alan istenmiş/açıkken, engel ön kenara ~0,40-0,45 m kala oldu: monitör `fast_margin_front` 0,65 m (geniş alan ya da hız > 0,7). R4, ön boşluk okunamayınca 1 s bekler. R6 sertleşti: 0,5 m/s, boş tarafa 0,9/0,5 s darbe, önde yer varsa 30 cm düz hamle. Sahada denenmedi.
+
+### K30. Konsoldan harita (kat) değiştirme (`Asansor` branch'i, 2026-12-07)
+- **Karar (kullanıcı):** asansör görevi konsoldan elle yürütülür; asansörden çıkınca harita konsoldan kat 2'ye alınır, ilk poz şimdilik konsoldan verilir.
+- **Uygulama:** `/agv_manager/set_map` (`agv_nav_msgs/SetMap`); konsolda "Harita / kat" bölümü. Görev, asansör görevi, kurtarma sürerken ve motor gücü kesikken reddedilir. Harita değişince kayıtlı poz verilmez.
+- **Doğrulama:** birim testleri ve robotsuz deneme (domain 96, sahte süreç grubu): zemin -> kat2, adres listesi ve navigasyon komutu yenilendi.
+- **Doğrulanmadı / açık:** gerçek Nav2 ve robot, sayfanın tarayıcıdaki görünümü. Seçim kalıcı değil: autonomy yeniden başlatılınca `manager.yaml` `map_id` (zemin) açılır.

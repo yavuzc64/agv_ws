@@ -195,6 +195,15 @@ class Supervisor:
                 group.consecutive_restarts = 0
                 self._start(group, now_s)
 
+    def set_command(self, name: str, command: List[str]) -> None:
+        """Grubun komutunu degistirir; sonraki baslatmada gecerli olur.
+
+        Args:
+            name: Grup adi.
+            command: Yeni komut ve argumanlari.
+        """
+        self._groups[name].config.command = list(command)
+
     def sleep(self, name: str) -> None:
         """Grubu bilerek kapatir; uyuyan grup saglik denetimine girmez, yeniden baslatilmaz.
 

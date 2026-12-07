@@ -212,3 +212,15 @@ def test_on_demand_group_waits_for_wake_and_is_not_required() -> None:
     supervisor.sleep('lidar')
     supervisor.tick(4.0, {})
     assert supervisor.state('lidar') is GroupState.SLEEPING and not runner.is_alive('lidar')
+
+
+def test_changed_command_is_used_on_wake() -> None:
+    """Degistirilen komut, uyutulup acilan grubun yeni surecinde kullanilir."""
+    supervisor, runner = _supervisor()
+    commands = []
+    runner.start = lambda name, command: commands.append(command)
+    supervisor.set_command('lidar', ['y'])
+    supervisor.sleep('lidar')
+    supervisor.wake('lidar')
+    supervisor.tick(1.0, {'lidar': HEALTHY})
+    assert commands == [['y']]

@@ -41,6 +41,10 @@ class FakeBackend:
         """Sabit harita bilgisi dondurur."""
         return {'map_id': 'kat0'}
 
+    def map_list(self) -> dict:
+        """Sabit harita listesi dondurur."""
+        return {'maps': [{'id': 'kat0'}]}
+
     def map_file(self, name: str) -> Optional[bytes]:
         """Yalniz map dosyasini bilir."""
         return b'P5\n1 1\n255\n\x00' if name == 'map' else None
@@ -121,3 +125,11 @@ def test_http_serves_page_api_and_events(server_url: str) -> None:
     with pytest.raises(urllib.error.HTTPError) as error:
         urllib.request.urlopen(server_url + '/yok.html')
     assert error.value.code == 404
+
+
+def test_map_list_and_set_map_routes() -> None:
+    """Harita listesi okunur ve secim komutu koprunun set_map komutuna iletilir."""
+    backend = FakeBackend()
+    assert json.loads(api.handle(backend, 'GET', '/api/maps').body)['maps'][0]['id'] == 'kat0'
+    assert api.handle(backend, 'POST', '/api/command/set_map', b'{"map_id": "kat2"}').status == 200
+    assert backend.commands == [('set_map', {'map_id': 'kat2'})]

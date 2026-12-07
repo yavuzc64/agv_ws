@@ -77,6 +77,7 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | `/agv_manager/hold` | std_srvs/SetBool | agv_manager | arayüz: true süren görevi bekletir (hedef korunur, mod IDLE, zaman aşımı işlemez); false konum kontrolüyle sürdürür; operatör eylemi sürerken reddedilir; yeni hedef ya da iptal bekletmeyi kaldırır |
 | `/agv_manager/recovery_test_mode` | std_srvs/SetBool | agv_manager | arayüz: açıkken takılma ve köşe kilidinde otomatik manevra yerine görev bekletilir; denemeler `recovery_trial_file`'a yazılır |
 | `/agv_manager/reload_map` | std_srvs/Trigger | agv_manager | operatör: yayınlanmış harita paketini yeniden okur; yalnız IDLE; özet değiştiyse navigasyon ve dolaşma grupları yeniden açılır |
+| `/agv_manager/set_map` | agv_nav_msgs/SetMap | agv_manager | operatör (konsol): başka harita paketine geçer (kat değişimi); görev, asansör görevi, kurtarma eylemi sürerken ve motor gücü kesikken reddedilir; navigasyon ve dolaşma yeniden açılır, kayıtlı poz verilmez, ilk poz `/initialpose` ile beklenir |
 | `/lifecycle_manager_navigation/manage_nodes` | nav2_msgs/ManageLifecycleNodes | lifecycle_manager | agv_manager (AMCL pozu gelince STARTUP, sonra RESUME) |
 | `/lifecycle_manager_*/is_active` | std_srvs/Trigger | lifecycle_manager | agv_manager (grup sağlığı) |
 
