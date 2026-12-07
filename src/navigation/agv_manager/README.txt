@@ -32,7 +32,6 @@ ARAYÜZ
 Takılma davranışları (manager.yaml; sahada denenmedi, deneme: docs/Faz1Saha.md):
   pivot_slip_*          yerinde dönüşte teker patinajı algısı
   turn_strike_*         sert dönüş, konum onayı (uyum eşiği), düz hamle; olmazsa R4
-  via_*, max_via        aynı bölgede kalan göreve ara nokta (core/waypoint_escape.py)
   goal_check_enabled    duvar dibi ve yasak bölge hedefi reddedilir
   recovery_reset_distance_m  ilerleyince kurtarma sayaçları sıfırlanır
 

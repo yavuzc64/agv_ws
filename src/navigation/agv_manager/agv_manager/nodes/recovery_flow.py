@@ -32,7 +32,6 @@ from agv_manager.core.recovery_check import (
     verify_escape)
 from agv_manager.core.scan_match import (
     OccupancyMatcher, scan_points_in_base, search_best_pose, SearchWindow)
-from agv_manager.core.waypoint_escape import find_waypoint
 from agv_nav_msgs.action import Recover
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped
@@ -174,10 +173,6 @@ class RecoveryFlow:
         xs = [x_m] + [x_m + radius_m * math.cos(a) for a in angles]
         ys = [y_m] + [y_m + radius_m * math.sin(a) for a in angles]
         return bool(self._keepout.is_occupied(np.array(xs), np.array(ys)).any())
-
-    def waypoint(self, robot: tuple, goal: tuple, skip: int) -> Optional[tuple]:
-        """Hedeften uzaklastiran bos ara nokta; yoksa None."""
-        return find_waypoint(self.node.matcher, self._keepout, robot, goal, skip)
 
     def freer_side(self) -> int:
         """Haritada ve yasak maskede daha bos taraf: +1 sol, -1 sag, 0 bilinmiyor."""

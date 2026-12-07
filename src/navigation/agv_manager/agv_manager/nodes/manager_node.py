@@ -52,7 +52,6 @@ from agv_manager.core.scan_match import (
 from agv_manager.core.supervisor import GroupConfig, GroupHealth, GroupState, Supervisor
 from agv_manager.core.system_fsm import (
     BLOCKING_MODES, Mode, SystemFsm, SystemInputs, TaskPolicy)
-from agv_manager.core.waypoint_escape import StallWatch
 from agv_manager.nodes.detour_client import DetourClient
 from agv_manager.nodes.elevator_client import ElevatorClient
 from agv_manager.nodes.leftover import find_conflicts
@@ -164,7 +163,6 @@ class ManagerNode(Node):
             settle_timeout_s=self._value('settle_timeout_s'),
             max_turnarounds=self._value('max_turnarounds'),
             turn_strike=self._value('turn_strike_enabled'),
-            max_via=self._value('max_via'),
             recovery_reset_distance_m=self._value('recovery_reset_distance_m'),
             suspend_max_s=self._value('suspend_max_s'),
             check_localization=self._value('relocalize_enabled'),
@@ -194,10 +192,6 @@ class ManagerNode(Node):
             noprogress_confirm_s=self._value('stuck_noprogress_confirm_s'),
             noprogress_window_s=self._value('stuck_noprogress_window_s'),
             min_wheel_mps=self._value('stuck_min_wheel_speed')))
-        self.stall_watch = StallWatch(
-            self._value('via_check_period_s'), self._value('via_progress_m'),
-            self._value('via_timeout_s'))
-        self.via_goal: Optional[PoseStamped] = None
         self.pivot_slip = PivotSlipDetector(
             ratio=self._value('pivot_slip_ratio'), window_s=self._value('pivot_slip_window_s'),
             hold_s=self._value('pivot_slip_hold_s'),
@@ -410,11 +404,6 @@ class ManagerNode(Node):
                       'Engelde bu kadar bekleyince konum kontrol edilir [s]; 0 kapali')
         self._declare('boxed_in_recovery_enabled', True, 'Kose kilidinde donus kurtarmasi')
         self._declare('max_turnarounds', 2, 'Bir hedef icin en fazla donus kurtarmasi')
-        self._declare('via_timeout_s', 0.0, 'Ayni bolgede bu kadar kalinca ara nokta; 0 kapali')
-        self._declare('via_check_period_s', 10.0, 'Ara nokta konum kontrol araligi [s]')
-        self._declare('via_progress_m', 2.0, 'Ilerleme sayilan uzaklik [m]')
-        self._declare('via_goal_exclude_m', 2.0, 'Hedefe bundan yakinken ara nokta yok [m]')
-        self._declare('max_via', 2, 'Bir hedefte en fazla ara nokta')
         self._declare('goal_check_enabled', False, 'Duvar dibi ve yasak bolge hedefini reddet')
         self._declare('goal_keepout_radius_m', 0.30, 'Hedefin yasak hucreye en az uzakligi [m]')
         self._declare('recovery_reset_distance_m', 0.0,
@@ -960,7 +949,6 @@ class ManagerNode(Node):
         self.controller_id, self.goal_checker_id = controller_id, goal_checker_id
         self.goal, self.target_goal, self.gate_route = pose, pose, None
         self.recovery_flow.poses.clear()
-        self.stall_watch.reset()
         self.dispatch(Event.GOAL)
         return True
 
@@ -975,9 +963,6 @@ class ManagerNode(Node):
         Returns:
             Planlama yapilacaksa True; gorev makinesine baska olay verildiyse False.
         """
-        if self.task.is_via:
-            self.goal, self.gate_route, self.task.gate_pending = self.via_goal, None, False
-            return True
         target = self.target_goal
         if target is None or self.controller_id != self._value('controller_id'):
             return True
@@ -2389,7 +2374,6 @@ class ManagerNode(Node):
         self._step_localization_check(now_s)
         self.recovery_flow.step(now_s)
         self._record_pose(now_s)
-        self._step_via(now_s)
         self._step_detour(now_s)
         monitor_fresh = now_s - self.monitor_seen_s < self._value('monitor_state_timeout_s')
         is_stopped = monitor_fresh and self.monitor_state == MonitorState.STATE_STOPPED
@@ -2415,43 +2399,6 @@ class ManagerNode(Node):
         if self.task.state is TaskState.SETTLE and self.is_localized:
             self.dispatch(Event.LOCALIZED)
         self.dispatch(Event.TICK)
-
-    def _step_via(self, now_s: float) -> None:
-        """Gorev ayni bolgede kaldiysa hedeften uzaklastiran bir ara nokta ister.
-
-        Args:
-            now_s: Tekduze saat [s].
-        """
-        idle = (TaskState.NONE, TaskState.DONE, TaskState.FAILED, TaskState.SUSPENDED)
-        position = self._robot_xy()
-        if (self.task.state in idle or self.task.is_held or self.elevator.task.is_active
-                or self.target_goal is None or position is None
-                or self.controller_id != self._value('controller_id')):
-            self.stall_watch.reset()
-            return
-        if self.task.state not in (TaskState.FOLLOW, TaskState.BLOCKED, TaskState.RETRY):
-            return
-        if not self.stall_watch.step(now_s, position) or self.matcher is None:
-            return
-        target = self.target_goal.pose.position
-        if math.dist(position, (target.x, target.y)) < self._value('via_goal_exclude_m'):
-            return
-        point = self.recovery_flow.waypoint(position, (target.x, target.y), self.task.via_count)
-        if point is None:
-            self.get_logger().warning('ayni bolgede kalindi: uygun ara nokta yok')
-            return
-        pose = PoseStamped()
-        pose.header.frame_id = self.target_goal.header.frame_id
-        pose.header.stamp = self.get_clock().now().to_msg()
-        pose.pose.position.x, pose.pose.position.y = point
-        yaw_rad = math.atan2(point[1] - position[1], point[0] - position[0])
-        pose.pose.orientation.z = math.sin(yaw_rad / 2.0)
-        pose.pose.orientation.w = math.cos(yaw_rad / 2.0)
-        self.via_goal = pose
-        text = f'ayni bolgede kalindi: ara nokta x={point[0]:.2f} y={point[1]:.2f}'
-        self.get_logger().warning(text)
-        self.operator.decide('task', text)
-        self.dispatch(Event.VIA)
 
     def _record_pose(self, now_s: float) -> None:
         """Surus sirasindaki pozu takilma noktasi aramasi icin saklar.

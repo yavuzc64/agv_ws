@@ -248,15 +248,6 @@ agv_manager:
     goal_keepout_radius_m: 0.30                # [m] TAHMIN; govde yari eni
     # Son kurtarmadan bu kadar uzaklasinca hedefteki kurtarma sayaclari sifirlanir. 0 = kapali.
     recovery_reset_distance_m: 3.0             # [m] TAHMIN
-    # Ara nokta (docs/ENGEL_DONGUSU_RAPORU.md): gorev sururken via_check_period_s'de bir AMCL konumu
-    # bakilir; via_timeout_s boyunca via_progress_m'den fazla uzaklasilmadiysa hedefin ters yarisinda,
-    # duz cizgiyle ulasilan bos bir noktaya gidilip oradan hedefe devam edilir. Kol, bekletme, asansor
-    # ve askida sayilmaz. max_via asilinca yardim. via_timeout_s 0 = kapali.
-    via_timeout_s: 0.0                         # [s] ASKIDA (2026-12-07, once dolasma); acmak icin 60.0
-    via_check_period_s: 10.0                   # [s] kullanici
-    via_progress_m: 2.0                        # [m] kullanici
-    via_goal_exclude_m: 2.0                    # [m] TAHMIN
-    max_via: 2                                 # TAHMIN
     turn_strike_enabled: false                 # kullanici (2026-12-07): eski yavas donus
     turn_strike_min_match: 0.35                # kullanici
     # Kol komutu geldikten sonra bu kadar sure MANUAL kalinir. Gorev iptal edilmez, askiya alinir

@@ -1,6 +1,6 @@
 # Yapılacaklar (4 Aralık 2026)
 
-**BLUF:** Lidar hızının odometriye eklenmesi ve koridor kayması düzeltmeleri sahada denendi ve commit edildi. Sırada P1, sonra P2 var; engel döngüsünü çözecek ara nokta son fazdır. Her madde ayrı onayla başlar; motor çalıştıran adımlar önceden sorulur.
+**BLUF:** Lidar hızının odometriye eklenmesi ve koridor kayması düzeltmeleri sahada denendi ve commit edildi. P1 ve P2 kapatıldı; son faz olan ara nokta projeden kaldırıldı (7 Aralık).
 
 ## Biten
 
@@ -43,7 +43,7 @@ Haritadaki yavaş bölgeler normal hızın yüzdesidir; hepsi 1,5 kat hızlandı
 
 ## 7 Aralık kapanışı (aşağıdaki her şeyin yerine geçer)
 
-Kullanıcı yapılan değişiklikleri sahada denedi: sorunlar giderildi, bekleyen maddeler (P1-5, P1-7, P2-1, P2-4) yapılmayacak. Sert dönüş ve ara nokta parametreyle kapalı kaldı.
+Kullanıcı yapılan değişiklikleri sahada denedi: sorunlar giderildi, bekleyen maddeler (P1-5, P1-7, P2-1, P2-4) yapılmayacak. Sert dönüş parametreyle kapalı kaldı; ara nokta projeden kaldırıldı.
 
 ## 7 Aralık ara durumu (tarihçe)
 
@@ -78,9 +78,9 @@ Açık (saha verisi ya da kullanıcı bilgisi ister, deneme: `docs/Faz1Saha.md`)
 | 3 | Lidar grubunun gereksiz yeniden başlaması: `health_timeout_s` ölçümle |
 | 4 | Kontrol döngüsü gecikmeleri: sürüşte işlemci ölçümü |
 
-## Son faz: ara nokta
+## Son faz: ara nokta (kaldırıldı)
 
-Görev sürerken robot 1 dakika boyunca 2 m'den fazla uzaklaşamazsa, hedeften uzaklaştıran boş bir ara noktaya gidip oradan hedefe devam eder. Ayrıntı, kayıt denemesi ve açık kararlar: `docs/ENGEL_DONGUSU_RAPORU.md`. Bu faza kadar engel döngüsünde operatör müdahalesi gerekir.
+Kullanıcı kararıyla (7 Aralık) koddan çıkarıldı. Engel döngüsünün kaydı: `docs/ENGEL_DONGUSU_RAPORU.md`.
 
 ## Ertelenen ve kapsam dışı
 

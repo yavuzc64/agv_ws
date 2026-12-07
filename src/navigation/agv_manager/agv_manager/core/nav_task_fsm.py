@@ -70,7 +70,6 @@ class Event(Enum):
     LOC_OK = 'loc_ok'          # durgun konum kontrolu: oturuyor (ya da olculemedi)
     DETOUR_OK = 'detour_ok'          # dolasma yolu bulundu ve kabul edildi (dugum yolu sakladi)
     DETOUR_FAILED = 'detour_failed'  # yol yok, cok uzun ya da dolasma yapilamaz
-    VIA = 'via'                      # ayni bolgede kalindi: once ara noktaya
     GATE_START = 'gate_start'        # robot zaten gecit girisinde: planlamadan gecit manevrasi
     GATE_OK = 'gate_ok'              # gecit manevrasi B'ye vardi (hedef asil hedefe cevrildi)
     GATE_FAILED = 'gate_failed'      # gecit manevrasi basarisiz ya da iptal
@@ -154,7 +153,6 @@ class TaskConfig:
     retry_delay_s: float = 2.0
     settle_timeout_s: float = 20.0
     recovery_available: bool = False
-    max_via: int = 2                 # bir hedefte en fazla ara nokta; sonra yardim
     recovery_reset_distance_m: float = 0.0  # ilerleyince sayac sifirlama; 0 = kapali
     turn_strike: bool = False      # sert sallanarak donus: konum onayli iki adim, olmazsa R4
     max_turnarounds: int = 2
@@ -219,8 +217,6 @@ class NavTaskFsm:
         self.is_strike_check = False   # sert donus adimi sonrasi siki konum kontrolu
         self.is_strike_exit_due = False  # kontrol gecince duz hamle istenecek
         self._counted: tuple = ()      # son gorulen kurtarma sayaclari
-        self.is_via = False            # suren surus ara noktaya
-        self.via_count = 0
         self._counted_at: tuple = (0.0, 0.0)  # sayaclar son degistiginde konum
         self.message = ''
         self.is_held = False
@@ -245,8 +241,6 @@ class NavTaskFsm:
             return self._on_goal(now_s)
         if event is Event.GATE_START:
             return self._on_gate_start(now_s)
-        if event is Event.VIA:
-            return self._on_via(now_s)
         if event is Event.CANCEL:
             return self._on_cancel(now_s)
         if event is Event.SUSPEND:
@@ -340,31 +334,8 @@ class NavTaskFsm:
             self.turnaround_count = self.stuck_recovery_count = self.relocalize_count = 0
             self.detour_count = self.gate_exit_count = 0
 
-    def _on_via(self, now_s: float) -> List[Action]:
-        """Ayni bolgede kalindi: suren surusu birakip ara noktaya planlar.
-
-        Args:
-            now_s: Tekduze saat [s].
-
-        Returns:
-            Eylemler; manevra ya da varis denetimi surerken bos.
-        """
-        drivable = (TaskState.FOLLOW, TaskState.BLOCKED, TaskState.RETRY)
-        if self.state not in drivable or self.is_arrival_check or self.is_held:
-            return []
-        if self.via_count >= self.config.max_via:
-            return [Action.CANCEL_FOLLOW] + self._fail(
-                now_s, 'ayni bolgede kalindi: ara nokta siniri asildi', needs_help=True)
-        self.via_count += 1
-        self.is_via = True
-        self.gate_pending = False
-        self._enter(TaskState.PLAN, now_s, f'ayni bolgede kalindi: ara nokta {self.via_count}')
-        return [Action.CANCEL_FOLLOW, Action.REQUEST_PLAN]
-
     def _reset_counters(self) -> None:
         """Yeni hedef icin sayaclari sifirlar."""
-        self.is_via = False
-        self.via_count = 0
         self.retry_count = 0
         self.turnaround_count = 0
         self.relocalize_count = 0
@@ -401,10 +372,6 @@ class NavTaskFsm:
         Returns:
             Eylemler.
         """
-        if self.is_via:
-            self.is_via = False
-            self._enter(TaskState.PLAN, now_s, 'ara noktaya ulasildi, hedefe plan')
-            return [Action.REQUEST_PLAN]
         if self.gate_pending:
             self.gate_pending = False
             self._enter(TaskState.GATE, now_s, 'gecit girisine ulasildi, gecit manevrasi')

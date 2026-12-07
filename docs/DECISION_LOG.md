@@ -479,7 +479,7 @@ K27 ek 6 (2026-12-02, GatePass kök neden düzeltmesi): `Recover` goal'una `gate
 - **Odometri (sahada denendi):** teker ileri hızı lidar ileri hareketiyle düzeltilir (`lidar_vx`); AMCL hatası ortanca 0,09 m [ÖLÇÜLDÜ, faz1_uzun_v2].
 - **Hız (kullanıcı):** normal 0,6, geniş alanda 1,0 m/s, kademesiz.
 - **Yerinde dönüş patinajı ve köşe kilidi (kullanıcı):** sert sallanarak dönüş (teker 0,5 m/s, sürücünün geçici rampası dönüşe de uygulanır), konum uyumu en az %35, 30 cm düz hamle, yeniden onay; onaylanamazsa yardım, dönülemezse R4. R4 ileri hamleleri öndeki boşluğa göre kısalır; yasak bölge de sınırdır.
-- **Ara nokta (kullanıcı tasarımı):** 60 s'de 2 m ilerlemeyen göreve hedefin ters yarısında boş nokta; en çok 2, sonra yardım. Konum kaynağı AMCL; hedefe 2 m'den yakınken kapalı.
+- **Ara nokta (kullanıcı tasarımı):** 60 s'de 2 m ilerlemeyen göreve hedefin ters yarısında boş nokta; en çok 2, sonra yardım. Konum kaynağı AMCL; hedefe 2 m'den yakınken kapalı. **Kaldırıldı** (kullanıcı, 2026-12-07).
 - **Diğer:** hedefte frene toleransın 5 cm içinde geçilir (hedef dönüşü çıkışsız kalıyordu); uygunsuz hedef reddedilir; 3 m ilerleyince kurtarma sayaçları sıfırlanır; lidar süreci 8 s sessizlikte yeniden başlar; geri konum aramasına 1,5 m ileri arama eklendi.
 - **Doğrulama [kayıt, çevrimdışı]:** 36 karede tahmin 1,2 m geriye kaydırıldığında doğru bulma 0'dan 24'e, yanlış sıçrama 19'dan 8'e; diğer kaymalarda değişim yok. Referans AMCL pozudur.
 - **Doğrulanmadı / açık:** 7 Aralık değişiklikleri robotta denenmedi. Yasak bölge ile engel arasında dolaşma kilidi (payı 0,05 m yapmak kayıtta yetmedi, geri alındı); koruma bölgeleri; takılma eşikleri ve işlemci ölçümü.

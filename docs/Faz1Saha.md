@@ -67,16 +67,12 @@ Beklenen satırlar sistem günlüğünde ya da konsolun karar listesinde görün
 
 Kaydedilecek: vuruşlar yeterince döndürüyor mu, fazla mı sert, süre uzun/kısa mı.
 
-### 2.4 Ara nokta ve engel
+### 2.4 Engel
 
 | No | Yapılacak | Beklenen | Sonuç |
 |---|---|---|---|
-| 13 | Hedef en az 5 m uzaktayken yolu tamamen kapatın, 1 dakikadan fazla bekleyin | `ayni bolgede kalindi: ara nokta`; robot hedeften uzaklaşıp yeniden hedefe plan yapar | |
-| 14 | Engel yerinde kalsın | En çok 2 ara nokta, sonra yardım | |
-| 15 | Hedefe 2 m'den yakınken bekletin | Ara nokta seçilmez | |
 | 16 | Yasak bölge ile haritada olmayan engel arasından geçiş (en az 0,75 m) | Yasak bölgeye girmez. Dolaşma bu durumda yol bulamayabilir (bilinen açık, P1-5): saatini ve boşluk genişliğini yazın | |
 
-13 numarada ara nokta yerine başka bir sınır (yeniden plan, yardım) önce devreye girerse saatini ve mesajını yazın.
 
 ### 2.5 Uzun sürüş
 
@@ -110,7 +106,6 @@ Değişiklikten sonra `colcon build --packages-select agv_manager navigation` ve
 | Patinaj algısı | `manager.yaml` | `pivot_slip_hold_s: 0.0` |
 | R4 kısaltma | `recovery.yaml` | `rock_front_clearance: 0.0` (yasak bölge sınırı da kalkar) |
 | Hedef reddi | `manager.yaml` | `goal_check_enabled: false` |
-| Ara nokta | `manager.yaml` | `via_timeout_s: 0.0` |
 | Sayaç sıfırlama | `manager.yaml` | `recovery_reset_distance_m: 0.0` |
 | İleri konum araması | `manager.yaml` | `relocalize_forward_range_m: 0.0` |
 | Hedef fren payı | `navigation/config/local_planner.yaml` | `goal_enter_margin: 0.0` |

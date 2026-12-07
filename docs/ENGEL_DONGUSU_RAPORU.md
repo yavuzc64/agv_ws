@@ -1,5 +1,7 @@
 # Engel önünde takılma döngüsü ve ara nokta önerisi
 
+> **Not (7 Aralık 2026):** Aşağıda önerilen ara nokta yazıldı, sonra kullanıcı kararıyla projeden kaldırıldı. Rapor yalnız olayın kaydıdır.
+
 **BLUF:** 4 Aralık 2026 saha sürüşünde robot haritada olmayan bir engelin önünde yaklaşık 3,5 dakika kaldı (en çok 0,32 m yer değiştirdi) ve operatör manuel kontrole geçene kadar kurtulamadı. Mevcut dolaşma, dönüş kurtarması ve yeniden planlama aynı yere geri döndü; yardım çağrılmadı. Önerilen çözüm, bir dakika ilerleyemeyen göreve hedeften uzaklaştıran bir ara nokta eklemektir; planın son fazıdır ve henüz yazılmadı.
 
 Kayıt: `test_logs/route_faz1_uzun_v2_20261204_232141`.
