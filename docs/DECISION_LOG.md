@@ -474,3 +474,16 @@ K27 ek 6 (2026-12-02, GatePass kök neden düzeltmesi): `Recover` goal'una `gate
 - **Doğrulama [robotsuz]:** 36 JS testi; `colcon build`; gerçek `agv_manager` + gerçek asansör yürütücüsü, sahte Nav2/agv_recovery/TF/monitör/PLC ile (ROS_DOMAIN_ID=97, localhost) adres listesi, varış, teslim onayı, iptal, asansör onayları.
 - **Doğrulanmadı / açık:** gerçek robot; Android kaynakları derlenmedi (bu bilgisayarda javac yok); tablette teslim onayı, müzik ve asansör düğmesi. Kalan mesafe gerçek robotta gösterilmez (manager yayınlamıyor).
 
+
+### K29. Odometride lidar hızı, takılma davranışları ve yeni hızlar (`Asansor` branch'i, 2026-12-04 ve 2026-12-07)
+- **Odometri (sahada denendi):** teker ileri hızı lidar ileri hareketiyle düzeltilir (`lidar_vx`); AMCL hatası ortanca 0,09 m [ÖLÇÜLDÜ, faz1_uzun_v2].
+- **Hız (kullanıcı):** normal 0,6, geniş alanda 1,0 m/s, kademesiz.
+- **Yerinde dönüş patinajı ve köşe kilidi (kullanıcı):** sert sallanarak dönüş (teker 0,5 m/s, sürücünün geçici rampası dönüşe de uygulanır), konum uyumu en az %35, 30 cm düz hamle, yeniden onay; onaylanamazsa yardım, dönülemezse R4. R4 ileri hamleleri öndeki boşluğa göre kısalır; yasak bölge de sınırdır.
+- **Ara nokta (kullanıcı tasarımı):** 60 s'de 2 m ilerlemeyen göreve hedefin ters yarısında boş nokta; en çok 2, sonra yardım. Konum kaynağı AMCL; hedefe 2 m'den yakınken kapalı.
+- **Diğer:** hedefte frene toleransın 5 cm içinde geçilir (hedef dönüşü çıkışsız kalıyordu); uygunsuz hedef reddedilir; 3 m ilerleyince kurtarma sayaçları sıfırlanır; lidar süreci 8 s sessizlikte yeniden başlar; geri konum aramasına 1,5 m ileri arama eklendi.
+- **Doğrulama [kayıt, çevrimdışı]:** 36 karede tahmin 1,2 m geriye kaydırıldığında doğru bulma 0'dan 24'e, yanlış sıçrama 19'dan 8'e; diğer kaymalarda değişim yok. Referans AMCL pozudur.
+- **Doğrulanmadı / açık:** 7 Aralık değişiklikleri robotta denenmedi. Yasak bölge ile engel arasında dolaşma kilidi (payı 0,05 m yapmak kayıtta yetmedi, geri alındı); koruma bölgeleri; takılma eşikleri ve işlemci ölçümü.
+
+K29 ek (2026-12-07 saha, kullanıcı): sert dönüş kapatıldı (`turn_strike_enabled: false`, `turn_strike_long_time: 0.0`, `turn_exit_speed: 0.40`); değiştirilmesi istenen kurtarma bu değilmiş. Yeni hızlar uygun bulundu.
+
+K29 ek 2 (2026-12-07 akşam saha): hızlı bölgede normal alanla 0,9, 0,88 üstünde geniş alan, 0,7 altında normal. 4 PLC kesmesi geniş alan istenmiş/açıkken, engel ön kenara ~0,40-0,45 m kala oldu: monitör `fast_margin_front` 0,65 m (geniş alan ya da hız > 0,7). R4, ön boşluk okunamayınca 1 s bekler. R6 sertleşti: 0,5 m/s, boş tarafa 0,9/0,5 s darbe, önde yer varsa 30 cm düz hamle. Sahada denenmedi.
