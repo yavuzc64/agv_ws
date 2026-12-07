@@ -84,7 +84,7 @@ Kullanıcı kararıyla (7 Aralık) koddan çıkarıldı. Engel döngüsünün ka
 
 ## Ertelenen ve kapsam dışı
 
-- Lidar gövde maskesi (`laser_filters`): lidar hızına etkisi görülmedi, ertelendi.
+- Lidar gövde maskesi (`laser_filters`): 7 Aralık'ta eklendi (`hokuyo.launch.py`, `body_filter`); robotta denenmedi.
 - Çok katlı aşama: bu plana dahil değil; kullanıcı maddeleri ayrıca yazacak.
 - Reddedilen (mevcut davranış kalır): yasak bölge payının değişmesi, motor gücü gelince onay, hedefte düşük doğrulukta yardım.
 

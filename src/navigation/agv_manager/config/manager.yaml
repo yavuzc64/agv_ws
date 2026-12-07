@@ -55,7 +55,7 @@ agv_manager:
       max_restarts: 3
     lidar:
       command: ["ros2", "launch", "hokuyo_bringup", "hokuyo.launch.py"]
-      required_nodes: ["urg_node"]
+      required_nodes: ["urg_node", "scan_body_filter"]
       health_topics: ["/scan"]
       # urg_node kopunca kendisi yeniden baglanir (3 s ustu); erken yeniden baslatma bunu keser.
       # Guvenlik etkilenmez: monitor bayat taramada 0.3 s icinde durdurur.

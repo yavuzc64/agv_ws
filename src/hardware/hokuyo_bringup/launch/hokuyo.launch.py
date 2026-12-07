@@ -12,22 +12,55 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Hokuyo lidari urg_node ile baslatir; /scan yayinlar.
+"""Hokuyo lidari urg_node ile baslatir; govde noktalari atilmis /scan yayinlar.
+
+urg_node /scan_raw yayinlar, laser_filters govde kutusundaki noktalari NaN yapip /scan verir.
+body_filter:=false: filtre acilmaz, urg_node dogrudan /scan yayinlar.
 
 Kullanim:
     ros2 launch hokuyo_bringup hokuyo.launch.py
     ros2 launch hokuyo_bringup hokuyo.launch.py params_file:=/yol/ozel.yaml
 
-Cerceve adi (laser_frame_id) description/config/robot.yaml'daki lidar.frame'den alinir.
+Cerceve adi (laser_frame_id) ve govde olculeri description/config/robot.yaml'dan alinir.
 """
+import math
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 import yaml
+
+
+def body_box(robot: dict) -> dict:
+    """Govde dikdortgenini lidar cercevesine cevirir; boylece filtre TF beklemez.
+
+    Args:
+        robot: robot.yaml icerigi (geometry ve lidar).
+
+    Returns:
+        LaserScanBoxFilter parametreleri.
+
+    Raises:
+        ValueError: Lidar yaw ya da pitch sifir degilse (kutu eksenlere hizali kalmaz).
+    """
+    lidar, geometry = robot['lidar'], robot['geometry']
+    if lidar['yaw'] or lidar['pitch']:
+        raise ValueError('govde filtresi lidar yaw/pitch = 0 varsayar')
+    half_length_m = geometry['body_length'] / 2.0
+    half_width_m = geometry['body_width'] / 2.0
+    # Ters montaj (roll = pi) y eksenini cevirir.
+    side = math.copysign(1.0, math.cos(lidar['roll']))
+    center_y_m = -side * lidar['y']
+    return {
+        'box_frame': lidar['frame'],
+        'min_x': -half_length_m - lidar['x'], 'max_x': half_length_m - lidar['x'],
+        'min_y': center_y_m - half_width_m, 'max_y': center_y_m + half_width_m,
+        'min_z': -1.0, 'max_z': 1.0,
+    }
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -41,15 +74,31 @@ def generate_launch_description() -> LaunchDescription:
     robot_file = os.path.join(
         get_package_share_directory('description'), 'config', 'robot.yaml')
     with open(robot_file) as f:
-        laser_frame = yaml.safe_load(f)['lidar']['frame']
+        robot = yaml.safe_load(f)
+    laser_frame = robot['lidar']['frame']
+    use_filter = LaunchConfiguration('body_filter')
+    urg_parameters = [LaunchConfiguration('params_file'), {'laser_frame_id': laser_frame}]
     return LaunchDescription([
         DeclareLaunchArgument(
             'params_file', default_value=default_params, description='urg_node parametre dosyasi'),
+        DeclareLaunchArgument(
+            'body_filter', default_value='true', description='Govde noktalarini taramadan at'),
         Node(
-            package='urg_node',
-            executable='urg_node_driver',
-            name='urg_node',
-            output='screen',
-            parameters=[LaunchConfiguration('params_file'), {'laser_frame_id': laser_frame}],
+            package='urg_node', executable='urg_node_driver', name='urg_node', output='screen',
+            parameters=urg_parameters, remappings=[('scan', 'scan_raw')],
+            condition=IfCondition(use_filter),
+        ),
+        Node(
+            package='urg_node', executable='urg_node_driver', name='urg_node', output='screen',
+            parameters=urg_parameters, condition=UnlessCondition(use_filter),
+        ),
+        Node(
+            package='laser_filters', executable='scan_to_scan_filter_chain',
+            name='scan_body_filter', output='screen',
+            parameters=[{'filter1': {
+                'name': 'body', 'type': 'laser_filters/LaserScanBoxFilter',
+                'params': body_box(robot)}}],
+            remappings=[('scan', 'scan_raw'), ('scan_filtered', 'scan')],
+            condition=IfCondition(use_filter),
         ),
     ])
