@@ -222,6 +222,7 @@ class SearchWindow:
     max_points: int = 360
     tie_tolerance: float = 0.02
     back_range_m: float = 0.0
+    forward_range_m: float = 0.0  # geri aramada ileriye de bu kadar bakilir [m]
 
 
 @dataclass
@@ -268,7 +269,8 @@ def search_best_pose(matcher: OccupancyMatcher, points_base: np.ndarray, x_m: fl
     xy_offsets = np.arange(-xy_count, xy_count + 1) * window.xy_step_m
     if window.back_range_m > 0.0:
         back_count = int(round(window.back_range_m / window.xy_step_m))
-        along = np.arange(-back_count, xy_count + 1) * window.xy_step_m
+        ahead_count = max(xy_count, int(round(window.forward_range_m / window.xy_step_m)))
+        along = np.arange(-back_count, ahead_count + 1) * window.xy_step_m
         along_grid, side_grid = (grid.ravel() for grid in np.meshgrid(along, xy_offsets))
         c, s = math.cos(yaw_rad), math.sin(yaw_rad)
         offset_x = c * along_grid - s * side_grid

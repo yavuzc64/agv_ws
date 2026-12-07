@@ -28,13 +28,16 @@ from agv_manager.core.background import BackgroundJob
 from agv_manager.core.keepout_exit import (
     ExitRules, find_exit, is_near_keepout, straight_points)
 from agv_manager.core.recovery_check import (
-    find_anchor, heading_to_path, is_rear_clear, PoseBuffer, verify_escape)
+    find_anchor, freer_side, front_keepout_m, heading_to_path, is_rear_clear, PoseBuffer,
+    verify_escape)
 from agv_manager.core.scan_match import (
     OccupancyMatcher, scan_points_in_base, search_best_pose, SearchWindow)
+from agv_manager.core.waypoint_escape import find_waypoint
 from agv_nav_msgs.action import Recover
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import OccupancyGrid
+import numpy as np
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_srvs.srv import Empty
 import yaml
@@ -155,6 +158,33 @@ class RecoveryFlow:
             return ratio, search_best_pose(matcher, points, *estimate, window), ratio
 
         self._measure(job, lambda found: self._on_arrival(found, report))
+
+    def front_limit_m(self, pose: Optional[tuple] = None) -> float:
+        """Onde yasak bolgeye kalan mesafe [m]; yoksa ya da bilinmiyorsa -1."""
+        pose = pose or self._current_pose()
+        if pose is None or self._keepout is None:
+            return -1.0
+        return front_keepout_m(self._keepout, pose, *self._body)
+
+    def goal_in_keepout(self, x_m: float, y_m: float, radius_m: float) -> bool:
+        """Hedef cevresindeki dairede yasak hucre var mi."""
+        if self._keepout is None:
+            return False
+        angles = [math.tau * index / 16 for index in range(16)]
+        xs = [x_m] + [x_m + radius_m * math.cos(a) for a in angles]
+        ys = [y_m] + [y_m + radius_m * math.sin(a) for a in angles]
+        return bool(self._keepout.is_occupied(np.array(xs), np.array(ys)).any())
+
+    def waypoint(self, robot: tuple, goal: tuple, skip: int) -> Optional[tuple]:
+        """Hedeften uzaklastiran bos ara nokta; yoksa None."""
+        return find_waypoint(self.node.matcher, self._keepout, robot, goal, skip)
+
+    def freer_side(self) -> int:
+        """Haritada ve yasak maskede daha bos taraf: +1 sol, -1 sag, 0 bilinmiyor."""
+        pose = self._current_pose()
+        if pose is None or self.node.matcher is None:
+            return 0
+        return freer_side(self.node.matcher, pose, self._keepout)
 
     def keepout_exit(self, goal: PoseStamped) -> list:
         """Robot yasak bolgede ya da dibindeyse duz cikis parcasini uretir.
@@ -289,6 +319,7 @@ class RecoveryFlow:
             path = [(item.pose.position.x, item.pose.position.y) for item in self.node.path.poses]
             goal.heading_offset = float(heading_to_path(
                 path, pose, value('rock_lookahead_m'), value('rock_max_heading_offset')))
+        goal.front_limit_m = float(self.front_limit_m(pose))
         if not goal.allow_reverse:
             self._say('arkada haritaya gore yer yok: geri gidilmeyecek', warn=True)
         is_reversing = (goal.allow_reverse and (

@@ -19,8 +19,8 @@ agv_manager:
     # kapali, tek koruma monitordur. Hizli bolge editorden gelir (purpose: safe). Pivot modunu PLC
     # surucusu yenilenmezse kendisi 5 s sonra normale dondurur; manager pivotta 1 s'de bir yeniler.
     field_mode_enabled: true
-    field_normal_speed: 0.40          # [m/s] kullanici (2026-11-23); local_planner.yaml v_max ile ayni
-    field_wide_speed: 0.60            # [m/s] kullanici (2026-11-23); local_planner.yaml v_max_wide ile ayni
+    field_normal_speed: 0.60          # [m/s] kullanici (2026-12-07); local_planner.yaml v_max ile ayni
+    field_wide_speed: 1.00            # [m/s] kullanici (2026-12-07); local_planner.yaml v_max_wide ile ayni
     field_wide_enabled: true
     field_pivot_linear_max: 0.05      # [m/s] monitor pivot_linear_threshold ile ayni
     field_pivot_release_s: 1.0        # [s] TAHMIN; pivot istegi darbeli gelebilir
@@ -28,21 +28,25 @@ agv_manager:
     field_speed_tolerance: 0.03       # [m/s] TAHMIN
     # Genis mod yalniz hizli bolgede VE hizli, duz suruste (kullanici, 2026-11-25): yavasken ya da donerken
     # uzun alan secilmez. Giris/cikis farkli (histerezis); esikler TAHMIN, sahada ayarlanir.
-    field_wide_enter_speed: 0.30      # [m/s] normal tavan (0.40) altinda olmali, yoksa genis mod hic acilmaz
-    field_wide_exit_speed: 0.25       # [m/s]
+    # Kullanici (2026-12-07): hizli bolgede duz giderken normal alanla field_wide_approach_speed'e
+    # cikilir, 0.9'a varinca genis alan acilir (1.0), 0.7 altinda normale donulur. Giris esigi,
+    # olculen hiz tavana tam oturmadigi icin 0.02 asagida.
+    field_wide_approach_speed: 0.90   # [m/s]
+    field_wide_enter_speed: 0.88      # [m/s] approach tavani altinda olmali
+    field_wide_exit_speed: 0.70       # [m/s]
     field_wide_enter_omega: 0.10      # [rad/s]
     field_wide_exit_omega: 0.20       # [rad/s]
     field_wide_enter_delay_s: 1.0     # [s]
     field_refresh_s: 1.0              # [s] plc.yaml field_mode_pivot_timeout (5 s) altinda kalmali
 
-    # MOTOR: surucu, kol, twist_mux ve PLC. Hiz tavani normal_speed 0.40 m/s (kullanici, 2026-11-18; guvenli
-    # alanda ilk deneme). Gamepad tam kol 0.40 m/s; surucu teker tavani normal_speed x boost_factor =
-    # 0.60 m/s (kullanici, 2026-11-23): genis mod hizi (v_max_wide) ve gamepad L2 boost'u bu tavana kadar.
+    # MOTOR: surucu, kol, twist_mux ve PLC. Hiz tavani normal_speed 0.60 m/s (kullanici, 2026-12-07).
+    # Gamepad tam kol 0.60 m/s; surucu teker tavani normal_speed x boost_factor =
+    # 1.00 m/s (kullanici, 2026-12-07): genis mod hizi (v_max_wide) ve gamepad L2 boost'u bu tavana kadar.
     drive:
       # gamepad:=true: robot PC'ye bagli PS4 kolu (gamepad_udp_sender) okunur; udp_teleop yalniz
       # 127.0.0.1'den paket kabul eder, laptop gondericisi bu modda calismaz.
       command: ["ros2", "launch", "bringup", "manual_drive.launch.py", "mux:=true", "odom_tf:=false",
-                "normal_speed:=0.40", "boost_factor:=1.5", "gamepad:=true"]
+                "normal_speed:=0.60", "boost_factor:=1.6666667", "gamepad:=true"]
       required_nodes: ["roboteq_driver", "udp_teleop", "twist_mux", "plc_driver", "gamepad_udp_sender"]
       health_topics: ["/wheel_odom"]
       health_timeout_s: 1.0         # [s] /wheel_odom 50 Hz
@@ -53,7 +57,9 @@ agv_manager:
       command: ["ros2", "launch", "hokuyo_bringup", "hokuyo.launch.py"]
       required_nodes: ["urg_node"]
       health_topics: ["/scan"]
-      health_timeout_s: 1.0         # [s] tarama periyodu 30 ms; ag gecikmesine pay
+      # urg_node kopunca kendisi yeniden baglanir (3 s ustu); erken yeniden baslatma bunu keser.
+      # Guvenlik etkilenmez: monitor bayat taramada 0.3 s icinde durdurur.
+      health_timeout_s: 8.0         # [s] TAHMIN
       lifecycle_managers: [""]
       startup_grace_s: 20.0
       max_restarts: 5
@@ -185,6 +191,11 @@ agv_manager:
     # Tarama olcumu gecersizken (uzun duz koridor, hizli donus) yalniz takilma kosulu calisir. Pencerede
     # toplam sure aranir. Her onay gunluge yazilir. false: yalniz gunluk.
     stuck_action_enabled: true
+    # Yerinde donuste jiroskop, teker donusunun pivot_slip_ratio'sundan azini gorurse ve bu
+    # pivot_slip_hold_s surerse takilma sayilir (R4). 4 Aralik kayitlarinda 44 donusun 12'sinde
+    # tetiklenirdi, hepsinde robot teker donusunun en cok %22'si kadar donmustu. 0 = kapali.
+    pivot_slip_hold_s: 2.0           # [s]
+    pivot_slip_ratio: 0.4            # TAHMIN
     stuck_classes: 5                           # 1 takilma + 4 lidarla olculen iki kosul
     stuck_confirm_s: 0.6                       # [s] TAHMIN; uzadikca odometri daha cok kayar
     stuck_confirm_window_s: 1.5                # [s] TAHMIN; takilma bu pencerede toplam stuck_confirm_s surmeli
@@ -228,6 +239,26 @@ agv_manager:
     recovery_test_mode: false
     recovery_trial_file: "~/.ros/agv_manager/recovery_trials.jsonl"
     max_turnarounds: 2                         # bir hedefte bundan fazla kose kilidi olursa yardim cagrilir
+    # Sert sallanarak donus (kullanici, 2026-12-07): kose kilidinde ve yerinde donus patinajinda,
+    # haritada daha bos olan tarafa. Donus ve duz hamle arasinda robot durup konumu olcer; uyum
+    # turn_strike_min_match altinda kalirsa (ya da olculemezse) yardim ister. Donulemezse R4.
+    # recovery.yaml turn_strike_long_time > 0 ile birlikte acik olmalidir. Buzzer calmaz.
+    # Duvar dibine, haritanin bos alani disina ya da yasak bolgeye verilen hedef reddedilir.
+    goal_check_enabled: true
+    goal_keepout_radius_m: 0.30                # [m] TAHMIN; govde yari eni
+    # Son kurtarmadan bu kadar uzaklasinca hedefteki kurtarma sayaclari sifirlanir. 0 = kapali.
+    recovery_reset_distance_m: 3.0             # [m] TAHMIN
+    # Ara nokta (docs/ENGEL_DONGUSU_RAPORU.md): gorev sururken via_check_period_s'de bir AMCL konumu
+    # bakilir; via_timeout_s boyunca via_progress_m'den fazla uzaklasilmadiysa hedefin ters yarisinda,
+    # duz cizgiyle ulasilan bos bir noktaya gidilip oradan hedefe devam edilir. Kol, bekletme, asansor
+    # ve askida sayilmaz. max_via asilinca yardim. via_timeout_s 0 = kapali.
+    via_timeout_s: 0.0                         # [s] ASKIDA (2026-12-07, once dolasma); acmak icin 60.0
+    via_check_period_s: 10.0                   # [s] kullanici
+    via_progress_m: 2.0                        # [m] kullanici
+    via_goal_exclude_m: 2.0                    # [m] TAHMIN
+    max_via: 2                                 # TAHMIN
+    turn_strike_enabled: false                 # kullanici (2026-12-07): eski yavas donus
+    turn_strike_min_match: 0.35                # kullanici
     # Kol komutu geldikten sonra bu kadar sure MANUAL kalinir. Gorev iptal edilmez, askiya alinir
     # (SUSPENDED): hedef ve navigate_to_pose istemcisi korunur. Kol silahliyken udp_teleop sifir
     # yayinladigi icin MANUAL kol birakilana (Options ile disarm ya da baglanti kaybi) kadar surer.
@@ -271,6 +302,7 @@ agv_manager:
     # Yakin arama yetmezse tahminin yonu boyunca geriye aranir (patinajda poz ileri kacar).
     relocalize_back_range_m: 6.0               # [m] 0 = kapali
     relocalize_back_step_m: 0.1                # [m]
+    relocalize_forward_range_m: 1.5            # [m] TAHMIN; geri aramada ileriye de bakilir
     relocalize_xy_std: 0.1                     # [m]
     relocalize_yaw_std: 0.05                   # [rad]
     map_frame: "map"

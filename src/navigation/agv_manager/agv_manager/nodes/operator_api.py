@@ -56,7 +56,8 @@ ACTIONS = tuple(ACTION_GOALS) + (
     GATE_EXIT_ACTION, 'nomotion_update', 'clear_costmaps', HELP_ACTION)
 REASON_NAMES = {Recover.Goal.REASON_STUCK: 'STUCK', Recover.Goal.REASON_BOXED_IN: 'BOXED_IN',
                 Recover.Goal.REASON_RELOCALIZE: 'RELOCALIZE',
-                Recover.Goal.REASON_GATE_EXIT: 'GATE_EXIT'}
+                Recover.Goal.REASON_GATE_EXIT: 'GATE_EXIT',
+                Recover.Goal.REASON_STRAIGHT_STRIKE: 'STRIKE_EXIT'}
 DECISION_QUEUE_DEPTH = 50
 
 

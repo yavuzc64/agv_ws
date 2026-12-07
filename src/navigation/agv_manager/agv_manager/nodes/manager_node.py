@@ -42,6 +42,7 @@ from agv_manager.core.motor_power import (
 from agv_manager.core.nav_startup import NavStartup, StartupAction, StartupConfig, StartupInputs
 from agv_manager.core.nav_task_fsm import Action, Event, NavTaskFsm, TaskConfig, TaskState
 from agv_manager.core.peripherals import PeripheralTable
+from agv_manager.core.pivot_slip import PivotSlipDetector
 from agv_manager.core.pose_store import is_restorable, load_pose, save_pose, SavedPose
 from agv_manager.core.recovery_report import (
     health_text, reason_text, RecoveryNarrator, stuck_text)
@@ -51,6 +52,7 @@ from agv_manager.core.scan_match import (
 from agv_manager.core.supervisor import GroupConfig, GroupHealth, GroupState, Supervisor
 from agv_manager.core.system_fsm import (
     BLOCKING_MODES, Mode, SystemFsm, SystemInputs, TaskPolicy)
+from agv_manager.core.waypoint_escape import StallWatch
 from agv_manager.nodes.detour_client import DetourClient
 from agv_manager.nodes.elevator_client import ElevatorClient
 from agv_manager.nodes.leftover import find_conflicts
@@ -161,6 +163,9 @@ class ManagerNode(Node):
             retry_delay_s=self._value('retry_delay_s'),
             settle_timeout_s=self._value('settle_timeout_s'),
             max_turnarounds=self._value('max_turnarounds'),
+            turn_strike=self._value('turn_strike_enabled'),
+            max_via=self._value('max_via'),
+            recovery_reset_distance_m=self._value('recovery_reset_distance_m'),
             suspend_max_s=self._value('suspend_max_s'),
             check_localization=self._value('relocalize_enabled'),
             max_relocalizations=self._value('max_relocalizations'),
@@ -189,6 +194,15 @@ class ManagerNode(Node):
             noprogress_confirm_s=self._value('stuck_noprogress_confirm_s'),
             noprogress_window_s=self._value('stuck_noprogress_window_s'),
             min_wheel_mps=self._value('stuck_min_wheel_speed')))
+        self.stall_watch = StallWatch(
+            self._value('via_check_period_s'), self._value('via_progress_m'),
+            self._value('via_timeout_s'))
+        self.via_goal: Optional[PoseStamped] = None
+        self.pivot_slip = PivotSlipDetector(
+            ratio=self._value('pivot_slip_ratio'), window_s=self._value('pivot_slip_window_s'),
+            hold_s=self._value('pivot_slip_hold_s'),
+            min_turn_rad=self._value('pivot_slip_min_turn_rad'),
+            max_linear_mps=self._value('field_pivot_linear_max'))
         self.confirmed_stuck_class = 0    # son onaylanan takilma; kurtarma merdiveni bunu alir
         self.narrator = RecoveryNarrator()
         self.search_window = SearchWindow(
@@ -196,7 +210,8 @@ class ManagerNode(Node):
             yaw_range_rad=math.radians(self._value('relocalize_yaw_range_deg')))
         self.back_window = replace(
             self.search_window, back_range_m=self._value('relocalize_back_range_m'),
-            xy_step_m=self._value('relocalize_back_step_m'))
+            xy_step_m=self._value('relocalize_back_step_m'),
+            forward_range_m=self._value('relocalize_forward_range_m'))
         # Bekleyen durgun konum kontrolu: (baslangic [s], arama yapilsin mi, AMCL guncellendi mi).
         self.loc_check: Optional[list] = None
         self.search_job = BackgroundJob()
@@ -225,7 +240,8 @@ class ManagerNode(Node):
             wide_exit_speed_mps=self._value('field_wide_exit_speed'),
             wide_enter_omega_rad_s=self._value('field_wide_enter_omega'),
             wide_exit_omega_rad_s=self._value('field_wide_exit_omega'),
-            wide_enter_delay_s=self._value('field_wide_enter_delay_s')))
+            wide_enter_delay_s=self._value('field_wide_enter_delay_s'),
+            wide_approach_speed_mps=self._value('field_wide_approach_speed')))
         self.plc_field_state = ''
         self.pivot_requested = False
         self.in_fast_zone = False
@@ -372,6 +388,11 @@ class ManagerNode(Node):
         self._declare('stuck_slip_ratio', 0.6, 'Iki teker patinaji: r_slip / teker hizi en az')
         self._declare('stuck_slip_yaw_max', 0.2,
                       'Iki teker sayilan en buyuk teker - jiroskop donme farki [rad/s]')
+        self._declare('pivot_slip_hold_s', 0.0,
+                      'Yerinde donus patinaji bu kadar surerse takilma sayilir [s]; 0 = kapali')
+        self._declare('pivot_slip_ratio', 0.4, 'Jiroskop donusu / teker donusu bunun altinda')
+        self._declare('pivot_slip_window_s', 1.0, 'Donus acilarinin toplandigi pencere [s]')
+        self._declare('pivot_slip_min_turn_rad', 0.2, 'Pencerede en az teker donusu [rad]')
         self._declare('stuck_slip_confirm_s', 1.0, 'Patinajin toplanmasi gereken suresi [s]')
         self._declare('stuck_slip_window_s', 2.0, 'Patinaj penceresi [s]')
         self._declare('stuck_noprogress_ratio', 0.8, 'Ilerleme yok: r_slip / teker hizi en az')
@@ -389,6 +410,18 @@ class ManagerNode(Node):
                       'Engelde bu kadar bekleyince konum kontrol edilir [s]; 0 kapali')
         self._declare('boxed_in_recovery_enabled', True, 'Kose kilidinde donus kurtarmasi')
         self._declare('max_turnarounds', 2, 'Bir hedef icin en fazla donus kurtarmasi')
+        self._declare('via_timeout_s', 0.0, 'Ayni bolgede bu kadar kalinca ara nokta; 0 kapali')
+        self._declare('via_check_period_s', 10.0, 'Ara nokta konum kontrol araligi [s]')
+        self._declare('via_progress_m', 2.0, 'Ilerleme sayilan uzaklik [m]')
+        self._declare('via_goal_exclude_m', 2.0, 'Hedefe bundan yakinken ara nokta yok [m]')
+        self._declare('max_via', 2, 'Bir hedefte en fazla ara nokta')
+        self._declare('goal_check_enabled', False, 'Duvar dibi ve yasak bolge hedefini reddet')
+        self._declare('goal_keepout_radius_m', 0.30, 'Hedefin yasak hucreye en az uzakligi [m]')
+        self._declare('recovery_reset_distance_m', 0.0,
+                      'Bu kadar ilerleyince kurtarma sayaclari sifirlanir [m]; 0 = kapali')
+        self._declare('turn_strike_enabled', False,
+                      'Sert sallanarak donus (recovery.yaml turn_strike_long_time ile birlikte)')
+        self._declare('turn_strike_min_match', 0.35, 'Sert donus adimlari sonrasi en az uyum')
         self._declare('teleop_hold_s', 2.0, 'Son kol komutundan sonra MANUAL kalma suresi [s]')
         self._declare('manual_resume_delay_s', 3.0,
                       'Kol susunca askidaki gorevin surmesi icin bekleme [s]')
@@ -429,6 +462,7 @@ class ManagerNode(Node):
         self._declare('relocalize_min_gain', 0.1, 'Bulunan poz uyumu bu kadar artirmali')
         self._declare('relocalize_back_range_m', 6.0,
                       'Yakin arama yetmezse yon boyunca geriye aranan mesafe [m]; 0 kapali')
+        self._declare('relocalize_forward_range_m', 0.0, 'Geri aramada ileriye de bakilan [m]')
         self._declare('relocalize_back_step_m', 0.1, 'Geri aramanin konum adimi [m]')
         self._declare('relocalize_xy_std', 0.1, 'Bulunan pozun xy belirsizligi [m]')
         self._declare('relocalize_yaw_std', 0.05, 'Bulunan pozun yaw belirsizligi [rad]')
@@ -556,6 +590,8 @@ class ManagerNode(Node):
         self._declare('field_wide_enter_omega', 0.10, 'Genis moda giriste en buyuk donus [rad/s]')
         self._declare('field_wide_exit_omega', 0.20, 'Genis moddan cikis donus hizi [rad/s]')
         self._declare('field_wide_enter_delay_s', 1.0, 'Genis moda giris icin kesintisiz sure [s]')
+        self._declare('field_wide_approach_speed', 0.0,
+                      'Hizli bolgede duz surus: normal alan tavani [m/s]; 0 = kapali')
         self._declare('field_refresh_s', 1.0, 'Pivot istegini PLC surucusune yenileme araligi [s]')
         self._declare('buzzer_topic', '/plc/buzzer', 'plc_driver siren konusu')
         for mode in Mode:
@@ -695,6 +731,7 @@ class ManagerNode(Node):
         self.health = HealthSample(
             message.classification, message.r_stall, message.r_yaw, message.r_slip,
             message.v_ref_valid, self.wheel_twist[0])
+        self._check_pivot_slip(message.r_yaw)
         if self.task.is_active or self.operator.is_busy:
             self.health_log.write((
                 f'{time.time():.3f}', self.task.state.name, message.classification,
@@ -702,6 +739,29 @@ class ManagerNode(Node):
                 f'{message.g_stall:.3f}', f'{message.g_yaw:.3f}', f'{message.g_slip:.3f}',
                 int(message.v_ref_valid), f'{self.wheel_twist[0]:.3f}',
                 f'{self.wheel_twist[1]:.3f}'))
+
+    def _check_pivot_slip(self, r_yaw: float) -> None:
+        """Yerinde donuste (surus ya da donus kurtarmasi) teker patinajini goreve bildirir.
+
+        Args:
+            r_yaw: Teker - jiroskop donme hizi farki [rad/s] (motion_health).
+        """
+        is_turning_task = self.task.state is TaskState.FOLLOW or (
+            self.task.state is TaskState.RECOVER
+            and int(self.task.recover_reason) == Recover.Goal.REASON_BOXED_IN)
+        if not is_turning_task:
+            self.pivot_slip.reset()
+            return
+        linear, angular = self.wheel_twist
+        if not self.pivot_slip.step(time.monotonic(), linear, angular, angular - r_yaw):
+            return
+        text = (f'yerinde donus patinaji: tekerler {math.degrees(self.pivot_slip.wheel_rad):.0f}, '
+                f'jiroskop {math.degrees(self.pivot_slip.gyro_rad):.0f} derece (son pencere)')
+        self.get_logger().warning(text)
+        self.operator.decide('recovery', text)
+        if self._value('stuck_action_enabled'):
+            self.confirmed_stuck_class = CLASS_SLIP_BOTH
+            self.dispatch(Event.PIVOT_SLIP)
 
     def on_amcl_pose(self, message: PoseWithCovarianceStamped) -> None:
         """Poz kovaryansindan lokalizasyonun oturup oturmadigini cikarir; oturmus pozu kaydeder.
@@ -886,9 +946,21 @@ class ManagerNode(Node):
             self.get_logger().warning(
                 f'hedef reddedildi: operator eylemi suruyor ({self.operator.action_name})')
             return False
+        if (self._value('goal_check_enabled') and not from_elevator
+                and controller_id == self._value('controller_id') and self.matcher is not None):
+            x_m, y_m = pose.pose.position.x, pose.pose.position.y
+            if (not self.matcher.can_stand_at(x_m, y_m)
+                    or self.recovery_flow.goal_in_keepout(
+                        x_m, y_m, self._value('goal_keepout_radius_m'))):
+                text = (f'hedef reddedildi: x={x_m:.2f} y={y_m:.2f} duvara cok yakin, bos alanda '
+                        'degil ya da yasak bolgede')
+                self.get_logger().warning(text)
+                self.operator.decide('task', text)
+                return False
         self.controller_id, self.goal_checker_id = controller_id, goal_checker_id
         self.goal, self.target_goal, self.gate_route = pose, pose, None
         self.recovery_flow.poses.clear()
+        self.stall_watch.reset()
         self.dispatch(Event.GOAL)
         return True
 
@@ -903,6 +975,9 @@ class ManagerNode(Node):
         Returns:
             Planlama yapilacaksa True; gorev makinesine baska olay verildiyse False.
         """
+        if self.task.is_via:
+            self.goal, self.gate_route, self.task.gate_pending = self.via_goal, None, False
+            return True
         target = self.target_goal
         if target is None or self.controller_id != self._value('controller_id'):
             return True
@@ -1253,6 +1328,14 @@ class ManagerNode(Node):
                 allow_backtrack=not self.task.backtrack_used)
             if self.task.is_last_chance:
                 goal.primitive = Recover.Result.PRIMITIVE_R4_ROCK
+            if goal.reason == Recover.Goal.REASON_STUCK:
+                goal.turn_direction = self.recovery_flow.freer_side()   # R6'nin uzun darbesi
+            if self.task.config.turn_strike and goal.reason == Recover.Goal.REASON_BOXED_IN:
+                goal.turn_direction = self.recovery_flow.freer_side()
+                # Donus olmazsa merdiven patinaj sinifiyla (R4) calisir.
+                self.confirmed_stuck_class = CLASS_SLIP_BOTH
+            if goal.reason == Recover.Goal.REASON_STRAIGHT_STRIKE:
+                goal.front_limit_m = float(self.recovery_flow.front_limit_m())
         reason = REASON_NAMES.get(
             int(self.task.recover_reason), str(int(self.task.recover_reason)))
         detail = reason_text(reason, self.task.is_path_blocked, self.task.is_last_chance)
@@ -1944,11 +2027,15 @@ class ManagerNode(Node):
         if measurement is None:
             # Olculemedi (harita, tarama, AMCL ya da durgunluk yok): kanit yokken gorev
             # durdurulmaz.
+            if self.task.is_strike_check:
+                self.get_logger().error('konum kontrolu yapilamadi: sert donus surdurulmuyor')
+                self.dispatch(Event.LOC_LOST)
+                return
             self.get_logger().warning('konum kontrolu yapilamadi; yeniden plana geciliyor')
             self.dispatch(Event.LOC_OK)
             return
         ratio, _, estimate = measurement
-        is_good = (ratio >= self._value('loc_min_match')
+        is_good = (ratio >= self._loc_min_match()
                    and self.matcher.can_stand_at(*estimate[:2]))
         if refine if is_good else search:
             self._start_search(measurement)
@@ -1963,7 +2050,7 @@ class ManagerNode(Node):
             estimate: Tahmin pozu (x, y, yaw).
         """
         is_possible = self.matcher.can_stand_at(*estimate[:2])
-        if is_possible and ratio >= self._value('loc_min_match'):
+        if is_possible and ratio >= self._loc_min_match():
             self.get_logger().info(f'konum kontrolu: uyum %{ratio * 100:.0f}, dogru')
             self.operator.decide('recovery', f'konum kontrolu: uyum %{ratio * 100:.0f}, dogru')
             self.dispatch(Event.LOC_OK)
@@ -1991,10 +2078,15 @@ class ManagerNode(Node):
                                      scan.range_min, scan.range_max, self.lidar_mount)
         return self.matcher.match_ratio(points, *estimate), points, estimate
 
+    def _loc_min_match(self) -> float:
+        """Konum dogru sayilan en az uyum; sert donus adimlari arasinda daha sikidir."""
+        return self._value(
+            'turn_strike_min_match' if self.task.is_strike_check else 'loc_min_match')
+
     def _search_rules(self) -> SearchRules:
         """Bulunan pozun kabul kosullarini parametrelerden okur."""
         return SearchRules(
-            self._value('loc_min_match'), self._value('relocalize_jump_m'),
+            self._loc_min_match(), self._value('relocalize_jump_m'),
             self._value('relocalize_jump_min_match'), self._value('relocalize_min_gain'))
 
     def _start_search(self, measurement: tuple) -> None:
@@ -2004,7 +2096,7 @@ class ManagerNode(Node):
             measurement: _measure_match ciktisi.
         """
         ratio, points, estimate = measurement
-        is_wrong = (ratio < self._value('loc_min_match')
+        is_wrong = (ratio < self._loc_min_match()
                     or not self.matcher.can_stand_at(*estimate[:2]))
         # Patinajda teker odometrisi ileri kacar: yakin cevrede bulunamazsa geride aranir.
         windows = [self.search_window]
@@ -2297,6 +2389,7 @@ class ManagerNode(Node):
         self._step_localization_check(now_s)
         self.recovery_flow.step(now_s)
         self._record_pose(now_s)
+        self._step_via(now_s)
         self._step_detour(now_s)
         monitor_fresh = now_s - self.monitor_seen_s < self._value('monitor_state_timeout_s')
         is_stopped = monitor_fresh and self.monitor_state == MonitorState.STATE_STOPPED
@@ -2323,6 +2416,43 @@ class ManagerNode(Node):
             self.dispatch(Event.LOCALIZED)
         self.dispatch(Event.TICK)
 
+    def _step_via(self, now_s: float) -> None:
+        """Gorev ayni bolgede kaldiysa hedeften uzaklastiran bir ara nokta ister.
+
+        Args:
+            now_s: Tekduze saat [s].
+        """
+        idle = (TaskState.NONE, TaskState.DONE, TaskState.FAILED, TaskState.SUSPENDED)
+        position = self._robot_xy()
+        if (self.task.state in idle or self.task.is_held or self.elevator.task.is_active
+                or self.target_goal is None or position is None
+                or self.controller_id != self._value('controller_id')):
+            self.stall_watch.reset()
+            return
+        if self.task.state not in (TaskState.FOLLOW, TaskState.BLOCKED, TaskState.RETRY):
+            return
+        if not self.stall_watch.step(now_s, position) or self.matcher is None:
+            return
+        target = self.target_goal.pose.position
+        if math.dist(position, (target.x, target.y)) < self._value('via_goal_exclude_m'):
+            return
+        point = self.recovery_flow.waypoint(position, (target.x, target.y), self.task.via_count)
+        if point is None:
+            self.get_logger().warning('ayni bolgede kalindi: uygun ara nokta yok')
+            return
+        pose = PoseStamped()
+        pose.header.frame_id = self.target_goal.header.frame_id
+        pose.header.stamp = self.get_clock().now().to_msg()
+        pose.pose.position.x, pose.pose.position.y = point
+        yaw_rad = math.atan2(point[1] - position[1], point[0] - position[0])
+        pose.pose.orientation.z = math.sin(yaw_rad / 2.0)
+        pose.pose.orientation.w = math.cos(yaw_rad / 2.0)
+        self.via_goal = pose
+        text = f'ayni bolgede kalindi: ara nokta x={point[0]:.2f} y={point[1]:.2f}'
+        self.get_logger().warning(text)
+        self.operator.decide('task', text)
+        self.dispatch(Event.VIA)
+
     def _record_pose(self, now_s: float) -> None:
         """Surus sirasindaki pozu takilma noktasi aramasi icin saklar.
 
@@ -2334,6 +2464,7 @@ class ManagerNode(Node):
         pose = self.last_amcl_message.pose.pose
         self.recovery_flow.poses.add(
             now_s, (pose.position.x, pose.position.y, yaw_of(pose.orientation)))
+        self.task.note_position(pose.position.x, pose.position.y)
 
     def _confirm_stuck(self, now_s: float, sample: HealthSample) -> None:
         """Takilma onaylanirsa sinifi saklar, gunluge yazar ve (aciksa) goreve bildirir.

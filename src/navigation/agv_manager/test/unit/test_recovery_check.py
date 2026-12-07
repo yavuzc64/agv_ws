@@ -17,7 +17,7 @@
 import math
 
 from agv_manager.core.recovery_check import (
-    find_anchor, heading_to_path, is_rear_clear, PoseBuffer, verify_escape)
+    find_anchor, freer_side, heading_to_path, is_rear_clear, PoseBuffer, verify_escape)
 from agv_manager.core.scan_match import OccupancyMatcher, SearchWindow
 import numpy as np
 
@@ -110,3 +110,16 @@ def test_heading_points_along_path_and_is_limited() -> None:
     assert heading_to_path(path, (0.0, 0.0, 0.0), 1.0, 0.2) == 0.2
     assert heading_to_path(path, (0.0, 0.0, math.pi), 1.0, 0.6) == 0.0
     assert heading_to_path([], (0.0, 0.0, 0.0), 1.0, 0.6) == 0.0
+
+
+def test_freer_side_prefers_the_open_side() -> None:
+    """Solu duvar olan robot icin sag taraf secilir; keepout da engel sayilir."""
+    grid = np.zeros((100, 100), dtype=np.int8)
+    grid[60:, :] = 100
+    wall = OccupancyMatcher(grid.ravel(), 100, 100, 0.1, 0.0, 0.0, 0.0, 0.0)
+    assert freer_side(wall, (5.0, 5.0, 0.0)) == -1
+    assert freer_side(wall, (5.0, 5.0, math.pi)) == 1
+    open_map = OccupancyMatcher(
+        np.zeros(10000, dtype=np.int8), 100, 100, 0.1, 0.0, 0.0, 0.0, 0.0)
+    assert freer_side(open_map, (5.0, 5.0, 0.0)) == 0
+    assert freer_side(open_map, (5.0, 5.0, 0.0), wall) == -1

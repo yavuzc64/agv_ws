@@ -36,6 +36,7 @@ PRIMITIVES = {
 }
 
 REASON_TEXT = {
+    'STRIKE_EXIT': 'sert donus: konum onaylandi, duz hamle',
     'STUCK': 'takilma kurtarmasi: takilma noktasi olculuyor, sonra manevra',
     'BOXED_IN': ('kose kilidi (yerel planlayici iki engel arasinda donus salinimi bildirdi): '
                  'yerinde donus, sonra yer varsa duz cikis'),

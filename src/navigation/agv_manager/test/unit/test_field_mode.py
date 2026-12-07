@@ -217,3 +217,19 @@ def test_force_pivot_is_ignored_when_plc_unverifiable() -> None:
     controller = FieldModeController(CONFIG)
     decision = controller.step(0.0, make_inputs(plc_state='fault:x', force_pivot=True))
     assert decision.requested is FieldMode.NORMAL
+
+
+def test_fast_zone_approach_cap_then_wide() -> None:
+    """Hizli bolgede duz surus: normal alanda 0.8, onaydan sonra genis; yavaslayinca normal."""
+    controller = FieldModeController(FieldModeConfig(
+        normal_speed_mps=0.6, wide_speed_mps=1.0, wide_approach_speed_mps=0.8,
+        wide_enter_speed_mps=0.78, wide_exit_speed_mps=0.6, wide_enter_delay_s=1.0))
+    assert controller.step(0.0, make_inputs(wide=True, speed=0.6)).linear_cap_mps == 0.8
+    assert controller.step(0.5, make_inputs(wide=True, speed=0.8)).linear_cap_mps == 0.8
+    decision = controller.step(1.6, make_inputs(wide=True, speed=0.8))
+    assert decision.requested is FieldMode.WIDE and decision.linear_cap_mps == 0.8
+    decision = controller.step(2.8, make_inputs('wide', wide=True, speed=0.8))
+    assert decision.linear_cap_mps == 1.0
+    decision = controller.step(3.0, make_inputs('wide', wide=True, speed=0.55))
+    assert decision.requested is FieldMode.NORMAL and decision.linear_cap_mps == 0.6
+    assert controller.step(4.0, make_inputs(speed=0.5, wide=True, omega=0.3)).linear_cap_mps == 0.6

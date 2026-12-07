@@ -61,12 +61,14 @@ class FieldModeConfig:
         pivot_max_s: Pivot modunun en uzun suresi; dolarsa normale donulur [s].
         speed_tolerance_mps: Alan kuculmeden once hizin normal tavanin ne kadar ustunde
             olabilecegi [m/s].
-        wide_enter_speed_mps: Genis moda girmek icin en az dogrusal hiz [m/s]; normal tavandan
-            kucuk olmali (normal modda hiz tavani asilamaz).
+        wide_enter_speed_mps: Genis moda girmek icin en az dogrusal hiz [m/s]; normal modda
+            gecerli tavandan kucuk olmali, yoksa genis mod hic acilmaz.
         wide_exit_speed_mps: Genis moddan cikilan dogrusal hiz [m/s].
         wide_enter_omega_rad_s: Genis moda girerken en buyuk donus hizi [rad/s].
         wide_exit_omega_rad_s: Genis moddan cikilan donus hizi [rad/s].
         wide_enter_delay_s: Giris kosullari bu kadar kesintisiz saglanmali [s].
+        wide_approach_speed_mps: Hizli bolgede duz giderken normal alandaki tavan [m/s];
+            0 = normal tavan.
     """
 
     normal_speed_mps: float = 0.40
@@ -81,6 +83,7 @@ class FieldModeConfig:
     wide_enter_omega_rad_s: float = 0.10
     wide_exit_omega_rad_s: float = 0.20
     wide_enter_delay_s: float = 1.0
+    wide_approach_speed_mps: float = 0.0
 
 
 @dataclass
@@ -141,6 +144,7 @@ class FieldModeController:
         self._pivot_started_s = float('-inf')
         self._pivot_locked = False
         self._wide_wanted = False
+        self._is_approaching = False
         self._fast_since_s: Optional[float] = None
 
     def step(self, now_s: float, inputs: FieldInputs) -> FieldDecision:
@@ -166,7 +170,27 @@ class FieldModeController:
         if desired is not self.requested or reason != self.reason:
             self.reason = reason
         self.requested = desired
+        self._is_approaching = self._can_approach(inputs)
         return FieldDecision(self.requested, self.confirmed, self._linear_cap(), self.reason)
+
+    def _can_approach(self, inputs: FieldInputs) -> bool:
+        """Hizli bolgede duz surus: normal alanda genis moda giris hizina cikilabilir mi.
+
+        PLC gecisi surerken de True kalir; yoksa tavan duser ve genis mod geri kapanir.
+
+        Args:
+            inputs: Bu adimin girdileri.
+
+        Returns:
+            Yaklasma tavani gecerliyse True.
+        """
+        config = self.config
+        is_wide_coming = self.requested is FieldMode.WIDE and self._wide_wanted
+        max_omega = (config.wide_exit_omega_rad_s if is_wide_coming
+                     else config.wide_enter_omega_rad_s)
+        return (config.wide_enabled and inputs.wants_wide
+                and (is_wide_coming or self.requested is FieldMode.NORMAL)
+                and abs(inputs.angular_speed_rad_s) <= max_omega)
 
     def _update_confirmed(self, plc_state: str) -> None:
         """PLC durumundan onayli modu gunceller; gecis suruyorken eski deger korunur.
@@ -280,7 +304,11 @@ class FieldModeController:
         """
         if self.requested is not FieldMode.WIDE or desired is FieldMode.WIDE:
             return desired, reason
-        limit = self.config.normal_speed_mps + self.config.speed_tolerance_mps
+        limit = self.config.normal_speed_mps
+        if self.config.wide_approach_speed_mps > 0.0:
+            # Normal alanda bu hiza kadar zaten cikiliyor: cikis esiginde normale donulur.
+            limit = max(limit, self.config.wide_exit_speed_mps)
+        limit += self.config.speed_tolerance_mps
         if inputs.linear_speed_mps > limit:
             return FieldMode.WIDE, 'alan kuculmeden once yavaslama bekleniyor'
         return desired, reason
@@ -300,6 +328,8 @@ class FieldModeController:
         if (self.confirmed is FieldMode.WIDE and self._wide_wanted
                 and self.requested is FieldMode.WIDE and self.config.wide_enabled):
             return self.config.wide_speed_mps
+        if self.confirmed is FieldMode.NORMAL and self._is_approaching:
+            return max(self.config.normal_speed_mps, self.config.wide_approach_speed_mps)
         return self.config.normal_speed_mps
 
 

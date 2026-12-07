@@ -20,6 +20,7 @@ her gecis ROS olmadan denenebilir.
 
 from dataclasses import dataclass
 from enum import Enum, IntEnum
+import math
 from typing import List, Optional
 
 
@@ -52,6 +53,7 @@ class Event(Enum):
     MONITOR_STOPPED = 'monitor_stopped'
     MONITOR_CLEAR = 'monitor_clear'
     STUCK_DETECTED = 'stuck_detected'
+    PIVOT_SLIP = 'pivot_slip'        # yerinde donuste teker donuyor, jiroskop donmuyor
     PATH_BLOCKED = 'path_blocked'    # controller ilerleyemedigi icin hata verdi (sagliksiz durum)
     BOXED_IN = 'boxed_in'
     RECOVER_OK = 'recover_ok'
@@ -68,6 +70,7 @@ class Event(Enum):
     LOC_OK = 'loc_ok'          # durgun konum kontrolu: oturuyor (ya da olculemedi)
     DETOUR_OK = 'detour_ok'          # dolasma yolu bulundu ve kabul edildi (dugum yolu sakladi)
     DETOUR_FAILED = 'detour_failed'  # yol yok, cok uzun ya da dolasma yapilamaz
+    VIA = 'via'                      # ayni bolgede kalindi: once ara noktaya
     GATE_START = 'gate_start'        # robot zaten gecit girisinde: planlamadan gecit manevrasi
     GATE_OK = 'gate_ok'              # gecit manevrasi B'ye vardi (hedef asil hedefe cevrildi)
     GATE_FAILED = 'gate_failed'      # gecit manevrasi basarisiz ya da iptal
@@ -104,6 +107,7 @@ class RecoverReason(IntEnum):
     BOXED_IN = 1
     RELOCALIZE = 2
     GATE_EXIT = 4    # gecit icinde sorun: eksen boyunca kontrollu cikis (agv_recovery)
+    STRIKE_EXIT = 5  # sert donusten sonra konum onayiyla duz hamle
 
 
 ACTIVE_STATES = (TaskState.PLAN, TaskState.FOLLOW, TaskState.BLOCKED, TaskState.RETRY,
@@ -150,6 +154,9 @@ class TaskConfig:
     retry_delay_s: float = 2.0
     settle_timeout_s: float = 20.0
     recovery_available: bool = False
+    max_via: int = 2                 # bir hedefte en fazla ara nokta; sonra yardim
+    recovery_reset_distance_m: float = 0.0  # ilerleyince sayac sifirlama; 0 = kapali
+    turn_strike: bool = False      # sert sallanarak donus: konum onayli iki adim, olmazsa R4
     max_turnarounds: int = 2
     suspend_max_s: float = 600.0
     check_localization: bool = False
@@ -209,6 +216,12 @@ class NavTaskFsm:
         self.is_arrival_check = False
         self.arrival_checks = 0
         self.is_last_chance = False    # basarisiz merdivenden sonraki ek R4 suruyor
+        self.is_strike_check = False   # sert donus adimi sonrasi siki konum kontrolu
+        self.is_strike_exit_due = False  # kontrol gecince duz hamle istenecek
+        self._counted: tuple = ()      # son gorulen kurtarma sayaclari
+        self.is_via = False            # suren surus ara noktaya
+        self.via_count = 0
+        self._counted_at: tuple = (0.0, 0.0)  # sayaclar son degistiginde konum
         self.message = ''
         self.is_held = False
         self._entered_s = 0.0
@@ -232,6 +245,8 @@ class NavTaskFsm:
             return self._on_goal(now_s)
         if event is Event.GATE_START:
             return self._on_gate_start(now_s)
+        if event is Event.VIA:
+            return self._on_via(now_s)
         if event is Event.CANCEL:
             return self._on_cancel(now_s)
         if event is Event.SUSPEND:
@@ -306,8 +321,50 @@ class NavTaskFsm:
         self._enter(TaskState.PLAN, now_s, 'yeni hedef')
         return actions + [Action.REQUEST_PLAN]
 
+    def note_position(self, x_m: float, y_m: float) -> None:
+        """Son kurtarmadan beri yeterince ilerlendiyse kurtarma sayaclarini sifirlar.
+
+        Args:
+            x_m: Robot x [m] (map).
+            y_m: Robot y [m] (map).
+        """
+        if self.config.recovery_reset_distance_m <= 0.0:
+            return
+        counters = (self.turnaround_count, self.stuck_recovery_count, self.relocalize_count,
+                    self.detour_count, self.gate_exit_count)
+        if counters != self._counted:
+            self._counted, self._counted_at = counters, (x_m, y_m)
+            return
+        moved_m = math.dist(self._counted_at, (x_m, y_m))
+        if any(counters) and moved_m >= self.config.recovery_reset_distance_m:
+            self.turnaround_count = self.stuck_recovery_count = self.relocalize_count = 0
+            self.detour_count = self.gate_exit_count = 0
+
+    def _on_via(self, now_s: float) -> List[Action]:
+        """Ayni bolgede kalindi: suren surusu birakip ara noktaya planlar.
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler; manevra ya da varis denetimi surerken bos.
+        """
+        drivable = (TaskState.FOLLOW, TaskState.BLOCKED, TaskState.RETRY)
+        if self.state not in drivable or self.is_arrival_check or self.is_held:
+            return []
+        if self.via_count >= self.config.max_via:
+            return [Action.CANCEL_FOLLOW] + self._fail(
+                now_s, 'ayni bolgede kalindi: ara nokta siniri asildi', needs_help=True)
+        self.via_count += 1
+        self.is_via = True
+        self.gate_pending = False
+        self._enter(TaskState.PLAN, now_s, f'ayni bolgede kalindi: ara nokta {self.via_count}')
+        return [Action.CANCEL_FOLLOW, Action.REQUEST_PLAN]
+
     def _reset_counters(self) -> None:
         """Yeni hedef icin sayaclari sifirlar."""
+        self.is_via = False
+        self.via_count = 0
         self.retry_count = 0
         self.turnaround_count = 0
         self.relocalize_count = 0
@@ -344,6 +401,10 @@ class NavTaskFsm:
         Returns:
             Eylemler.
         """
+        if self.is_via:
+            self.is_via = False
+            self._enter(TaskState.PLAN, now_s, 'ara noktaya ulasildi, hedefe plan')
+            return [Action.REQUEST_PLAN]
         if self.gate_pending:
             self.gate_pending = False
             self._enter(TaskState.GATE, now_s, 'gecit girisine ulasildi, gecit manevrasi')
@@ -531,6 +592,7 @@ class NavTaskFsm:
         if self.retry_count > self.config.max_retries:
             return self._fail(now_s, f'{message}; yeniden plan siniri asildi', needs_help)
         self._enter(TaskState.RETRY, now_s, message)
+        self.is_strike_check = False
         self.is_localization_checked = not self.config.check_localization
         if not self.is_localization_checked:
             self.is_check_pending = False
@@ -549,6 +611,7 @@ class NavTaskFsm:
             Konum kontrolu istegi.
         """
         self.is_check_pending = False
+        self.is_strike_check = False
         self._enter(TaskState.RETRY, now_s, message)
         self.is_localization_checked = False
         return [action]
@@ -608,7 +671,10 @@ class NavTaskFsm:
             self.is_detour_requested = False
             self._enter(TaskState.BLOCKED, now_s, 'engel: monitor durdurdu')
             return []
-        if event is Event.STUCK_DETECTED:
+        if (event is Event.PIVOT_SLIP and self.config.turn_strike
+                and self.turnaround_count < self.config.max_turnarounds):
+            return self._on_boxed_in(now_s)
+        if event in (Event.STUCK_DETECTED, Event.PIVOT_SLIP):
             return self._on_stuck(now_s)
         if event is Event.BOXED_IN:
             return self._on_boxed_in(now_s)
@@ -835,7 +901,11 @@ class NavTaskFsm:
             return self._on_arrival(event, now_s)
         if event is Event.LOC_OK:
             self.is_localization_checked = True
+            if self.is_strike_check and self.is_strike_exit_due:
+                return self._start_strike_exit(now_s)
         if event is Event.LOC_LOST:
+            if self.is_strike_check:
+                return self._fail(now_s, 'sert donus sonrasi konum dogrulanamadi', needs_help=True)
             return self._on_loc_lost(now_s)
         is_delay_over = now_s - self._entered_s >= self.config.retry_delay_s
         if event is Event.TICK and is_delay_over and self.is_localization_checked:
@@ -879,6 +949,13 @@ class NavTaskFsm:
         Returns:
             Eylemler.
         """
+        if self.config.turn_strike:
+            actions = self._in_strike(event, now_s)
+            if actions is not None:
+                return actions
+        if event is Event.PIVOT_SLIP and self.recover_reason is RecoverReason.BOXED_IN:
+            # Donus kurtarmasi teker patinajinda: birak, takilma kurtarmasina gec.
+            return [Action.CANCEL_RECOVERY] + self._on_stuck(now_s)
         is_wheel_recovery = (self.recover_reason is RecoverReason.STUCK
                              and not self.is_path_blocked)
         if is_wheel_recovery and event in (Event.RECOVER_OK, Event.RECOVER_FAILED):
@@ -907,6 +984,52 @@ class NavTaskFsm:
             return [Action.SET_PROFILE_NAV] + self._fail(
                 now_s, 'kurtarma basarisiz', needs_help=True)
         return []
+
+    def _in_strike(self, event: Event, now_s: float) -> Optional[List[Action]]:
+        """Sert donus adimlari: donus, konum onayi, duz hamle, konum onayi, yeniden plan.
+
+        Args:
+            event: Gelen olay.
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler; olay sert donusle ilgili degilse None.
+        """
+        is_turn = self.recover_reason is RecoverReason.BOXED_IN
+        is_exit = self.recover_reason is RecoverReason.STRIKE_EXIT
+        if is_turn and event is Event.PIVOT_SLIP:
+            return []  # vuruslarda patinaj beklenir; manevra kendi sonucunu verir
+        if is_turn and event is Event.RECOVER_FAILED:
+            return [Action.SET_PROFILE_NAV] + self._on_stuck(now_s)
+        if not ((is_turn and event is Event.RECOVER_OK)
+                or (is_exit and event in (Event.RECOVER_OK, Event.RECOVER_FAILED))):
+            return None
+        if not self.config.check_localization:
+            if is_turn:
+                return self._start_strike_exit(now_s)
+            self._enter(TaskState.PLAN, now_s, 'sert donus tamam, yeniden plan')
+            return [Action.SET_PROFILE_NAV, Action.REQUEST_PLAN]
+        actions = self._pause_for_check(
+            now_s, 'sert donus: konum onaylaniyor', Action.REFINE_LOCALIZATION)
+        self.is_strike_check = True
+        self.is_strike_exit_due = is_turn
+        self.is_check_pending = is_exit and self.config.post_recovery_check_s > 0.0
+        return [Action.SET_PROFILE_NAV] + actions
+
+    def _start_strike_exit(self, now_s: float) -> List[Action]:
+        """Konum onaylandi: sert duz hamleyi ister.
+
+        Args:
+            now_s: Tekduze saat [s].
+
+        Returns:
+            Eylemler.
+        """
+        self.is_strike_check = False
+        self.is_strike_exit_due = False
+        self.recover_reason = RecoverReason.STRIKE_EXIT
+        self._enter(TaskState.RECOVER, now_s, 'sert donus: duz hamle')
+        return [Action.SET_PROFILE_RECOVERY, Action.START_RECOVERY]
 
     def _renew_goal(self, now_s: float) -> List[Action]:
         """Son R4'ten sonra sonucu ne olursa olsun hedefe yeniden planlar.

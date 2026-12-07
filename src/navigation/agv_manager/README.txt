@@ -14,7 +14,7 @@ EN ÇOK KULLANILAN ÇALIŞTIRMA KONFİGÜRASYONU
     export ROS_DOMAIN_ID=42; cd ~/agv_ws; source /opt/ros/jazzy/setup.bash; source install/setup.bash
     ros2 launch bringup autonomy.launch.py
   Laptopta: ros2 launch bringup remote_viewer.launch.py view:=customnav
-  MOTOR SÜRER: hız tavanı 0.40 m/s, rota boş, e-stop elde. Kol her zaman önce gelir: R1 ile
+  MOTOR SÜRER: hız tavanı 0.60 m/s (geniş alanda 1.00), rota boş, e-stop elde. Kol her zaman önce gelir: R1 ile
     silahlanınca görev askıya alınır, Options ile bırakınca 3 s sonra hedefe devam edilir.
   Açılış: kayıtlı poz yoksa RViz 2D Pose Estimate; hedef: RViz 2D Goal Pose.
   Askıdaki hedefi bırakma: ros2 service call /agv_manager/cancel std_srvs/srv/Trigger
@@ -28,6 +28,13 @@ ARAYÜZ
   navigate_to_pose           action sunucusu; /goal_pose ve /agv_manager/elevator_goal konuları
   /plc/light, /plc/buzzer    mod başına ışık; buzzer yalnız geri gidiş öncesi 3 s (ARAYUZ.md)
   Parametreler ve gerekçeleri config/manager.yaml'da.
+
+Takılma davranışları (manager.yaml; sahada denenmedi, deneme: docs/Faz1Saha.md):
+  pivot_slip_*          yerinde dönüşte teker patinajı algısı
+  turn_strike_*         sert dönüş, konum onayı (uyum eşiği), düz hamle; olmazsa R4
+  via_*, max_via        aynı bölgede kalan göreve ara nokta (core/waypoint_escape.py)
+  goal_check_enabled    duvar dibi ve yasak bölge hedefi reddedilir
+  recovery_reset_distance_m  ilerleyince kurtarma sayaçları sıfırlanır
 
 YAPI (agv_manager/)
   core/  supervisor (gruplar), nav_task_fsm (görev), system_fsm (mod), motor_power (e-stop),

@@ -182,6 +182,68 @@ def heading_to_path(path: Sequence[Tuple[float, float]], pose: Pose, lookahead_m
     return max(-max_offset_rad, min(max_offset_rad, offset))
 
 
+def freer_side(matcher: OccupancyMatcher, pose: Pose,
+               keepout: Optional[OccupancyMatcher] = None, range_m: float = 3.0) -> int:
+    """Robotun iki yanindan haritaya gore hangisinin daha bos oldugunu dondurur.
+
+    Her yanda 30-150 derece arasindaki isinlarin dolu ya da yasak hucreye kadarki boylari toplanir.
+
+    Args:
+        matcher: Harita eslestiricisi; bos olmayan hucre engeldir.
+        pose: Robot pozu.
+        keepout: Yasak bolge maskesi; dolu hucre engeldir.
+        range_m: En uzun isin [m].
+
+    Returns:
+        +1 sol, -1 sag; esitse 0.
+    """
+    x_m, y_m, yaw_rad = pose
+    radii = np.arange(matcher.resolution_m, range_m + 1e-9, matcher.resolution_m / 2.0)
+    totals = []
+    for side in (1.0, -1.0):
+        total_m = 0.0
+        for degrees in range(30, 151, 15):
+            angle = yaw_rad + side * math.radians(degrees)
+            world_x = x_m + radii * math.cos(angle)
+            world_y = y_m + radii * math.sin(angle)
+            blocked = ~matcher.is_free(world_x, world_y)
+            if keepout is not None:
+                blocked |= keepout.is_occupied(world_x, world_y)
+            total_m += float(radii[np.argmax(blocked)]) if blocked.any() else range_m
+        totals.append(total_m)
+    left_m, right_m = totals
+    if abs(left_m - right_m) < matcher.resolution_m:
+        return 0
+    return 1 if left_m > right_m else -1
+
+
+def front_keepout_m(keepout: OccupancyMatcher, pose: Pose, body_length_m: float,
+                    body_width_m: float, range_m: float = 2.0) -> float:
+    """Govdenin on kenarindan ilk yasak hucreye kadar olan uzakligi dondurur.
+
+    Args:
+        keepout: Yasak bolge maskesi.
+        pose: Robot pozu.
+        body_length_m: Govde boyu [m].
+        body_width_m: Govde eni [m].
+        range_m: Bakilan en uzak mesafe [m].
+
+    Returns:
+        Uzaklik [m]; menzilde yasak hucre yoksa ya da robot merkezi zaten yasaktaysa -1.
+    """
+    x_m, y_m, yaw_rad = pose
+    if keepout.is_occupied(np.array([x_m]), np.array([y_m]))[0]:
+        return -1.0
+    step_m = keepout.resolution_m / 2.0
+    side = np.arange(-body_width_m / 2.0, body_width_m / 2.0 + 1e-9, step_m)
+    c, s = math.cos(yaw_rad), math.sin(yaw_rad)
+    for ahead_m in np.arange(0.0, range_m + 1e-9, step_m):
+        along = body_length_m / 2.0 + ahead_m
+        if keepout.is_occupied(x_m + c * along - s * side, y_m + s * along + c * side).any():
+            return float(ahead_m)
+    return -1.0
+
+
 def is_rear_clear(matcher: OccupancyMatcher, pose: Pose, body_length_m: float,
                   body_width_m: float, distance_m: float,
                   keepout: Optional[OccupancyMatcher] = None) -> bool:
