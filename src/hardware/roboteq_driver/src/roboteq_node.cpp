@@ -245,7 +245,16 @@ private:
       const double decel = rd::boostedRamp(
         lin_decel_, ramp_request_, age, ramp_override_timeout_, ramp_override_max_);
       cur_v_ = rd::rampToward(cur_v_, tv, dt, accel, decel);
-      cur_w_ = rd::rampToward(cur_w_, tw, dt, ang_accel_, ang_decel_);
+      // The temporary ramp is a wheel acceleration; in rad/s^2 that is 2 / track times as much.
+      const double per_m = 2.0 / geom_.track_width;
+      cur_w_ = rd::rampToward(
+        cur_w_, tw, dt,
+        rd::boostedRamp(
+          ang_accel_, ramp_request_ * per_m, age, ramp_override_timeout_,
+          ramp_override_max_ * per_m),
+        rd::boostedRamp(
+          ang_decel_, ramp_request_ * per_m, age, ramp_override_timeout_,
+          ramp_override_max_ * per_m));
       rd::saturateTwist(cur_v_, cur_w_, geom_, max_wheel_rad_s_);
     }
     if (faulted && !fault_logged_) {
