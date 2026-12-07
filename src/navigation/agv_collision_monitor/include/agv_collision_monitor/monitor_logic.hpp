@@ -80,6 +80,12 @@ struct MonitorParams
   ProfileParams recovery;                 /**< Kurtarma profili. */
   /** Kurtarmada ilerlerken (yerinde donus degil) en az on pay [m]; 0 = recovery on payi. */
   double recovery_drive_margin_front_m{0.0};
+  /** Genis alanda ya da hizliyken nav profilinde en az on pay [m]; 0 = kapali. */
+  double fast_margin_front_m{0.0};
+  /** Olculen hiz bunun ustundeyse fast_margin_front'un tamami uygulanir [m/s]. */
+  double fast_speed_mps{0.0};
+  /** On pay bu hizdan fast_speed'e kadar dogrusal buyur [m/s]. */
+  double fast_ramp_start_mps{0.0};
 };
 
 /** Bir kontrol adiminin girdileri. */
@@ -95,6 +101,7 @@ struct MonitorInput
   bool has_field_mode{false};                  /**< Manager'dan alan modu bilgisi geldi mi. */
   FieldMode field_mode{FieldMode::NORMAL};     /**< PLC'nin onayladigi alan modu. */
   double field_linear_cap_mps{0.0};            /**< Moda gore dogrusal hiz tavani [m/s]; 0 = yok. */
+  bool is_wide_field{false};                   /**< Genis alan isteniyor ya da hala acik. */
 };
 
 /** Bir kontrol adiminin sonucu. */

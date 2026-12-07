@@ -115,6 +115,11 @@ void CollisionMonitorNode::declareParameters()
   declareDouble(*this, "cmd_timeout", 0.5, "Komut zaman asimi [s]", 0.05, 5.0);
   declareDouble(
     *this, "recovery_max_linear", 0.0, "recovery profili hiz tavani [m/s]; 0 = yok", 0.0, 3.0);
+  declareDouble(
+    *this, "fast_margin_front", 0.0, "Genis alanda ya da hizliyken on pay [m]; 0 = kapali", 0.0,
+    2.0);
+  declareDouble(*this, "fast_speed", 0.7, "Hizli sayilan olculen hiz [m/s]", 0.0, 2.0);
+  declareDouble(*this, "fast_ramp_start", 0.3, "On payin buyumeye basladigi hiz [m/s]", 0.0, 2.0);
   declareDouble(*this, "recovery_margin_front", 0.05, "recovery profili on pay [m]", 0.0, 2.0);
   declareDouble(
     *this, "recovery_drive_margin_front", 0.35, "recovery profilinde ilerlerken on pay [m]",
@@ -185,6 +190,9 @@ MonitorParams CollisionMonitorNode::readMonitorParams()
     get_parameter("recovery_margin_side").as_double()};
   params.recovery_drive_margin_front_m =
     get_parameter("recovery_drive_margin_front").as_double();
+  params.fast_margin_front_m = get_parameter("fast_margin_front").as_double();
+  params.fast_speed_mps = get_parameter("fast_speed").as_double();
+  params.fast_ramp_start_mps = get_parameter("fast_ramp_start").as_double();
   return params;
 }
 
@@ -238,6 +246,8 @@ void CollisionMonitorNode::createInterfaces()
     [this](agv_nav_msgs::msg::FieldMode::ConstSharedPtr message) {
       field_mode_ = static_cast<FieldMode>(message->confirmed);
       field_linear_cap_mps_ = message->linear_cap;
+      is_wide_field_ = message->confirmed == agv_nav_msgs::msg::FieldMode::MODE_WIDE ||
+      message->requested == agv_nav_msgs::msg::FieldMode::MODE_WIDE;
       has_field_mode_ = true;
     });
   odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
@@ -327,6 +337,7 @@ void CollisionMonitorNode::onTimer()
   input.has_field_mode = has_field_mode_;
   input.field_mode = field_mode_;
   input.field_linear_cap_mps = field_linear_cap_mps_;
+  input.is_wide_field = is_wide_field_;
   publishOutputs(logic_->step(input), reading.fault_reason, current);
   publishFootprint(current);
 }

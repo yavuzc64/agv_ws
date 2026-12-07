@@ -95,6 +95,7 @@ private:
   FieldMode field_mode_{FieldMode::NORMAL};          /**< PLC'nin onayladigi alan modu. */
   double field_linear_cap_mps_{0.0};                 /**< Moda gore hiz tavani [m/s]. */
   bool has_field_mode_{false};                       /**< Alan modu bilgisi geldi mi. */
+  bool is_wide_field_{false};                        /**< Genis alan isteniyor ya da acik. */
   std::string base_frame_;                           /**< Govde cercevesi. */
   double control_period_s_{0.05};                    /**< Kontrol periyodu [s]. */
   double cmd_timeout_s_{0.5};                        /**< Komut zaman asimi [s]. */

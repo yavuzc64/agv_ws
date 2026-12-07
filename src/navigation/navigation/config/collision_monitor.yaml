@@ -19,6 +19,12 @@ agv_collision_monitor:
     # gucu keser ve surucude hata bayragi kalabilir: 30 cm + 5 cm pay.
     margin_front: 0.35            # [m] TAHMIN; PLC alaninin referansi olculunce guncellenir
     margin_rear: 0.05             # [m] TAHMIN
+    # Saha 2026-12-07: genis alan istenmis/acikken PLC engel on kenara ~0.40-0.45 m kala gucu kesti
+    # (4 kesme); monitor 0.35'te durmayi hedefliyordu.
+    fast_margin_front: 0.65       # [m] TAHMIN
+    # On pay fast_ramp_start'ta margin_front, fast_speed'de fast_margin_front; arasi dogrusal.
+    fast_ramp_start: 0.30         # [m/s] TAHMIN
+    fast_speed: 0.70              # [m/s]
     margin_side: 0.05             # [m] 0.90 m kapida yan basina butce 12.5 cm (tasarim 5.2)
     # Fren degerleri gercek kabiliyetten BUYUK verilirse formul iyimser olur. Surucu rampasi
     # (manual_drive linear_decel 2.0, angular_decel 4.0) yarisi alindi; fren mesafesi olculunce guncellenir.

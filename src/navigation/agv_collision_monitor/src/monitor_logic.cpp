@@ -80,7 +80,17 @@ MonitorOutput MonitorLogic::step(const MonitorInput & input)
   // Kurtarmada ilerleme PLC mesafesinden once durdurulur; yerinde donus kucuk payda kalir.
   const ProfileParams & driving =
     input.profile == Profile::RECOVERY ? recovery_drive_ : profile;
-  const ProfileParams & geometry = is_pivot ? params_.recovery : driving;
+  ProfileParams geometry = is_pivot ? params_.recovery : driving;
+  // On pay hizla buyur ve kuculur. Genis PLC alani acikken (normale donmesi ~1 s surer) tam
+  // kalir; yoksa PLC gucu keser.
+  if (!is_pivot && input.profile == Profile::NAV &&
+    params_.fast_margin_front_m > geometry.margin_front_m)
+  {
+    const double span_mps = std::max(params_.fast_speed_mps - params_.fast_ramp_start_mps, 1e-3);
+    const double ratio = input.is_wide_field ? 1.0 : std::clamp(
+      (std::abs(input.measured.linear_mps) - params_.fast_ramp_start_mps) / span_mps, 0.0, 1.0);
+    geometry.margin_front_m += ratio * (params_.fast_margin_front_m - geometry.margin_front_m);
+  }
   // Toplam gecikme: taramanin yasi + islem ve surucu gecikmesi. Tarama ag uzerinden gec
   // geldiginde monitor kendiliginden daha temkinli olur (tasarim 5.4).
   const double reaction_time_s = input.scan_age_s + params_.actuation_delay_s;
