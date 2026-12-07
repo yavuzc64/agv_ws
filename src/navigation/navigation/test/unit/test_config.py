@@ -205,6 +205,8 @@ def test_detour_planner_mirrors_the_main_stack() -> None:
     assert detour_costmap['keepout_inflation'] == main_costmap['keepout_inflation']
     assert detour_costmap['static_layer']['map_topic'] == '/map'
     assert 'ObstacleLayer' in detour_costmap['obstacle_layer']['plugin']
+    # Ters lidarda noktalar z=-0'a duser; katman siniri 0.0 kalirsa engelin bir yani gorulmez.
+    assert detour_costmap['obstacle_layer']['min_obstacle_height'] < 0.0
     assert detour_costmap['footprint_padding'] > 0.0   # monitorun yan payina yer birakir
     main_planner = _parameters(main, 'planner_server')
     detour_planner = detour['detour_planner']['ros__parameters']

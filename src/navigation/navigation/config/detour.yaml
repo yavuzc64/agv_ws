@@ -38,6 +38,9 @@ detour:
           map_subscribe_transient_local: true
         obstacle_layer:
           plugin: "nav2_costmap_2d::ObstacleLayer"
+          # Katmanin kendi siniri (varsayilan 0.0): ters lidarda bir yandaki noktalar z=-0 ile atiliyordu
+          # (saha 2026-12-04 ve 12-07: dolasma yolu engeli gormedi).
+          min_obstacle_height: -2.0
           observation_sources: "scan"
           scan:
             topic: "/scan"
