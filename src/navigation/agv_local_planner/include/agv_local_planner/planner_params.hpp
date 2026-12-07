@@ -44,6 +44,7 @@ struct PlannerParams
   double approach_min_mps{0.0};        /**< Hedefe yanasmada taban hiz [m/s]. */
   double search_window_m{0.0};         /**< En yakin nokta arama penceresi [m]. */
   double goal_tolerance_m{0.0};        /**< Hedef denetleyici tolerans vermezse kullanilir [m]. */
+  double goal_enter_margin_m{0.0};     /**< Frenden once tolerans icine girilen pay [m]. */
   double stopped_linear_mps{0.0};      /**< Bunun altindaki hiz durmus sayilir [m/s]. */
   double stopped_angular_rad_s{0.0};   /**< Bunun altindaki donme durmus sayilir [rad/s]. */
   bool use_zone_lookahead{true};       /**< Hiz maskesine ileri bakilsin mi. */

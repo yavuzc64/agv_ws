@@ -196,13 +196,15 @@ geometry_msgs::msg::TwistStamped AgvController::computeVelocityCommands(
     last_command_ = context.measured;
     needs_reset_ = false;
     pivot_flip_count_ = 0;
+    closest_goal_m_ = std::numeric_limits<double>::infinity();
   }
   const bool is_stopped =
     std::abs(context.measured.linear_mps) < params_.stopped_linear_mps &&
     std::abs(context.measured.angular_rad_s) < params_.stopped_angular_rad_s;
   const TrackingState state = fsm_->update(
     {context.heading_error_rad, is_stopped,
-      context.goal_distance_m < readGoalTolerance(goal_checker), control_period_s_});
+      isGoalPositionReached(context.goal_distance_m, readGoalTolerance(goal_checker)),
+      control_period_s_});
   if (fsm_->hasPivotFailed()) {
     throw nav2_core::FailedToMakeProgress("pivot yola hizalanamadi");
   }
@@ -262,6 +264,17 @@ Pose2D AgvController::transformToPlanFrame(const geometry_msgs::msg::PoseStamped
     throw nav2_core::ControllerTFError("robot pozu yol cercevesine cevrilemedi");
   }
   return toPose2D(transformed.pose);
+}
+
+/** Hedefte frene gecilecek kadar yaklasildi mi. */
+bool AgvController::isGoalPositionReached(double distance_m, double tolerance_m)
+{
+  // Tolerans sinirinda durulursa Nav2 konumu onaylamayabiliyor ve hedef donusu cikissiz kaliyor
+  // (saha 2026-12-04): sinirin icine goal_enter_margin kadar girilir. En yakin nokta gecildiyse
+  // beklenmez.
+  closest_goal_m_ = std::min(closest_goal_m_, distance_m);
+  return distance_m < tolerance_m - params_.goal_enter_margin_m ||
+         (distance_m < tolerance_m && distance_m > closest_goal_m_ + 0.01);
 }
 
 /** Hedef xy toleransini hedef denetleyiciden okur; alinamazsa parametreyi kullanir [m]. */

@@ -145,6 +145,8 @@ PlannerParams loadPlannerParams(
     reader.readDouble("search_window", 1.0, "En yakin nokta arama penceresi [m]", 0.1, 10.0);
   params.goal_tolerance_m =
     reader.readDouble("goal_tolerance", 0.10, "Yedek hedef xy toleransi [m]", 0.01, 1.0);
+  params.goal_enter_margin_m =
+    reader.readDouble("goal_enter_margin", 0.0, "Hedef toleransinin icine pay [m]", 0.0, 0.1);
   params.stopped_linear_mps =
     reader.readDouble("stopped_linear", 0.02, "Durmus sayilan hiz [m/s]", 0.001, 0.2);
   params.stopped_angular_rad_s =

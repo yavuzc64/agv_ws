@@ -4,11 +4,11 @@
 # pivot ve kose durusu yok, dusuk hiz, siki tolerans). Parametrelerin anlami: tasarim belgesi Bolum 4 ve 8.
 controller_server:
   ros__parameters:
-    # Normal surus. Hiz tavani 0.40 m/s; ivme degerleri TAHMIN (sahada denenmis en yuksek hiz 0.30 m/s,
+    # Normal surus. Hiz tavani 0.60 m/s; ivme degerleri TAHMIN (sahada denenmis en yuksek hiz 0.30 m/s,
     # surucu rampasi 1.0 / 2.0 m/s^2, manual_drive). Fren mesafesi olculunce guncellenir.
     FollowPath:
-      v_max: 0.40                   # [m/s] normal mod tavani (kullanici, 2026-11-18); manager.yaml field_mode_normal_speed ile ayni
-      v_max_wide: 0.60              # [m/s] genis alan modunda (Hokuyo, duz yol hiz bolgesi) izin verilen tavan (kullanici, 2026-11-23)
+      v_max: 0.60                   # [m/s] normal mod tavani (kullanici, 2026-12-07); manager.yaml field_mode_normal_speed ile ayni
+      v_max_wide: 1.00              # [m/s] genis alan modunda (Hokuyo, duz yol hiz bolgesi) izin verilen tavan (kullanici, 2026-12-07)
       omega_max: 0.8                # [rad/s] TAHMIN
       accel: 0.3                    # [m/s^2] TAHMIN
       decel: 0.5                    # [m/s^2] TAHMIN; surucu rampasinin (2.0) cok altinda, yumusak fren
@@ -17,9 +17,10 @@ controller_server:
       rotate_to_goal: true
       drive_reverse: false
       goal_tolerance: 0.15          # [m] general_goal_checker tolerans vermezse
+      goal_enter_margin: 0.05       # [m] TAHMIN; hedef toleransinin bu kadar icine girip frenle
       plugin: "agv_local_planner::AgvController"
       wheel_track: 0.518            # [m] etkin iz genisligi; description/config/robot.yaml track_width ile ayni olmali
-      wheel_speed_max: 0.60            # [m/s] surucunun teker basina tavani; genis mod hizina (v_max_wide) esit
+      wheel_speed_max: 1.00            # [m/s] surucunun teker basina tavani; genis mod hizina (v_max_wide) esit
       a_lat_max: 0.5                # [m/s^2] rafli aracta yukun kaymamasi icin; yuke gore ayarlanir
       lookahead_time: 1.2           # [s]
       lookahead_min: 0.35           # [m]
