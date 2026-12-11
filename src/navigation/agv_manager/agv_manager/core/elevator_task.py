@@ -250,10 +250,23 @@ class ElevatorTask:
         Returns:
             Nav2 segmentini baslatan komut; gorev suruyorsa bos.
         """
+        return self.start_program(
+            elevator_id, build_program(has_room, exit_has_room, change_floor))
+
+    def start_program(self, elevator_id: str, program: List[Item]) -> List[Command]:
+        """Verilen programla gorevi baslatir; zaten suruyorsa hicbir sey yapmaz.
+
+        Args:
+            elevator_id: Asansor kimligi.
+            program: build_program sonucu.
+
+        Returns:
+            Ilk adimin komutu; gorev suruyorsa bos.
+        """
         if self.is_active:
             return []
         self.elevator_id = elevator_id
-        self._program = build_program(has_room, exit_has_room, change_floor)
+        self._program = program
         self._index = 0
         self._resume_segment = 0
         self.last_success = None

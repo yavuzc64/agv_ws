@@ -566,6 +566,10 @@ class ManagerNode(Node):
         self._declare('elevator_still_angular_rad_s', 0.05, 'Duruyor sayilan donus hizi [rad/s]')
         self._declare('elevator_profile_wait_s', 3.0,
                       'Monitorun RECOVERY profilini bildirmesi icin azami sure [s]')
+        self._declare('elevator_map_wait_s', 90.0,
+                      'Kat degisiminde harita ve ilk poz icin azami sure [s]')
+        self._declare('elevator_loc_settle_s', 1.5,
+                      'Cikistan sonra konum dogrulamadan once bekleme [s]')
         self._declare('elevator_plc_wait_s', 5.0,
                       'PLC pivot modu onayi icin azami sure; asilirsa uyarip devam eder [s]')
         self._declare('field_mode_enabled', True,
@@ -1861,6 +1865,42 @@ class ManagerNode(Node):
         return (f'kat {bundle.floor} haritasi yukleniyor; ilk poz hazir olunca verilecek '
                 f'(x={arrival[0]:.2f}, y={arrival[1]:.2f})')
 
+    def switch_floor(self, elevator_id: str, target_floor: str, pose: tuple) -> str:
+        """Asansor gorevi icin hedef katin haritasina gecer (gorev suruyorken de calisir).
+
+        Args:
+            elevator_id: Binilen asansor.
+            target_floor: Inilen kat.
+            pose: Robotun kaynak kattaki AMCL pozu (x, y, yaw).
+
+        Returns:
+            Hata metni; basariliysa bos.
+        """
+        if self.map_switch.is_busy:
+            return 'onceki harita degisimi suruyor'
+        try:
+            _, arrival = plan_arrival(self.building, self.floor, elevator_id, target_floor, pose)
+        except ValueError as error:
+            return str(error)
+        self._switch_bundle(self.building.floors[target_floor], arrival, self.bundle)
+        return ''
+
+    def measure_match(self) -> Optional[tuple]:
+        """Son taramanin AMCL pozundaki uyumunu verir.
+
+        Returns:
+            (uyum orani, poz haritada durulabilir mi); olculemiyorsa None.
+        """
+        measurement = self._measure_match()
+        if measurement is None:
+            return None
+        ratio, _, estimate = measurement
+        return ratio, self.matcher.can_stand_at(*estimate[:2])
+
+    def loc_min_match(self) -> float:
+        """Konum dogru sayilan en az uyum orani."""
+        return self._loc_min_match()
+
     def _set_map_refusal(self, map_id: str) -> str:
         """Haritanin su an degistirilememe nedenini verir.
 
@@ -2763,6 +2803,8 @@ class ManagerNode(Node):
         state.elevator_stage = max(0, task.current_stage)
         state.elevator_step = task.step_name
         state.elevator_waiting_for = task.waiting_for
+        state.elevator_target_floor = self.elevator.target_floor
+        state.elevator_exit_door = self.elevator.exit_door
         state.elevator_clearance_m = float(self.elevator.clearance_m)
         if task.is_elevator_mode:
             state.task_state = (ManagerState.TASK_ELEVATOR_WAIT if task.waiting_for

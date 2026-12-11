@@ -29,8 +29,11 @@ import math
 import time
 from typing import Optional
 
-from agv_manager.core.elevator_route import stage_route
-from agv_manager.core.elevator_task import Action, ElevatorTask, Event, Phase
+from agv_manager.core.elevator_network import find_routes, nearest_door
+from agv_manager.core.elevator_route import (
+    STAGE_ENTER_CABIN, stage_route, STAGE_TO_FRONT)
+from agv_manager.core.elevator_task import (
+    Action, build_program, ElevatorTask, Event, Phase, WAIT_DOOR_OPEN)
 from agv_manager.core.elevator_zone import exit_stages, locate, Zone
 from agv_manager.core.nav_task_fsm import Event as NavEvent
 from agv_manager.core.system_fsm import Mode
@@ -99,6 +102,12 @@ class ElevatorClient:
         self._result_future = None
         self._is_handed_in = False
         self._sleep_due_s: Optional[float] = None
+        self.entry_door = ''
+        self.exit_door = ''
+        self.target_floor = ''
+        self.problem_elevators: set = set()
+        self._pending: Optional[tuple] = None   # ('map' | 'loc', baslangic [s])
+        self._wait_since_s: Optional[float] = None
 
     @property
     def _on_demand_group(self) -> str:
@@ -162,11 +171,50 @@ class ElevatorClient:
         refusal = self._start_refusal(request)
         if refusal:
             return f'reddedildi: {refusal}'
-        elevator = self._elevator(request.elevator_id)
+        plan = self._plan_ride(request)
+        if isinstance(plan, str):
+            return f'reddedildi: {plan}'
+        elevator, entry_door, exit_door, target_floor = plan
+        self.entry_door, self.exit_door, self.target_floor = entry_door, exit_door, target_floor
+        exit_elevator = node.building.elevator(target_floor, elevator.elevator_id)
+        has_room = elevator.landings[entry_door].door_out is not None
+        exit_has_room = exit_elevator.landings[exit_door].door_out is not None
         self._wake_executor()
-        self._run(self.task.start(elevator.elevator_id, elevator.door_out is not None))
-        return f'asansor gorevi baslatildi: {elevator.elevator_id}' if self.task.is_active \
-            else f'reddedildi: {node.operator.last_reason or self.task.message}'
+        self._run(self.task.start_program(elevator.elevator_id, build_program(
+            has_room, exit_has_room, target_floor != node.bundle.floor)))
+        if not self.task.is_active:
+            return f'reddedildi: {node.operator.last_reason or self.task.message}'
+        door_text = f' ({entry_door} kapisindan biner, {exit_door} kapisindan cikar)'
+        return f'asansor gorevi baslatildi: {elevator.elevator_id}, kat {target_floor}{door_text}'
+
+    def _plan_ride(self, request: ElevatorCommand.Request):
+        """Asansoru, binis ve cikis kapisini ve hedef kati secer.
+
+        Args:
+            request: Istek (elevator_id, bos olmayan target_floor baska kat demektir).
+
+        Returns:
+            (asansor, binis kapisi, cikis kapisi, hedef kat); olmuyorsa neden metni.
+        """
+        node = self.node
+        bundle = node.bundle
+        pose = node._amcl_pose()
+        position = None if pose is None else (pose[0], pose[1])
+        target = request.target_floor or bundle.floor
+        elevator = self._elevator(request.elevator_id)
+        if target == bundle.floor:
+            door = nearest_door(elevator, position)
+            return elevator, door, door, target
+        if node.building is None or target not in node.building.floors:
+            return f'hedef kat yok: {target}'
+        routes = [rides for rides in find_routes(node.building, bundle.floor, target, position,
+                                                 excluded=self.problem_elevators)
+                  if len(rides) == 1 and rides[0].elevator_id == elevator.elevator_id]
+        if not routes:
+            return (f"'{elevator.elevator_id}' asansoru {bundle.floor} -> {target} "
+                    'dogrudan gitmiyor')
+        ride = routes[0][0]
+        return elevator, ride.entry_door, ride.exit_door, target
 
     def _start_refusal(self, request: ElevatorCommand.Request) -> str:
         """Gorevin baslayamama nedenini verir.
@@ -185,8 +233,6 @@ class ElevatorClient:
             return f'mod {node.system.mode.name}: yalniz IDLE ve gorev yokken baslar'
         if bundle is None:
             return 'harita paketi yuklu degil'
-        if request.target_floor and request.target_floor != bundle.floor:
-            return f'kat degisimi henuz yok (bulunulan kat {bundle.floor})'
         if self._elevator(request.elevator_id) is None:
             ids = ', '.join(item.elevator_id for item in bundle.elevators) or 'yok'
             return f"haritada '{request.elevator_id}' asansoru yok (var olanlar: {ids})"
@@ -334,6 +380,10 @@ class ElevatorClient:
                 self._begin_stage(command.stage, command.start_segment)
             elif command.action is Action.CANCEL_STAGE:
                 self._cancel_stage()
+            elif command.action is Action.SWITCH_MAP:
+                self._begin_map_switch()
+            elif command.action is Action.LOC_CHECK:
+                self._pending = ('loc', time.monotonic())
             else:
                 self._finish(command.success)
 
@@ -345,7 +395,8 @@ class ElevatorClient:
         """
         node = self.node
         elevator = self._elevator(self.task.elevator_id)
-        pose = getattr(elevator, target) if elevator is not None else None
+        landing = None if elevator is None else elevator.landings.get(self.entry_door)
+        pose = getattr(landing, target) if landing is not None else None
         if pose is None:
             self._dispatch(Event.NAV_FAILED)
             return
@@ -421,6 +472,10 @@ class ElevatorClient:
         if self.task.is_nav_running:
             self._watch_nav()
             return
+        self._watch_door_wait(now_s)
+        if self._pending is not None:
+            self._step_pending(now_s)
+            return
         node = self.node
         if (self.task.phase is Phase.RUNNING and self.task.is_stage_running
                 and node.system.mode in INTERRUPTING_MODES):
@@ -432,6 +487,81 @@ class ElevatorClient:
                   PLC: self._step_plc, SENDING: self._step_sending, ACCEPT: self._step_accept,
                   RUNNING: self._step_running}
         evolve[self._phase](now_s)
+
+    def _watch_door_wait(self, now_s: float) -> None:
+        """Kapi onayi beklerken sure dolarsa asansoru sorunlu isaretleyip gorevi birakir.
+
+        Bekleme siniri building.yaml'daki door_wait_timeout_s; sonra operator baska asansorle
+        yeniden baslatir (sorunlu asansor yol aramasindan dislanir).
+
+        Args:
+            now_s: Tekduze saat [s].
+        """
+        node = self.node
+        if self.task.waiting_for != WAIT_DOOR_OPEN or node.building is None:
+            self._wait_since_s = None
+            return
+        if self._wait_since_s is None:
+            self._wait_since_s = now_s
+        limit_s = node.building.settings(self.task.elevator_id).door_wait_timeout_s
+        if now_s - self._wait_since_s <= limit_s:
+            return
+        self._wait_since_s = None
+        self.problem_elevators.add(self.task.elevator_id)
+        node.get_logger().warning(
+            f'{self.task.elevator_id}: kapi {limit_s:.0f} s icinde acilmadi; sorunlu isaretlendi')
+        self.cancel()
+        self.task.message = (f'{self.task.elevator_id} kapisi acilmadi (sorunlu isaretlendi); '
+                             'baska asansorle yeniden baslatin')
+        node.operator.decide('task', f'asansor: {self.task.message}')
+
+    def _begin_map_switch(self) -> None:
+        """Kabindeki robot icin hedef katin haritasina gecer; bitisi _step_pending bekler."""
+        node = self.node
+        pose = node._amcl_pose()
+        error = 'konum yok' if pose is None else node.switch_floor(
+            self.task.elevator_id, self.target_floor, pose)
+        if error:
+            node.get_logger().error(f'kat degisimi basarisiz: {error}')
+            self.task.message = f'harita degistirilemedi: {error}'
+            self._dispatch(Event.MAP_FAILED, error)
+            return
+        self._pending = ('map', time.monotonic())
+
+    def _step_pending(self, now_s: float) -> None:
+        """Harita degisiminin ya da konum dogrulamasinin bitisini bekler ve goreve bildirir.
+
+        Args:
+            now_s: Tekduze saat [s].
+        """
+        node = self.node
+        kind, since_s = self._pending
+        waited_s = time.monotonic() - since_s
+        if kind == 'map':
+            # Ilk poz verilip navigasyon yeniden saglikli olunca (mod FAULT'tan cikinca) gecilir.
+            is_done = (not node.map_switch.is_busy and node.arrival_pose is None
+                       and node.bundle is not None and node.bundle.floor == self.target_floor
+                       and node.system.mode not in INTERRUPTING_MODES)
+            if is_done:
+                self._pending = None
+                self._dispatch(Event.MAP_OK)
+            elif waited_s > node._value('elevator_map_wait_s'):
+                self._pending = None
+                self._dispatch(Event.MAP_FAILED, 'zaman asimi')
+            return
+        if waited_s < node._value('elevator_loc_settle_s'):
+            return
+        measurement = node.measure_match()
+        if measurement is None:
+            if waited_s > node._value('elevator_map_wait_s'):
+                self._pending = None
+                self._dispatch(Event.LOC_FAILED, 'olculemedi')
+            return
+        self._pending = None
+        ratio, is_possible = measurement
+        node.get_logger().info(f'asansor konum dogrulama: uyum %{ratio * 100:.0f}')
+        self._dispatch(Event.LOC_OK if is_possible and ratio >= node.loc_min_match()
+                       else Event.LOC_FAILED, f'uyum %{ratio * 100:.0f}')
 
     def _watch_nav(self) -> None:
         """Nav2 segmentinin bitisini izler ve sirali makineye bildirir."""
@@ -537,9 +667,14 @@ class ElevatorClient:
         elevator = self._elevator(self.task.elevator_id)
         if elevator is None:
             return None
+        door = self.entry_door if stage in (STAGE_TO_FRONT, STAGE_ENTER_CABIN) \
+            else self.exit_door
+        landing = elevator.landings.get(door)
+        if landing is None:
+            return None
         try:
-            built = stage_route(stage, elevator.front, elevator.cabin, elevator.door_out,
-                                elevator.door_in, elevator.route)
+            built = stage_route(stage, landing.front, elevator.cabin, landing.door_out,
+                                landing.door_in, landing.route)
         except ValueError as error:
             self.node.get_logger().error(f'asama rotasi kurulamadi: {error}')
             return None
@@ -652,6 +787,9 @@ class ElevatorClient:
         if self._goal_handle is not None:
             self._goal_handle.cancel_goal_async()
         self._release_stage()
+        self._pending = None
+        if success:
+            self.problem_elevators.clear()
         self._hand_out()
         self.node.get_logger().info(
             f'asansor gorevi bitti (basari={success}): {self.task.message}')
