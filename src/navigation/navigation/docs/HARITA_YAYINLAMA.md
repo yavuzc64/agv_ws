@@ -82,7 +82,7 @@ Dosya yanlış yazılırsa (girinti, `terminals` liste değil, `priority` sayı 
 4. Robotta `git pull`, sonra: `ros2 service call /agv_manager/reload_map std_srvs/srv/Trigger`. Yalnız IDLE iken kabul edilir; paket özeti değiştiyse navigasyon ve dolaşma grupları yeniden açılır, kayıtlı poz geçersiz olur ve ilk poz beklenir.
 
 ## Paket biçimi
-`manifest.yaml` (sürüm, `map_id`, `floor`, kaynak, dosya özetleri, `bundle_sha`, roller), `map.yaml/.pgm`, `keepout.*`, `speed.*` (yalnız ilgili katman varsa), `zones.yaml`, `addresses.yaml`, `gates.yaml`, `elevators.yaml` (yalnız asansör noktası varsa). Yükleme dosya özetlerini denetler; elle değiştirilmiş paket reddedilir. Kod: `navigation/core/map_bundle.py`.
+`manifest.yaml` (sürüm, `map_id`, `floor`, kaynak, dosya özetleri, `bundle_sha`, roller), `map.yaml/.pgm`, `keepout.*`, `speed.*` (katman yoksa boş maske; böylece harita Nav2 kapanmadan değişebilir), `zones.yaml`, `addresses.yaml`, `gates.yaml`, `elevators.yaml` (yalnız asansör noktası varsa). Yükleme dosya özetlerini denetler; elle değiştirilmiş paket reddedilir. Kod: `navigation/core/map_bundle.py`.
 
 ## Adrese git
 `ros2 service call /agv_manager/go_to_address agv_nav_msgs/srv/GoToAddress "{address: oda_204}"` (kimlik, `<map_id>/<kimlik>` ya da oda numarası). Liste: `/agv_manager/addresses` (transient_local).

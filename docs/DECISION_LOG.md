@@ -503,3 +503,9 @@ K29 ek 2 (2026-12-07 akşam saha): hızlı bölgede normal alanla 0,9, 0,88 üst
 - **Kabin dolu:** girmez, yeniden bakar, boşalmazsa diğer asansör ya da yardım; girişte fark ederse ön noktaya geri çekilir.
 - **Güncelleme (kullanıcı, 2026-12-11):** terminal işareti ve kat ayarları binaya özel tek dosyada: `maps/nav/building.yaml` (`home_floor`, kat başına `map_id` ve `terminals`, `elevators` ayarları). `elevator_catalog.yaml` ve editör terminal kutusu kaldırıldı. Ana kat `-1` (zemin sanılan kat), terminal oradaki şarj istasyonu.
 - **Açık:** asansör hızları, teslim onayı zaman aşımı, iki kapılı asansörde hangi katta hangi kapı.
+
+### K31-B1. Harita değişimi: Nav2 süreçleri kapanmadan lifecycle RESET (`Multifloor-drive`, 2026-12-11)
+- **Karar:** Harita değişiminde süreçler öldürülmez. `agv_manager` navigasyon, filtre ve lokalizasyon lifecycle yöneticilerine RESET, harita ve iki maske sunucusuna yeni `yaml_filename`, sonra lokalizasyon ve filtrelere STARTUP gönderir; navigasyonu ilk poz sonrası mevcut açılış akışı başlatır. Herhangi bir adım başarısız ya da 30 s'de bitmezse eski yola (grupları yeniden başlat) düşülür. `map_switch_mode: restart` eski yolu zorlar.
+- **Neden:** Süreç öldürüp açan yol sahte sensörlerle 6 denemede 3-4 kez başarılı oldu (ort. 9-10 s; lifecycle STARTUP bazen hiç bitmedi). RESET yolu 6/6 başarılı, ortalama 6,8 s, süreçler aynı kalıyor. Paylaşımlı bellek kapatmak (UDP) tek başına çözmedi.
+- **Ayrıntılar:** Paketler artık her zaman yasak ve hız maskesi taşır (katman yoksa boş), böylece her pakette aynı filtre sunucuları açılır; maskesiz paketle geçiş yeniden başlatmaya düşer. Reset sırasında grup `rearm` ile açılış toleransına alınır, yoklama önbelleği silinir ve AMCL pozları yok sayılır. Filtre yöneticisi yoklanmadığı için RESET'i atlanmaz.
+- **Açık:** Gerçek robotta ölçülmedi; `/cmd_vel` zincirinin reset sonrası sürüşte çalıştığı yalnız sahte sensörle görüldü.

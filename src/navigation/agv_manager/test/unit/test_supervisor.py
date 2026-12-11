@@ -224,3 +224,19 @@ def test_changed_command_is_used_on_wake() -> None:
     supervisor.wake('lidar')
     supervisor.tick(1.0, {'lidar': HEALTHY})
     assert commands == [['y']]
+
+
+def test_rearm_gives_a_running_group_the_startup_grace() -> None:
+    """Surec kapanmadan sifirlanan grup bozuk saglikta restart edilmez, iyilesince RUNNING olur."""
+    runner = FakeRunner()
+    supervisor = Supervisor([GroupConfig('nav', ['x'], startup_grace_s=30.0,
+                                         unhealthy_grace_s=2.0)], runner)
+    supervisor.start_all(0.0)
+    supervisor.tick(1.0, {'nav': HEALTHY})
+    assert supervisor.state('nav') is GroupState.RUNNING
+    supervisor.rearm('nav', 2.0)
+    for now_s in (3.0, 10.0, 25.0):
+        supervisor.tick(now_s, {'nav': SICK})
+    assert supervisor.state('nav') is GroupState.STARTING and runner.starts == ['nav']
+    supervisor.tick(26.0, {'nav': HEALTHY})
+    assert supervisor.state('nav') is GroupState.RUNNING

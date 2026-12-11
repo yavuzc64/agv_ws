@@ -138,12 +138,14 @@ def test_publish_and_load_full_bundle(tmp_path: Path) -> None:
     assert gate.end_a[:2] == (0.0, 0.0) and gate.end_b[:2] == (1.0, 0.0)
 
 
-def test_bundle_without_mask_roles_has_no_filters(tmp_path: Path) -> None:
-    """Rolu olan maske katmani yoksa keepout ve hiz yollari bos kalir."""
+def test_bundle_without_mask_roles_gets_empty_masks(tmp_path: Path) -> None:
+    """Maske katmani yoksa harita boyutunda bos maskeler yazilir (filtreler hep acik)."""
     editor = make_editor_map(tmp_path, [], [], {})
     publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
     bundle = load_bundle(str(tmp_path / 'nav'), 'kat0')
-    assert bundle.keepout_yaml == '' and bundle.speed_yaml == ''
+    width, height, _ = read_pgm(Path(bundle.directory) / 'map.pgm')
+    for path in (bundle.keepout_yaml, bundle.speed_yaml):
+        assert read_pgm(Path(path).with_suffix('.pgm'))[2] == b'\xff' * width * height
     assert bundle.addresses == [] and bundle.gates == []
 
 
@@ -285,7 +287,8 @@ def test_old_role_property_alone_is_not_published(tmp_path: Path) -> None:
     editor = make_editor_map(tmp_path, layers, [], {})
     result = publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
     assert len(result.warnings) == 1
-    assert load_bundle(str(tmp_path / 'nav'), 'kat0').keepout_yaml == ''
+    bundle = load_bundle(str(tmp_path / 'nav'), 'kat0')
+    assert set(read_pgm(Path(bundle.keepout_yaml).with_suffix('.pgm'))[2]) == {255}
 
 
 def _elevator_points(room: bool = True, **overrides) -> list:

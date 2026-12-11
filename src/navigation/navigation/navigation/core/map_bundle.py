@@ -501,6 +501,28 @@ def _write_role_mask(revision_dir: Path, layers: List[dict], map_size: Tuple[int
     _write_yaml(out_dir / f'{role}.yaml', template)
 
 
+def _write_empty_mask(map_yaml: dict, map_size: Tuple[int, int], out_dir: Path,
+                      role: str) -> None:
+    """Katmani olmayan rol icin bos maske yazar.
+
+    Maske hep bulununca her paket ayni filtre sunucularini acar ve harita degisimi Nav2
+    kapanmadan yapilabilir (agv_manager map_switch).
+
+    Args:
+        map_yaml: Haritanin yaml icerigi (cozunurluk ve orijin).
+        map_size: Haritanin (genislik, yukseklik) boyutu.
+        out_dir: Paket klasoru.
+        role: keepout ya da speed.
+    """
+    width, height = map_size
+    write_pgm(out_dir / f'{role}.pgm', width, height,
+              bytes([MAX_SUPPORTED_MAXVAL]) * (width * height))
+    _write_yaml(out_dir / f'{role}.yaml', {
+        'image': f'{role}.pgm', 'resolution': map_yaml['resolution'],
+        'origin': map_yaml['origin'], 'mode': 'scale', 'occupied_thresh': 1.0,
+        'free_thresh': 0.0, 'negate': 0})
+
+
 def _polygon_list(polygon) -> List[List[float]]:
     """Cokgeni duz sayi listesine cevirir.
 
@@ -1244,6 +1266,8 @@ def _write_bundle_files(revision_dir: Path, out_dir: Path, layers_by_role: Dict[
     for role in MASK_ROLES:
         if layers_by_role[role]:
             _write_role_mask(revision_dir, layers_by_role[role], (width, height), out_dir, role)
+        else:
+            _write_empty_mask(map_yaml, (width, height), out_dir, role)
     _write_yaml(out_dir / ZONES_NAME, {'fast': _build_fast_zones(layers_by_role['fast'])})
     addresses = _build_addresses(waypoints, map_id, floor)
     _write_yaml(out_dir / ADDRESSES_NAME, {'addresses': addresses})
