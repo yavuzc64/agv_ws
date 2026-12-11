@@ -36,7 +36,7 @@ from agv_console.http_server import make_server
 from agv_nav_msgs.msg import (
     AddressList, Decision, FieldMode, ManagerState, RecoveryHistory)
 from agv_nav_msgs.msg import MotionHealth
-from agv_nav_msgs.srv import ElevatorCommand, GoToAddress, RunRecovery, SetMap
+from agv_nav_msgs.srv import ElevatorCommand, GoToAddress, RunRecovery, SetMap, SetMission
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import Odometry, Path as PathMsg
@@ -186,7 +186,8 @@ class ConsoleNode(Node):
             'hold': self.create_client(SetBool, '/agv_manager/hold'),
             'test_mode': self.create_client(SetBool, '/agv_manager/recovery_test_mode'),
             'elevator': self.create_client(ElevatorCommand, '/agv_manager/elevator'),
-            'set_map': self.create_client(SetMap, '/agv_manager/set_map')}
+            'set_map': self.create_client(SetMap, '/agv_manager/set_map'),
+            'mission': self.create_client(SetMission, '/agv_manager/mission')}
 
     # ------------------------------------------------------------------ abonelikler
 
@@ -369,6 +370,8 @@ class ConsoleNode(Node):
             'elevator': {'id': state.elevator_id, 'stage': state.elevator_stage,
                          'step': state.elevator_step, 'waiting_for': state.elevator_waiting_for,
                          'clearance_m': finite(state.elevator_clearance_m)},
+            'mission': {'stops': list(state.mission_stops), 'index': state.mission_index,
+                        'waiting_confirm': state.mission_waiting_confirm},
             'held': state.task_held, 'test_mode': state.recovery_test_mode,
             'goal': [goal.position.x, goal.position.y,
                      yaw_from_quaternion(goal.orientation.z, goal.orientation.w)],
@@ -499,6 +502,11 @@ class ConsoleNode(Node):
                     command=str(payload['command']),
                     elevator_id=str(payload.get('elevator_id', '')),
                     target_floor=str(payload.get('target_floor', ''))))
+                return self._result(response, response and response.accepted)
+            if name == 'mission':
+                response = self._call('mission', SetMission.Request(
+                    command=str(payload['command']),
+                    stops=[str(item) for item in payload.get('stops', [])]))
                 return self._result(response, response and response.accepted)
             if name == 'set_map':
                 response = self._call('set_map', SetMap.Request(map_id=str(payload['map_id'])))

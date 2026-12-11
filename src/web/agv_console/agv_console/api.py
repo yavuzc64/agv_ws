@@ -20,7 +20,7 @@ from typing import Optional, Protocol
 
 COMMANDS = ('initial_pose', 'goal', 'go_to_address', 'cancel', 'acknowledge', 'reload_map',
             'recovery', 'hold', 'test_mode', 'joystick', 'elevator',
-            'set_map')
+            'set_map', 'mission')
 MAP_FILES = ('map', 'keepout', 'speed')
 JSON_TYPE = 'application/json; charset=utf-8'
 PGM_TYPE = 'image/x-portable-graymap'

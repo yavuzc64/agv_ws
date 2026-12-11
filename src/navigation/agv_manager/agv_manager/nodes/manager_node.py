@@ -58,6 +58,7 @@ from agv_manager.nodes.detour_client import DetourClient
 from agv_manager.nodes.elevator_client import ElevatorClient
 from agv_manager.nodes.leftover import find_conflicts
 from agv_manager.nodes.map_switch import MapSwitch
+from agv_manager.nodes.mission_client import MissionClient
 from agv_manager.nodes.operator_api import OperatorApi, REASON_NAMES
 from agv_manager.nodes.process_runner import SubprocessRunner
 from agv_manager.nodes.recovery_flow import RecoveryFlow
@@ -300,6 +301,7 @@ class ManagerNode(Node):
         self.operator = OperatorApi(self)
         self.recovery_flow = RecoveryFlow(self)
         self.elevator = ElevatorClient(self)
+        self.missions = MissionClient(self)
         self.last_mode: Optional[Mode] = None
         self.detour: Optional[DetourClient] = None
         self.detour_sequence = -1
@@ -878,7 +880,9 @@ class ManagerNode(Node):
             Cevap.
         """
         was_elevator = self.elevator.task.is_active
-        response.success = self.task.is_active or was_elevator
+        response.success = (self.task.is_active or was_elevator
+                            or self.missions.mission.is_active)
+        self.missions.cancel_from_operator()
         if was_elevator:
             self.elevator.cancel()
         elif response.success:
@@ -2486,6 +2490,7 @@ class ManagerNode(Node):
         self._step_navigation_startup(now_s)
         self._feed_task_events(now_s)
         self.elevator.step(now_s)
+        self.missions.step(now_s)
         mode = self.system.update(SystemInputs(
             all_groups_running=self.supervisor.all_running,
             any_group_failed=self.supervisor.any_failed,
@@ -2791,6 +2796,7 @@ class ManagerNode(Node):
         state.task_held = self.task.is_held
         state.recovery_test_mode = self.task.config.hold_on_stuck
         self._fill_elevator_state(state)
+        self.missions.fill_state(state)
         self.state_pub.publish(state)
 
     def _fill_elevator_state(self, state: ManagerState) -> None:

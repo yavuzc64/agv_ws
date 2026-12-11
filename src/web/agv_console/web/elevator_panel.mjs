@@ -39,6 +39,14 @@ panel.innerHTML = `
     <button type="button" id="elev-arrive" class="btn" disabled>Kata vardık: haritayı değiştir</button>
     <p class="note">Asansör görevi sürerken pasiftir: kabine "Asansöre git" ile girdiyseniz önce İptal deyin. Kesilen görevden sonra robot kabinde ya da kapıdaysa “Asansör bölgesinden çık” onu dışarı çıkarır (önce İptal, mod IDLE).</p>
     <ul id="elev-catalog" class="mono note elev-catalog"></ul>
+    <div class="hr"></div>
+    <label class="tl" for="mis-stops">Teslimat durakları (virgülle: kat2/d_223, zemin/d_10)</label>
+    <input id="mis-stops" class="sel" type="text" placeholder="harita/adres, harita/adres">
+    <button type="button" id="mis-start" class="btn primary" disabled>Teslimatı başlat</button>
+    <button type="button" id="mis-confirm" class="btn" disabled>Teslim edildi</button>
+    <button type="button" id="mis-terminal" class="btn">Terminale dön</button>
+    <button type="button" id="mis-cancel" class="btn danger">Teslimatı iptal et</button>
+    <div id="mis-info" class="mono note"></div>
     <p class="note">Geçici panel. Robot yalnız bu panelden onay alınca kapıdan kabine girer ve çıkar.</p>
   </div>`;
 document.body.append(panel);
@@ -72,6 +80,12 @@ function render() {
   $('elev-cancel').hidden = !active;
   $('elev-arrive').disabled = !idle || !$('elev-floor').value;
   $('elev-exit').disabled = !idle;
+  const mission = manager && manager.mission;
+  const missionOn = Boolean(mission && mission.stops.length);
+  $('mis-start').disabled = !idle || missionOn;
+  $('mis-confirm').disabled = !(mission && mission.waiting_confirm);
+  $('mis-info').textContent = missionOn
+    ? `Durak ${mission.index + 1}/${mission.stops.length}: ${mission.stops[mission.index] || '-'}${mission.waiting_confirm ? ' (onay bekliyor)' : ''}` : '';
   const confirm = $('elev-confirm');
   confirm.disabled = !waiting;
   confirm.textContent = waiting ? CONFIRM_TEXT[waiting] || 'Onayla' : 'Onay beklenmiyor';
@@ -148,6 +162,19 @@ window.addEventListener('agv-map-loaded', () => { if (!panel.hidden) loadElevato
 $('elev-start').addEventListener('click', () => command({ command: 'start', elevator_id: $('elev-select').value }));
 $('elev-confirm').addEventListener('click', () => command({ command: 'confirm' }));
 $('elev-cancel').addEventListener('click', () => command({ command: 'cancel' }));
+async function mission(body) {
+  try {
+    const response = await fetch('/api/command/mission', { method: 'POST', body: JSON.stringify(body) });
+    const result = await response.json();
+    $('elev-msg').textContent = `${result.ok ? '✔' : '✖'} ${result.message}`;
+  } catch (error) { $('elev-msg').textContent = `✖ İstek başarısız: ${error}`; }
+}
+$('mis-start').addEventListener('click', () => mission({
+  command: 'start', stops: $('mis-stops').value.split(',').map((item) => item.trim()).filter(Boolean),
+}));
+$('mis-confirm').addEventListener('click', () => mission({ command: 'confirm' }));
+$('mis-terminal').addEventListener('click', () => mission({ command: 'go_terminal' }));
+$('mis-cancel').addEventListener('click', () => mission({ command: 'cancel' }));
 $('elev-exit').addEventListener('click', () => command({ command: 'exit', elevator_id: '' }));
 $('elev-arrive').addEventListener('click', () => command({
   command: 'floor_arrival', elevator_id: $('elev-select').value, target_floor: $('elev-floor').value,
