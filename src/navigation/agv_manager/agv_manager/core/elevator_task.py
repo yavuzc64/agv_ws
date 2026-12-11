@@ -30,7 +30,7 @@ kendiliginden devam yoktur.
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from agv_manager.core.elevator_route import (
     STAGE_ENTER_CABIN, STAGE_EXIT_CABIN, STAGE_TO_DOOR, STAGE_TO_FRONT)
@@ -40,6 +40,7 @@ NAV_FRONT = 'front'
 WAIT_DOOR_OPEN = 'door_open'
 WAIT_FLOOR_READY = 'floor_ready'
 WAIT_RESUME = 'resume'
+REASON_CABIN_OCCUPIED = 'cabin_occupied'   # ElevatorRide.Result.REASON_CABIN_OCCUPIED ile ayni
 STAGE_NAMES = {STAGE_TO_FRONT: 'TO_FRONT', STAGE_ENTER_CABIN: 'ENTER_CABIN',
                STAGE_EXIT_CABIN: 'EXIT_CABIN', STAGE_TO_DOOR: 'TO_DOOR'}
 
@@ -259,6 +260,26 @@ class ElevatorTask:
         self.waiting_for = ''
         return self._enter_item(f'asansor gorevi basladi: {elevator_id}')
 
+    def start_exit(self, elevator_id: str, stages: List[Tuple[int, int]]) -> List[Command]:
+        """Kesilen gorevden sonra robotu asansor bolgesinden cikaran asamalari baslatir.
+
+        Args:
+            elevator_id: Asansor kimligi.
+            stages: (asama, ilk asamanin baslangic segmenti) listesi; elevator_zone.exit_stages.
+
+        Returns:
+            Ilk asamayi baslatan komut; gorev suruyorsa ya da liste bossa bos.
+        """
+        if self.is_active or not stages:
+            return []
+        self.elevator_id = elevator_id
+        self._program = [Item(ItemKind.STAGE, stage=stage) for stage, _ in stages]
+        self._index = 0
+        self._resume_segment = stages[0][1]
+        self.last_success = None
+        self.waiting_for = ''
+        return self._enter_item(f'asansor bolgesinden cikis basladi: {elevator_id}')
+
     def handle(self, event: Event, reason: str = '', segment: int = 0) -> List[Command]:
         """Bir olayi isler ve uygulanacak komutlari dondurur.
 
@@ -312,7 +333,8 @@ class ElevatorTask:
             return [Command(Action.SWITCH_MAP)]
         if item.kind is ItemKind.LOC_CHECK:
             return [Command(Action.LOC_CHECK)]
-        return [Command(Action.SEND_STAGE, stage=item.stage, start_segment=0)]
+        return [Command(Action.SEND_STAGE, stage=item.stage,
+                        start_segment=self._resume_segment)]
 
     def _advance(self, message: str) -> List[Command]:
         """Sonraki adima gecer; program bittiyse gorevi basariyla bitirir.
@@ -407,6 +429,10 @@ class ElevatorTask:
         if event is Event.STAGE_OK:
             return self._advance('asama tamam')
         if event is Event.STAGE_FAILED:
+            if reason == REASON_CABIN_OCCUPIED:
+                return self._wait_resume(
+                    'kabin dolu; girilmedi. Kabin bosalinca devam onayi verin ya da iptal edin',
+                    segment)
             return self._wait_resume(
                 f'asama durdu ({reason}); devam icin onay bekleniyor', segment)
         if event is Event.INTERRUPTED:

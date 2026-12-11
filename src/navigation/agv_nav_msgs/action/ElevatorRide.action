@@ -24,6 +24,7 @@ string REASON_CANCELED = "canceled"
 string REASON_GATE_FAILED = "gate_failed"       # GatePass takildi, deneme siniri doldu
 string REASON_AXIS_OFF = "axis_off"             # kapi eksenine oturulamadi, kapiya girilmedi
 string REASON_PIVOT_BLOCKED = "pivot_blocked"   # kabinde donmek icin bosluk yok
+string REASON_CABIN_OCCUPIED = "cabin_occupied"  # kabinde engel var (insan ya da esya); girilmedi
 string REASON_NO_POSE = "no_pose"               # TF ya da nokta yok
 string REASON_TIMEOUT = "timeout"
 bool success

@@ -31,6 +31,7 @@ from typing import Optional
 
 from agv_manager.core.elevator_route import stage_route
 from agv_manager.core.elevator_task import Action, ElevatorTask, Event, Phase
+from agv_manager.core.elevator_zone import exit_stages, locate, Zone
 from agv_manager.core.nav_task_fsm import Event as NavEvent
 from agv_manager.core.system_fsm import Mode
 from agv_nav_msgs.action import ElevatorRide
@@ -138,7 +139,8 @@ class ElevatorClient:
             Cevap.
         """
         handlers = {'start': self._on_start, 'confirm': self._on_confirm,
-                    'cancel': self._on_cancel, 'floor_arrival': self.node.on_floor_arrival}
+                    'cancel': self._on_cancel, 'exit': self._on_exit,
+                    'floor_arrival': self.node.on_floor_arrival}
         handler = handlers.get(request.command)
         if handler is None:
             response.message = f'bilinmeyen komut: {request.command}'
@@ -209,6 +211,54 @@ class ElevatorClient:
                     'once kol birakilmali ya da onaylanmali')
         self._dispatch(Event.CONFIRM)
         return 'onay verildi'
+
+    def _on_exit(self, request: ElevatorCommand.Request) -> str:
+        """Kesilen gorevden sonra robotu bulundugu asansor bolgesinden cikarir.
+
+        Robotun AMCL pozu kabin, kapi hatti ya da oda rotasi uzerindeyse mevcut cikis asamalari
+        kalinan yerden calistirilir; asansor kimligi bos ise bulundugu asansor aranir.
+
+        Args:
+            request: Istek (elevator_id bos olabilir).
+
+        Returns:
+            Cevap metni; 'reddedildi' ile baslarsa cikis baslamamistir.
+        """
+        node = self.node
+        refusal = self._exit_refusal()
+        if refusal:
+            return f'reddedildi: {refusal}'
+        pose = node._amcl_pose()
+        elevators = [self._elevator(request.elevator_id)] if request.elevator_id \
+            else list(node.bundle.elevators)
+        for elevator in elevators:
+            if elevator is None:
+                continue
+            where = locate(elevator, pose[:2])
+            if where.zone is Zone.OUTSIDE:
+                continue
+            if where.door != elevator.primary_door:
+                return (f'reddedildi: robot {where.door} kapisinda; ikinci kapidan cikis '
+                        'henuz yok')
+            stages = exit_stages(elevator, where)
+            self._wake_executor()
+            self._run(self.task.start_exit(elevator.elevator_id, stages))
+            return (f'asansor bolgesinden cikis basladi: {elevator.elevator_id} '
+                    f'({where.zone.value})')
+        return 'reddedildi: robot bir asansor bolgesinde gorunmuyor'
+
+    def _exit_refusal(self) -> str:
+        """Cikisin baslayamama nedenini verir; baslayabiliyorsa bos."""
+        node = self.node
+        if self.task.is_active:
+            return 'asansor gorevi zaten suruyor'
+        if node.system.mode is not Mode.IDLE or node.task.is_active or node.operator.is_busy:
+            return f'mod {node.system.mode.name}: yalniz IDLE ve gorev yokken baslar'
+        if node.bundle is None or node._amcl_pose() is None:
+            return 'harita paketi ya da konum yok'
+        if not self._on_demand_group and not self.client.server_is_ready():
+            return f'{node._value("elevator_action")} sunucusu hazir degil'
+        return ''
 
     def _on_cancel(self, _: ElevatorCommand.Request) -> str:
         """Gorevi iptal eder.

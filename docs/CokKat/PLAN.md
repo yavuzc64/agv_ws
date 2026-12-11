@@ -9,7 +9,7 @@
 | A2 | ROS'suz çekirdekler: bina modeli, asansör ağı, poz dönüşümü, program kurucu, asansör bölgesi, kabin kontrolü, teslimat | bitti |
 | A3 | Arayüzler ve konsol, elle kat geçişi, tek bina ayar dosyası | bitti (robotsuz denendi) |
 | B1 | Nav2 süreçleri kapanmadan harita değişimi | kod bitti; gerçek robotta (sürüş yok) reset 6/6, restart 6/6; reset varsayılan |
-| B2 | Asansör sağlamlığı: kabin dolu, kesintiden çıkış, hızlar | yapılmadı |
+| B2 | Asansör sağlamlığı: kabin dolu, kesintiden çıkış, hızlar | kabin denetimi ve `exit` komutu bitti (robotsuz); hızlar değişmedi, değerleri kullanıcıya sorulacak |
 | B3 | Yürütücü: iki kapı ve kat değişimi | yapılmadı |
 | B4 | Başka kattaki hedef | yapılmadı |
 | B5 | Çoklu teslimat ve terminal | yapılmadı |

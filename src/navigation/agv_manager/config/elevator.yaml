@@ -29,6 +29,9 @@ agv_elevator:
     lidar_x_m: 0.25                  # [m] description/config/robot.yaml lidar.x ile ayni
     pivot_self_half_m: 0.30          # [m] govde 0.60x0.60; lidar kendi govdesini gorur (saha 2026-12-02: 0.185 m)
     pivot_nearest_rank: 3            # tek aykiri nokta donusu engellemesin
+    cabin_check_enabled: true        # biniste once kabinin bos oldugunu denetle (kabinde insan)
+    cabin_check_window_s: 15.0       # [s] TAHMIN; dolu gorunen kabinin bosalmasi icin beklenen sure
+    cabin_check_tolerance_m: 0.20    # [m] TAHMIN; nokta ve olcum hatasi payi
     start_delay_s: 2.0               # [s] kullanici 2026-12-02: onaydan sonra hareketten once bekleme
     bag_enabled: true                # her asama (yalniz yurutucu surerken) icin ayri ros2 bag
     bag_dir: "~/agv_ws/test_logs/elevator_bags"

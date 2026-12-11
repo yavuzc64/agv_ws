@@ -185,3 +185,39 @@ def test_idle_task_ignores_everything() -> None:
     for event in Event:
         assert task.handle(event) == []
     assert task.item is None and task.step_name == '' and task.current_stage == 0
+
+
+def test_cabin_occupied_waits_for_resume_with_clear_message() -> None:
+    """Kabin dolu nedeni onay bekletir; onayda asama bastan (kabin denetimiyle) yeniden gider."""
+    task = ElevatorTask()
+    run_to_stage(task, route.STAGE_ENTER_CABIN)
+    task.handle(Event.STAGE_FAILED, 'cabin_occupied', 0)
+    assert task.waiting_for == WAIT_RESUME
+    assert 'kabin dolu' in task.message
+    commands = task.handle(Event.CONFIRM)
+    assert actions(commands) == [Action.SEND_STAGE]
+    assert commands[0].stage == route.STAGE_ENTER_CABIN and commands[0].start_segment == 0
+
+
+def test_start_exit_runs_given_stages_from_given_segment() -> None:
+    """Cikis programi verilen asamalari sirayla calistirip basariyla biter."""
+    task = ElevatorTask()
+    commands = task.start_exit('a1', [(route.STAGE_EXIT_CABIN, 0), (route.STAGE_TO_DOOR, 0)])
+    assert actions(commands) == [Action.SEND_STAGE]
+    assert task.is_stage_running and task.current_stage == route.STAGE_EXIT_CABIN
+    commands = task.handle(Event.STAGE_OK)
+    assert commands[0].stage == route.STAGE_TO_DOOR
+    assert actions(task.handle(Event.STAGE_OK)) == [Action.FINISH]
+    assert task.last_success is True
+
+
+def test_start_exit_resumes_mid_route_and_ignores_empty_list() -> None:
+    """Ilk asama kalinan segmentten baslar; bos liste gorev baslatmaz."""
+    task = ElevatorTask()
+    assert task.start_exit('a1', []) == []
+    commands = task.start_exit('a1', [(route.STAGE_TO_DOOR, 2)])
+    assert commands[0].start_segment == 2
+    assert actions(task.handle(Event.STAGE_OK)) == [Action.FINISH]
+    # Sonraki asama (varsa) segment 0'dan baslar.
+    assert task.start_exit('a1', [(route.STAGE_EXIT_CABIN, 1), (route.STAGE_TO_DOOR, 3)])
+    assert task.handle(Event.STAGE_OK)[0].start_segment == 0

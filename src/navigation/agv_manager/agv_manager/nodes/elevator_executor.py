@@ -33,6 +33,7 @@ from typing import List, Optional
 
 from action_msgs.msg import GoalStatus
 from agv_manager.core import elevator_route as route_math
+from agv_manager.core.cabin_check import Cabin, judge, required_clearance_m
 from agv_manager.core.elevator_approach import front_clearance_m
 from agv_manager.nodes.bag_recorder import BagRecorder
 from agv_nav_msgs.action import ElevatorRide, Recover
@@ -49,6 +50,7 @@ from tf2_ros import Buffer, TransformListener
 PHASE_DELAY = 'DELAY'
 PHASE_START = 'START'
 PHASE_CHECK = 'CHECK'
+PHASE_CABIN = 'CABIN'
 PHASE_PIVOT = 'PIVOT'
 PHASE_SEND = 'SEND'
 PHASE_ACCEPT = 'ACCEPT'
@@ -92,6 +94,7 @@ class _Job:
         self.exit_heading_rad = exit_heading_rad
         self.index = start_segment
         self.attempts = 0
+        self.is_cabin_checked = False
         self.phase = PHASE_DELAY
         self.step = 'START_DELAY'
         self.kind = KIND_GATE
@@ -218,6 +221,10 @@ class ElevatorExecutor(Node):
         self._declare('front_nearest_rank', 3, 'On mesafe icin alinan en yakin nokta sirasi')
         self._declare('lidar_to_front_edge_m', 0.05,
                       'Lidardan govdenin on kenarina uzaklik [m]; govde 0.30 - lidar 0.25')
+        self._declare('cabin_check_enabled', True, 'Biniste once kabinin bos oldugunu denetle')
+        self._declare('cabin_check_window_s', 15.0,
+                      'Kabin dolu gorunurse bosalmasi icin beklenen en uzun sure [s]')
+        self._declare('cabin_check_tolerance_m', 0.20, 'Kabin bosluk denetimi hata payi [m]')
         self._declare('start_delay_s', 2.0, 'Asama kabulunden harekete kadar bekleme [s]')
         self._declare('bag_enabled', True, 'Asama boyunca ros2 bag kaydi')
         self._declare('bag_dir', '~/agv_ws/test_logs/elevator_bags', 'Bag klasoru')
@@ -457,7 +464,8 @@ class ElevatorExecutor(Node):
         self._publish_feedback(job, now_s)
         handlers = {PHASE_START: self._step_start, PHASE_CHECK: self._step_check,
                     PHASE_PIVOT: self._step_pivot, PHASE_SEND: self._step_send,
-                    PHASE_ACCEPT: self._step_accept, PHASE_RUN: self._step_run,
+                    PHASE_CABIN: self._step_cabin, PHASE_ACCEPT: self._step_accept,
+                    PHASE_RUN: self._step_run,
                     PHASE_RETRY: self._step_retry}
         handlers[job.phase](job, pose)
 
@@ -537,6 +545,10 @@ class ElevatorExecutor(Node):
                 or self._is_close_in_room(job, pose)):
             self._segment_done(job, pose)
             return
+        if (job.stage == route_math.STAGE_ENTER_CABIN and job.index == 0
+                and not job.is_cabin_checked and self.get_parameter('cabin_check_enabled').value):
+            self._set_phase(job, PHASE_CABIN, 'CABIN_CHECK')
+            return
         error_rad = route_math.wrap_angle_rad(self._target_heading_rad(job, pose) - pose[2])
         if abs(error_rad) <= self._number('pivot_tolerance_rad'):
             self._set_phase(job, PHASE_SEND, 'GATE_PASS')
@@ -545,6 +557,33 @@ class ElevatorExecutor(Node):
         needs_check = job.stage == route_math.STAGE_EXIT_CABIN
         self._set_phase(job, PHASE_CHECK if needs_check else PHASE_PIVOT,
                         'CABIN_TURN_CHECK' if needs_check else 'PIVOT')
+
+    def _step_cabin(self, job: _Job, pose: route_math.Pose) -> None:
+        """Kabine girmeden once onde beklenen derinlik kadar bosluk var mi denetler.
+
+        Dolu gorunurse pencere suresince bosalmasi beklenir; bosalmazsa asama cabin_occupied
+        ile biter. Olculemezse (tarama yok) girise izin verilir; yavaslama korumasi surer.
+
+        Args:
+            job: Suren asama.
+            pose: Robot konumu.
+        """
+        self.cmd_pub.publish(Twist())
+        cabin = job.route[-1]
+        required_m = required_clearance_m(
+            (pose[0], pose[1]), (cabin[0], cabin[1]), self._number('stop_clearance_m'),
+            self._number('cabin_check_tolerance_m'))
+        clearance_m = self._front_clearance_m()
+        verdict = judge(clearance_m, required_m)
+        waited_s = self._now_s() - job.phase_started_s
+        if verdict is Cabin.EMPTY or (verdict is Cabin.UNKNOWN and waited_s > SCAN_WAIT_S):
+            job.is_cabin_checked = True
+            self._set_phase(job, PHASE_START)
+            return
+        if verdict is Cabin.OCCUPIED and waited_s > self._number('cabin_check_window_s'):
+            self._finish(job, False, ElevatorRide.Result.REASON_CABIN_OCCUPIED,
+                         f'kabin dolu: onde {clearance_m:.2f} m bosluk, '
+                         f'gereken {required_m:.2f} m')
 
     def _step_check(self, job: _Job, pose: route_math.Pose) -> None:
         """Kabinde donmeden once cevre boslugunu denetler.

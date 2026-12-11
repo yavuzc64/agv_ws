@@ -32,11 +32,12 @@ panel.innerHTML = `
     <button type="button" id="elev-confirm" class="btn primary" disabled>Onay bekleniyor değil</button>
     <div id="elev-msg" class="note"></div>
     <button type="button" id="elev-cancel" class="btn danger">İptal</button>
+    <button type="button" id="elev-exit" class="btn" disabled>Asansör bölgesinden çık</button>
     <div class="hr"></div>
     <label class="tl" for="elev-floor">Elle kat geçişi (robot kabindeyken)</label>
     <select id="elev-floor" class="sel"></select>
     <button type="button" id="elev-arrive" class="btn" disabled>Kata vardık: haritayı değiştir</button>
-    <p class="note">Asansör görevi sürerken pasiftir: kabine "Asansöre git" ile girdiyseniz önce İptal deyin. Geçişten sonra kabinden kumandayla çıkın.</p>
+    <p class="note">Asansör görevi sürerken pasiftir: kabine "Asansöre git" ile girdiyseniz önce İptal deyin. Kesilen görevden sonra robot kabinde ya da kapıdaysa “Asansör bölgesinden çık” onu dışarı çıkarır (önce İptal, mod IDLE).</p>
     <ul id="elev-catalog" class="mono note elev-catalog"></ul>
     <p class="note">Geçici panel. Robot yalnız bu panelden onay alınca kapıdan kabine girer ve çıkar.</p>
   </div>`;
@@ -70,6 +71,7 @@ function render() {
   $('elev-start').disabled = !idle || !$('elev-select').value;
   $('elev-cancel').hidden = !active;
   $('elev-arrive').disabled = !idle || !$('elev-floor').value;
+  $('elev-exit').disabled = !idle;
   const confirm = $('elev-confirm');
   confirm.disabled = !waiting;
   confirm.textContent = waiting ? CONFIRM_TEXT[waiting] || 'Onayla' : 'Onay beklenmiyor';
@@ -146,6 +148,7 @@ window.addEventListener('agv-map-loaded', () => { if (!panel.hidden) loadElevato
 $('elev-start').addEventListener('click', () => command({ command: 'start', elevator_id: $('elev-select').value }));
 $('elev-confirm').addEventListener('click', () => command({ command: 'confirm' }));
 $('elev-cancel').addEventListener('click', () => command({ command: 'cancel' }));
+$('elev-exit').addEventListener('click', () => command({ command: 'exit', elevator_id: '' }));
 $('elev-arrive').addEventListener('click', () => command({
   command: 'floor_arrival', elevator_id: $('elev-select').value, target_floor: $('elev-floor').value,
 }));
