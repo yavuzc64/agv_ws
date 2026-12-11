@@ -510,3 +510,11 @@ K29 ek 2 (2026-12-07 akşam saha): hızlı bölgede normal alanla 0,9, 0,88 üst
 - **Ayrıntılar:** Paketler artık her zaman yasak ve hız maskesi taşır (katman yoksa boş), böylece her pakette aynı filtre sunucuları açılır; maskesiz paketle geçiş yeniden başlatmaya düşer. Reset sırasında grup `rearm` ile açılış toleransına alınır, yoklama önbelleği silinir ve AMCL pozları yok sayılır. Filtre yöneticisi yoklanmadığı için RESET'i atlanmaz.
 - **Gerçek robot ölçümü (2026-12-11, şarj noktasında, hareket komutu yok, zemin↔kat2 ilk poz verilerek):** reset 6/6 başarılı, navigasyon aktif olana kadar 5,9-16 s (ort. ~8,6 s); restart 6/6 başarılı, 15-24 s (ort. ~17 s). İkisi de kararlı; kullanıcı kararı: kararlı olan tercih edilir, reset varsayılan kalır, hata olursa otomatik restart yedeği vardır, `map_switch_mode: restart` ile zorlanır.
 - **Açık:** `/cmd_vel` zincirinin reset sonrası sürüşte çalıştığı gerçek robotta sürülerek denenmedi (yalnız sahte sensörle görüldü).
+
+### K31-B2..B6. Asansör sağlamlığı, kat değişimi, başka kat hedefi, teslimat (`Multifloor-drive`, 2026-12-11)
+- **Kabin dolu:** yürütücü biniş öncesi ön boşluğu ölçer (15 s pencere, 0,20 m pay: TAHMİN); dolu kalırsa `cabin_occupied` ile durur, operatör onayı bekler.
+- **Kapı bekleme:** `door_wait_timeout_s` dolunca asansör "sorunlu" işaretlenir, görev bırakılır; otomatik diğer asansöre geçiş yok.
+- **Kat değişimi:** `SWITCH_MAP` kabindeyken haritayı ve ilk pozu dönüşümle verir; kapı her adımda katın iniş noktasından seçilir.
+- **Başka kat hedefi:** `go_to_address` asansör yolculuğu + Nav2 sürüşü; aktarma binişleri sırayla.
+- **Teslimat:** `/agv_manager/mission` (mission.py kararları, mission_client.py bağlantısı).
+- **Denenmedi:** hiçbiri gerçek robotta; hız değerleri değişmedi (kullanıcıya sorulacak).

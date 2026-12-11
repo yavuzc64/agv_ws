@@ -39,3 +39,26 @@ Robot kabin dışındayken panelde kat seçip "Kata vardık" deyin. Beklenen: `r
 Kabin dışında yakın bir hedef verin; robot gitmeli. Mod "gidiyor" olup robot **kıpırdamıyorsa** 8 Aralık sorunu tekrarlamıştır (`docs/wheel_odom_hata_raporu.md`): sistemi kapatmadan önce o rapordaki "süreç başına port durumu" bilgisini alın, sonra yeniden başlatın.
 
 **Kaydedin:** her denemede poz oturdu mu, kaç cm / derece düzeltme gerekti, A4 sonucu.
+
+## B. Sürüş grubu (dal `Multifloor-drive`)
+
+**Durum:** B1 gerçek robotda (şarj noktasında, sürüş yok) ölçüldü: harita değişimi `reset` 6/6, ~8,6 s; `restart` 6/6, ~17 s. B2-B5 yalnız robotsuz ya da sahte robotla denendi. **Her motor adımında** hız, süre ve e-stop hazırlığını yazın; kabin ve kapı boş olsun. Değişmemiş hızlar: kapı 0,12, kabinden çıkış 0,15, binişte 0,30 m/s.
+
+### B1. Harita değişimi (sürüşsüz)
+`ros2 param set /agv_manager map_switch_mode restart|reset` ile iki modu deneyin. Konsolda harita seçin, 2D Pose Estimate verin; mod IDLE'a dönene kadar geçen süreyi yazın. Hata olursa manager günlüğünde "yeniden aciliyor" yazar (otomatik restart yedeği).
+
+### B2. Kabin dolu ve çıkış
+1. Kabinde biri varken görev başlatın: robot girmemeli, ~15 s sonra "kabin dolu; devam onayı" beklemeli.
+2. Kabin boşalınca "Devam et": denetim yeniden yapılıp girmeli.
+3. Görevi kabinde iken iptal edin, mod IDLE olunca "Asansör bölgesinden çık": kalınan yerden dışarı çıkmalı.
+
+### B3. Kat değişimli görev
+Konsolda adres seçerek (B4) ya da asansör görevini başka kata başlatarak: kabine giriş, "Kat onayı", harita otomatik değişir, kabinden çıkış, konum doğrulaması. Kapı 120 s açılmazsa asansör "sorunlu" işaretlenir ve görev bırakılır.
+
+### B4. Başka kattaki adres
+`go_to_address` ile `<harita>/<adres>`. Robot asansöre gidip kat değiştirir, sonra adrese sürer.
+
+### B5. Teslimat
+Asansör panelindeki "Teslimat" alanına `harita/adres, harita/adres` yazıp başlatın. Her durakta "Teslim edildi" deyin; son onaydan sonra terminale dönmeli. Duraklara ulaşılamazsa doğrudan terminale döner.
+
+**Bu bölümde hiçbir adım robotta denenmedi; sahte robotta son sürüş adımları (B4 adrese varış, B5 durakta onay) görülmedi.** Kontrol listesi: masaüstü `todo_asansör.md`.
