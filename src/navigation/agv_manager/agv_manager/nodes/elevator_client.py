@@ -43,6 +43,7 @@ from agv_nav_msgs.srv import ElevatorCommand, SetMonitorProfile
 from geometry_msgs.msg import Pose, PoseStamped
 from rclpy.action import ActionClient
 from std_msgs.msg import Header
+from std_srvs.srv import Empty
 
 SETTLING = 'SETTLING'
 PROFILE = 'PROFILE'
@@ -56,6 +57,7 @@ SERVER_LOST_S = 3.0
 PROFILE_RETRY_S = 1.0
 MONITOR_FRESH_S = 1.0
 PLC_PIVOT_STATE = 'pivot'
+TRIP_WAIT_S = 60.0   # TAHMIN: bir asansor gorevi bitince robotun IDLE olmasi icin azami sure
 
 
 def _pose_message(pose: tuple) -> Pose:
@@ -107,6 +109,8 @@ class ElevatorClient:
         self.target_floor = ''
         self.problem_elevators: set = set()
         self._pending: Optional[tuple] = None   # ('map' | 'loc', baslangic [s])
+        self.trip = None                        # kat disi hedef adresi (map_bundle.Address)
+        self._trip_since_s = 0.0
         self._wait_since_s: Optional[float] = None
 
     @property
@@ -384,6 +388,9 @@ class ElevatorClient:
                 self._begin_map_switch()
             elif command.action is Action.LOC_CHECK:
                 self._pending = ('loc', time.monotonic())
+                # AMCL durgunken pozu yenilemez; mevcut konum kontrolu gibi guncelleme istenir.
+                if self.node.nomotion_client.service_is_ready():
+                    self.node.nomotion_client.call_async(Empty.Request())
             else:
                 self._finish(command.success)
 
@@ -468,6 +475,7 @@ class ElevatorClient:
         """
         if not self.task.is_active:
             self._sleep_executor_when_due(now_s)
+            self._step_trip(now_s)
             return
         if self.task.is_nav_running:
             self._watch_nav()
@@ -487,6 +495,78 @@ class ElevatorClient:
                   PLC: self._step_plc, SENDING: self._step_sending, ACCEPT: self._step_accept,
                   RUNNING: self._step_running}
         evolve[self._phase](now_s)
+
+    def start_trip(self, address) -> str:
+        """Baska kattaki bir adrese gider: once asansorle kat degisir, sonra Nav2 ile adrese gider.
+
+        Aktarmali yolda her asansor gorevi bitince siradaki baslatilir (_step_trip).
+
+        Args:
+            address: map_bundle.Address (baska kattan).
+
+        Returns:
+            Cevap metni; 'reddedildi' ile baslarsa yolculuk baslamamistir.
+        """
+        node = self.node
+        refusal = self._exit_refusal()
+        if refusal:
+            return f'reddedildi: {refusal}'
+        ride = self._next_ride(address)
+        if ride is None:
+            return f'reddedildi: {address.floor}. kata giden asansor yolu yok'
+        self.trip, self._trip_since_s = address, time.monotonic()
+        message = self._on_start(ElevatorCommand.Request(
+            command='start', elevator_id=ride.elevator_id, target_floor=ride.to_floor))
+        if message.startswith('reddedildi'):
+            self.trip = None
+            return message
+        node.operator.decide('task', f'kat disi hedef: {address.global_id}')
+        return f'{address.floor}. kata gidiliyor; {message}'
+
+    def _next_ride(self, address):
+        """Bulunulan kattan adresin katina giden yolun ilk binisini verir; yoksa None."""
+        node = self.node
+        pose = node._amcl_pose()
+        routes = [rides for rides in find_routes(
+            node.building, node.bundle.floor, address.floor,
+            None if pose is None else (pose[0], pose[1]), (address.x_m, address.y_m),
+            excluded=self.problem_elevators) if rides]
+        return routes[0][0] if routes else None
+
+    def _step_trip(self, now_s: float) -> None:
+        """Asansor gorevi bitince yolculugu surdurur: sonraki binis ya da hedefe Nav2 surusu.
+
+        Args:
+            now_s: Tekduze saat [s].
+        """
+        node = self.node
+        address = self.trip
+        if address is None:
+            return
+        if self.task.last_success is not True:
+            self.trip = None
+            return
+        if node.system.mode is not Mode.IDLE or node.task.is_active or node.map_switch.is_busy:
+            if time.monotonic() - self._trip_since_s > TRIP_WAIT_S:
+                node.get_logger().error('kat disi hedef: robot IDLE olmadi, yolculuk birakildi')
+                self.trip = None
+            return
+        self.trip = None
+        if node.bundle.floor == address.floor:
+            accepted = node.start_goal(
+                node._address_pose(address), node._value('controller_id'),
+                node._value('goal_checker_id'))
+            node.get_logger().info(f'kat disi hedefe son surus: {address.global_id} '
+                                   f'({"basladi" if accepted else "reddedildi"})')
+            return
+        ride = self._next_ride(address)
+        message = ('yol yok' if ride is None else self._on_start(ElevatorCommand.Request(
+            command='start', elevator_id=ride.elevator_id, target_floor=ride.to_floor)))
+        if ride is None or message.startswith('reddedildi'):
+            node.get_logger().error(f'kat disi hedef: sonraki binis baslamadi ({message})')
+            node.operator.decide('task', f'kat disi hedef yarida kaldi: {message}')
+            return
+        self.trip, self._trip_since_s = address, time.monotonic()
 
     def _watch_door_wait(self, now_s: float) -> None:
         """Kapi onayi beklerken sure dolarsa asansoru sorunlu isaretleyip gorevi birakir.
@@ -788,6 +868,8 @@ class ElevatorClient:
             self._goal_handle.cancel_goal_async()
         self._release_stage()
         self._pending = None
+        if not success:
+            self.trip = None
         if success:
             self.problem_elevators.clear()
         self._hand_out()

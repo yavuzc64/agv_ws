@@ -11,7 +11,7 @@
 | B1 | Nav2 süreçleri kapanmadan harita değişimi | kod bitti; gerçek robotta (sürüş yok) reset 6/6, restart 6/6; reset varsayılan |
 | B2 | Asansör sağlamlığı: kabin dolu, kesintiden çıkış, hızlar | kabin denetimi ve `exit` komutu bitti (robotsuz); hızlar değişmedi, değerleri kullanıcıya sorulacak |
 | B3 | Yürütücü: iki kapı ve kat değişimi | kod bitti; sahte robotla (domain 98, gerçek Nav2) SWITCH_MAP ve kat2'de EXIT_CABIN çalıştı; LOC_CHECK ve TO_DOOR düzenek sınırı yüzünden doğrulanmadı |
-| B4 | Başka kattaki hedef | yapılmadı |
+| B4 | Başka kattaki hedef | kod bitti (robotsuz); kat2'de sürüşün son adımı ve LOC_CHECK düzeltmesi denenmedi; kontrol listesi `todo_asansör.md` |
 | B5 | Çoklu teslimat ve terminal | yapılmadı |
 | B6 | Kapanış belgeleri, tablet raporu | yapılmadı |
 

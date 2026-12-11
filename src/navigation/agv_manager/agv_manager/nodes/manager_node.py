@@ -1729,9 +1729,12 @@ class ManagerNode(Node):
         address = find_address(self.bundle.addresses, request.address) if self.bundle else None
         if address is None:
             other = self.building.find_address(request.address, self.floor)
-            response.message = (
-                f'kat disi hedef henuz yok (adres {other.floor}. katta)' if other is not None
-                else f'adres bulunamadi: {request.address}')
+            if other is None:
+                response.message = f'adres bulunamadi: {request.address}'
+                return response
+            response.resolved_id = other.global_id
+            response.message = self.elevator.start_trip(other)
+            response.accepted = not response.message.startswith('reddedildi')
             return response
         response.resolved_id = address.global_id
         response.accepted = self.start_goal(
