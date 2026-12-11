@@ -1,13 +1,13 @@
 version: 1
 map_id: zemin
-floor: '0'
+floor: '-1'
 source:
   editor_map: zemin
-  revision: r0013
-bundle_sha: 6fb3837854448b85b5825df44525353a73369f75a2b5fd05e61245ac8c40fe40
+  revision: r0015
+bundle_sha: b3e200f92aedf93274d4fde90b39e2f8aa1f3ed65fb8fb2ec2f7b98de6f68bf9
 files:
-  addresses.yaml: f7a4226cd910e714f7dcfbf4a25f4ce55957aec572054a9c09ba2d20b033b40f
-  elevators.yaml: 5e08f64ca52f76d1e0f8f46cec5df9109f6e2794eafa19f8bea31a6c7aa123fc
+  addresses.yaml: 6d619cba6373aaecb29d0451b2e770fde5b6eea1dda48e109c90a54da3d64545
+  elevators.yaml: 2e384225f9c486852dd0120382dca9a9cf01202fe423f51e066345947eb59c0e
   gates.yaml: 9f64f7c3007c0adabd2f18d2f5bf7853267026a04c3621824e2e1c203ac28dae
   keepout.pgm: 3e8c2ff37868e71c0369a070e1825710275eb62437adf1d4fe273eb94f787e0e
   keepout.yaml: 1c4c699f91afab3462708204a26c6113adb0bc8bc9c79c71d8c7be6db536a07c
