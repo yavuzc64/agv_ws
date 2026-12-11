@@ -8,7 +8,7 @@
 | A1 | Editör: kat, kat tablosu, yayın düğmesi, yeni nokta biçimi, `building.yaml`, katlar arası asansör denetimi | bitti |
 | A2 | ROS'suz çekirdekler: bina modeli, asansör ağı, poz dönüşümü, program kurucu, asansör bölgesi, kabin kontrolü, teslimat | bitti |
 | A3 | Arayüzler ve konsol, elle kat geçişi, tek bina ayar dosyası | bitti (robotsuz denendi) |
-| B1 | Nav2 süreçleri kapanmadan harita değişimi | kod bitti, domain 98'de sahte sensörlerle denendi; gerçek robotta denenmedi |
+| B1 | Nav2 süreçleri kapanmadan harita değişimi | kod bitti; gerçek robotta (sürüş yok) reset 6/6, restart 6/6; reset varsayılan |
 | B2 | Asansör sağlamlığı: kabin dolu, kesintiden çıkış, hızlar | yapılmadı |
 | B3 | Yürütücü: iki kapı ve kat değişimi | yapılmadı |
 | B4 | Başka kattaki hedef | yapılmadı |
