@@ -21,6 +21,8 @@ devri (durgunluk, monitor profili, PLC pivot) kendisi yapar.
 
 Program (oda varsa): NAV, TO_FRONT, WAIT door_open, ENTER_CABIN, WAIT floor_ready, EXIT_CABIN,
 TO_DOOR. Odasiz katta NAV asansor onune gider ve TO_FRONT ile TO_DOOR yoktur.
+Kat degisiminde floor_ready onayindan sonra SWITCH_MAP (harita ve ilk poz), en sonda LOC_CHECK
+(konum denetimi) adimlari eklenir; oda varligi inilen kattan gelir.
 Kesinti (kol, e-stop, yardim cagrisi) ya da asama hatasi aciklama ile 'resume' beklemesine
 dusurur; operator onayinda ayni asama kalinan segmentten yeniden baslar. Kabinde ya da odada
 kendiliginden devam yoktur.
@@ -48,6 +50,8 @@ class ItemKind(Enum):
     NAV = 'nav'
     STAGE = 'stage'
     WAIT = 'wait'
+    SWITCH_MAP = 'switch_map'
+    LOC_CHECK = 'loc_check'
 
 
 @dataclass(frozen=True)
@@ -77,6 +81,10 @@ class Event(Enum):
     STAGE_OK = 'stage_ok'
     STAGE_FAILED = 'stage_failed'
     INTERRUPTED = 'interrupted'
+    MAP_OK = 'map_ok'
+    MAP_FAILED = 'map_failed'
+    LOC_OK = 'loc_ok'
+    LOC_FAILED = 'loc_failed'
 
 
 class Action(Enum):
@@ -87,6 +95,8 @@ class Action(Enum):
     SEND_STAGE = 'send_stage'
     CANCEL_STAGE = 'cancel_stage'
     FINISH = 'finish'
+    SWITCH_MAP = 'switch_map'
+    LOC_CHECK = 'loc_check'
 
 
 @dataclass
@@ -117,28 +127,33 @@ class Phase(Enum):
     WAITING = 'waiting'
 
 
-def build_program(has_room: bool) -> List[Item]:
+def build_program(has_room: bool, exit_has_room: Optional[bool] = None,
+                  change_floor: bool = False) -> List[Item]:
     """Asansor gorevinin adimlarini kurar.
 
     Args:
-        has_room: Bu katta oda kapisi noktalari (door_out, door_in) var mi.
+        has_room: Binilen kattaki kapida oda noktalari (door_out, door_in) var mi.
+        exit_has_room: Inilen kapida oda var mi; None ise has_room.
+        change_floor: Baska kata mi gidiliyor.
 
     Returns:
         Adim listesi.
     """
-    if not has_room:
-        return [Item(ItemKind.NAV, nav_target=NAV_FRONT),
-                Item(ItemKind.WAIT, wait=WAIT_DOOR_OPEN),
+    exit_has_room = has_room if exit_has_room is None else exit_has_room
+    program = [Item(ItemKind.NAV, nav_target=NAV_DOOR_OUT if has_room else NAV_FRONT)]
+    if has_room:
+        program.append(Item(ItemKind.STAGE, stage=STAGE_TO_FRONT))
+    program += [Item(ItemKind.WAIT, wait=WAIT_DOOR_OPEN),
                 Item(ItemKind.STAGE, stage=STAGE_ENTER_CABIN),
-                Item(ItemKind.WAIT, wait=WAIT_FLOOR_READY),
-                Item(ItemKind.STAGE, stage=STAGE_EXIT_CABIN)]
-    return [Item(ItemKind.NAV, nav_target=NAV_DOOR_OUT),
-            Item(ItemKind.STAGE, stage=STAGE_TO_FRONT),
-            Item(ItemKind.WAIT, wait=WAIT_DOOR_OPEN),
-            Item(ItemKind.STAGE, stage=STAGE_ENTER_CABIN),
-            Item(ItemKind.WAIT, wait=WAIT_FLOOR_READY),
-            Item(ItemKind.STAGE, stage=STAGE_EXIT_CABIN),
-            Item(ItemKind.STAGE, stage=STAGE_TO_DOOR)]
+                Item(ItemKind.WAIT, wait=WAIT_FLOOR_READY)]
+    if change_floor:
+        program.append(Item(ItemKind.SWITCH_MAP))
+    program.append(Item(ItemKind.STAGE, stage=STAGE_EXIT_CABIN))
+    if exit_has_room:
+        program.append(Item(ItemKind.STAGE, stage=STAGE_TO_DOOR))
+    if change_floor:
+        program.append(Item(ItemKind.LOC_CHECK))
+    return program
 
 
 class ElevatorTask:
@@ -206,24 +221,30 @@ class ElevatorTask:
         if item is None:
             return ''
         if self.waiting_for == WAIT_RESUME:
-            return f'RESUME_{STAGE_NAMES.get(item.stage, "")}'
+            name = STAGE_NAMES[item.stage] if item.kind is ItemKind.STAGE else item.kind.name
+            return f'RESUME_{name}'
         if item.kind is ItemKind.NAV:
             return f'NAV_{item.nav_target.upper()}'
         if item.kind is ItemKind.STAGE:
             return STAGE_NAMES[item.stage]
-        return f'WAIT_{item.wait.upper()}'
+        if item.kind is ItemKind.WAIT:
+            return f'WAIT_{item.wait.upper()}'
+        return item.kind.name
 
     @property
     def resume_segment(self) -> int:
         """Devam onayinda asamanin baslayacagi segment."""
         return self._resume_segment
 
-    def start(self, elevator_id: str, has_room: bool) -> List[Command]:
+    def start(self, elevator_id: str, has_room: bool, exit_has_room: Optional[bool] = None,
+              change_floor: bool = False) -> List[Command]:
         """Gorevi baslatir; zaten suruyorsa hicbir sey yapmaz.
 
         Args:
             elevator_id: Asansor kimligi.
-            has_room: Bu katta oda kapisi noktalari var mi.
+            has_room: Binilen kapida oda noktalari var mi.
+            exit_has_room: Inilen kapida oda var mi; None ise has_room.
+            change_floor: Baska kata mi gidiliyor.
 
         Returns:
             Nav2 segmentini baslatan komut; gorev suruyorsa bos.
@@ -231,7 +252,7 @@ class ElevatorTask:
         if self.is_active:
             return []
         self.elevator_id = elevator_id
-        self._program = build_program(has_room)
+        self._program = build_program(has_room, exit_has_room, change_floor)
         self._index = 0
         self._resume_segment = 0
         self.last_success = None
@@ -260,6 +281,12 @@ class ElevatorTask:
         item = self._program[self._index]
         if item.kind is ItemKind.NAV:
             return self._in_nav(event)
+        if item.kind is ItemKind.SWITCH_MAP:
+            return self._in_step(event, Event.MAP_OK, Event.MAP_FAILED,
+                                 'harita degisti', f'harita degistirilemedi ({reason})')
+        if item.kind is ItemKind.LOC_CHECK:
+            return self._in_step(event, Event.LOC_OK, Event.LOC_FAILED,
+                                 'konum dogrulandi', f'konum dogrulanamadi ({reason})')
         return self._in_stage(event, reason, segment)
 
     def _enter_item(self, message: str) -> List[Command]:
@@ -281,6 +308,10 @@ class ElevatorTask:
         self.phase = Phase.RUNNING
         if item.kind is ItemKind.NAV:
             return [Command(Action.SEND_NAV, nav_target=item.nav_target)]
+        if item.kind is ItemKind.SWITCH_MAP:
+            return [Command(Action.SWITCH_MAP)]
+        if item.kind is ItemKind.LOC_CHECK:
+            return [Command(Action.LOC_CHECK)]
         return [Command(Action.SEND_STAGE, stage=item.stage, start_segment=0)]
 
     def _advance(self, message: str) -> List[Command]:
@@ -340,6 +371,26 @@ class ElevatorTask:
             return self._advance('asansore varildi, yurutucuye devir')
         if event is Event.NAV_FAILED:
             return self._finish(False, 'asansor onune ya da oda kapisina gidilemedi')
+        return []
+
+    def _in_step(self, event: Event, ok: Event, failed: Event, done_message: str,
+                 failed_message: str) -> List[Command]:
+        """Surus icermeyen adimda (harita degisimi, konum denetimi) olaylari isler.
+
+        Args:
+            event: Gelen olay.
+            ok: Adimi bitiren olay.
+            failed: Adimi durduran olay.
+            done_message: Basari aciklamasi.
+            failed_message: Hata aciklamasi.
+
+        Returns:
+            Komutlar.
+        """
+        if event is ok:
+            return self._advance(done_message)
+        if event is failed:
+            return self._wait_resume(f'{failed_message}; devam icin onay bekleniyor', 0)
         return []
 
     def _in_stage(self, event: Event, reason: str, segment: int) -> List[Command]:
@@ -410,6 +461,8 @@ class ElevatorTask:
             return []
         if self.waiting_for == WAIT_RESUME:
             item = self._program[self._index]
+            if item.kind is not ItemKind.STAGE:
+                return self._enter_item('adim yeniden deneniyor')
             self.phase = Phase.RUNNING
             self.waiting_for = ''
             self.message = 'asama kalinan segmentten yeniden basliyor'
