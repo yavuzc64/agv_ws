@@ -493,3 +493,12 @@ K29 ek 2 (2026-12-07 akşam saha): hızlı bölgede normal alanla 0,9, 0,88 üst
 - **Uygulama:** `/agv_manager/set_map` (`agv_nav_msgs/SetMap`); konsolda "Harita / kat" bölümü. Görev, asansör görevi, kurtarma sürerken ve motor gücü kesikken reddedilir. Harita değişince kayıtlı poz verilmez.
 - **Doğrulama:** birim testleri ve robotsuz deneme (domain 96, sahte süreç grubu): zemin -> kat2, adres listesi ve navigasyon komutu yenilendi.
 - **Doğrulanmadı / açık:** gerçek Nav2 ve robot, sayfanın tarayıcıdaki görünümü. Seçim kalıcı değil: autonomy yeniden başlatılınca `manager.yaml` `map_id` (zemin) açılır.
+
+### K31. Çok katlı navigasyon planı: asansör kataloğu, kabinde harita değişimi, teslimat (`Multifloor-navigation` branch'i, 2026-12-11)
+- **Karar (kullanıcı):** plan `docs/CokKat/PLAN.md`. Sürüşü etkilemeyenler (editör, bina dosyası, arayüzler, ROS'suz çekirdekler, konsol) grup A olarak bu dalda; sürüşü etkileyenler grup B olarak yeni dalda yazılır. Saha testleri iki grubun kodu da hazır olunca: önce kullanıcı asansör adımını konsoldan elle dener (A), sonra B. Tüm kontroller şimdilik konsolda; tablete eklenecekler plan sonunda raporlanır. Mevcut haritalar (zemin, kat1, kat2) test için yeterli.
+- **Asansör kataloğu:** hangi asansörün hangi kata hangi kapıyla gittiği editör noktalarından gelir (`elevator`, `role`, yeni `door: a|b`; her katta tek `cabin` çapası). Öncelik, açık/kapalı ve kapı bekleme süresi elle yazılan `maps/nav/elevator_catalog.yaml`'da. Bir katta birden fazla asansör olabilir, her asansör her kata gitmeyebilir; bir asansör iki kapılı ve ön odasız.
+- **Seçim:** önce erişim (en az biniş, gerekirse aktarma), sonra öncelik, sonra düz uzaklık. Sorun çıkarsa (kapı onayı zaman aşımı, kabin dolu, tekrarlanan aşama hatası ya da konsoldan istek) diğer yol. Hesap yalnız görev başında ve sorun anında; periyodik yük yok.
+- **Harita değişimi:** "kata vardık" onayından sonra robot kabinde dururken; ilk poz kabin çapası üzerinden dönüştürülür, çıkış hedef katın kapı noktalarıyla sürülür (aynı kapı dönüşlü, karşı kapı düz), kapı dışında lidar uyumuyla doğrulanır. Nav2 kapatılmaz (`LoadMap`).
+- **Terminal ve teslimat:** terminal etiketle (`properties.terminal`). Başarılı görevde onaydan sonra, başarısızda doğrudan terminale. Duraklar kata göre gruplanır, kat içinde en yakın önce.
+- **Kabin dolu:** girmez, yeniden bakar, boşalmazsa diğer asansör ya da yardım; girişte fark ederse ön noktaya geri çekilir.
+- **Açık:** asansör hızları, teslim onayı zaman aşımı, ana kat, iki kapılı asansörde hangi katta hangi kapı.
