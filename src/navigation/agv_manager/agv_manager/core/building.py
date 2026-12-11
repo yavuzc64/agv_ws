@@ -18,11 +18,11 @@ Model yalniz yuklemede kurulur; sorgular bellektedir. Kaynak dosyalar maps/nav a
 (bicim: navigation/docs/HARITA_YAYINLAMA.md).
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional
 
 from navigation.core.map_bundle import (
-    Address, BundleError, Elevator, find_address, load_building, load_bundle, load_catalog,
+    Address, BundleError, Elevator, find_address, is_terminal, load_building_config, load_bundle,
     MapBundle)
 
 DEFAULT_PRIORITY = 0
@@ -52,12 +52,14 @@ class Building:
     Attributes:
         floors: Kat -> o katin harita paketi.
         catalog: Asansor kimligi -> ayar.
-        errors: Yuklenemeyen paketlerin aciklamalari.
+        home_floor: Bulunulan katta terminal yoksa donulen kat.
+        errors: Yuklenemeyen paketlerin ve ayar hatalarinin aciklamalari.
     """
 
     floors: Dict[str, MapBundle] = field(default_factory=dict)
     catalog: Dict[str, ElevatorSettings] = field(default_factory=dict)
     errors: List[str] = field(default_factory=list)
+    home_floor: str = ''
 
     def settings(self, elevator_id: str) -> ElevatorSettings:
         """Asansorun ayarini verir; katalogda yoksa varsayilani."""
@@ -110,7 +112,7 @@ def parse_settings(entry: dict) -> ElevatorSettings:
     """Katalog kaydini ayara cevirir; eksik alan varsayilan olur.
 
     Args:
-        entry: elevator_catalog.yaml kaydi.
+        entry: building.yaml asansor kaydi.
 
     Returns:
         Ayar.
@@ -123,21 +125,30 @@ def parse_settings(entry: dict) -> ElevatorSettings:
 
 
 def load(maps_root: str) -> Building:
-    """building.yaml'daki paketleri ve katalogu yukler; bozuk paket atlanip errors'a yazilir.
+    """building.yaml'daki paketleri ve ayarlari yukler; bozuk paket atlanip errors'a yazilir.
 
     Args:
         maps_root: Paket koku (maps/nav).
 
     Returns:
-        Bina.
+        Bina; adreslerin terminal alani building.yaml'dan gelir.
     """
-    building = Building(catalog={
-        key: parse_settings(value) for key, value in load_catalog(maps_root).items()})
-    for floor, map_id in load_building(maps_root).items():
+    config = load_building_config(maps_root)
+    building = Building(home_floor=config['home_floor'], catalog={
+        key: parse_settings(value) for key, value in config['elevators'].items()})
+    for floor, entry in config['floors'].items():
+        map_id, terminals = entry['map_id'], entry['terminals']
+        if not map_id:
+            continue
         try:
             bundle = load_bundle(maps_root, map_id)
         except (BundleError, OSError, KeyError, TypeError, ValueError) as error:
             building.errors.append(f'kat {floor} ({map_id}): {error}')
             continue
+        building.errors.extend(
+            f"kat {floor}: terminal '{name}' adreslerde yok" for name in terminals
+            if not any(is_terminal(address, [name]) for address in bundle.addresses))
+        bundle.addresses = [replace(address, terminal=is_terminal(address, terminals))
+                            for address in bundle.addresses]
         building.floors[floor] = bundle
     return building

@@ -25,12 +25,12 @@ Paket dosyalari:
     keepout.yaml/.pgm   purpose=keepout katmanlarinin birlesimi (yoksa dosya da yok)
     speed.yaml/.pgm     purpose=speed_limit katmanlarinin birlesimi (yoksa dosya da yok)
     zones.yaml      purpose=safe bolgeleri (genis mod ve hiz artisi)
-    addresses.yaml  type=goal noktalari (properties.terminal: donus noktasi)
+    addresses.yaml  type=goal noktalari
     gates.yaml      purpose=gate bolgeleri ve iki ucu (type=via, properties.gate / properties.end)
     elevators.yaml  asansor noktalari (type=via; properties.elevator, role, door, order)
 
-Paket kokunde ayrica building.yaml (kat -> etkin paket; yayin kendi katini gunceller) ve elle
-yazilan elevator_catalog.yaml (asansor onceligi) durur.
+Paket kokunde ayrica binanin tek ayar dosyasi building.yaml durur: kat basina etkin paket
+(yayin gunceller) ve terminaller, ana kat, asansor ayarlari (elle).
 """
 
 from dataclasses import dataclass, field
@@ -54,7 +54,15 @@ ELEVATORS_NAME = 'elevators.yaml'
 ELEVATOR_ROLES = ('door_out', 'door_in', 'route', 'front', 'cabin')
 ELEVATOR_DOORS = ('a', 'b')
 BUILDING_NAME = 'building.yaml'
-CATALOG_NAME = 'elevator_catalog.yaml'
+BUILDING_HEADER = """\
+# Binanin ayar dosyasi. Elle duzenlenir; yayin yalniz kat -> map_id kaydini degistirir
+# (o zaman dosya yeniden yazilir ve elle eklenen yorumlar kaybolur).
+#   home_floor: bulunulan katta terminal yoksa donulen kat
+#   floors.<kat>.map_id: etkin navigasyon paketi (editorde "Yayinla" yazar)
+#   floors.<kat>.terminals: gorev sonunda donulebilecek adresler (adi ya da kimligi)
+#   elevators.<kimlik>: priority (buyuk olan once), enabled, door_wait_timeout_s [s]
+# Hangi asansorun hangi kata hangi kapiyla gittigi haritadaki asansor noktalarindan gelir.
+"""
 # Katlar arasi ayni asansorun kapi onu noktasi kabine gore bu kadardan fazla farkliysa uyarilir.
 # TAHMIN degerler: poz donusumu kabin noktasina dayanir.
 ELEVATOR_FLOOR_TOL_M = 0.10
@@ -503,18 +511,6 @@ def _polygon_list(polygon) -> List[List[float]]:
     return [[float(point[0]), float(point[1])] for point in polygon]
 
 
-def _is_true(value) -> bool:
-    """Editor ozelliginin acik olup olmadigini soyler (mantiksal, sayi ya da metin).
-
-    Args:
-        value: Ozellik degeri.
-
-    Returns:
-        Acik ise True.
-    """
-    return str(value).strip().lower() in ('true', '1', 'evet', 'yes')
-
-
 def _build_addresses(waypoints: List[dict], map_id: str, floor: str) -> List[dict]:
     """type=goal noktalarindan adres kayitlari uretir.
 
@@ -535,7 +531,6 @@ def _build_addresses(waypoints: List[dict], map_id: str, floor: str) -> List[dic
         addresses.append({
             'id': waypoint['id'], 'name': waypoint.get('name') or waypoint['id'],
             'room': str(properties.get('room', '')),
-            'terminal': _is_true(properties.get('terminal')),
             'x': float(position['x']), 'y': float(position['y']),
             'yaw': yaw_from_pose(waypoint['pose']), 'map_id': map_id, 'floor': floor})
     return addresses
@@ -1013,12 +1008,36 @@ def _check_across_floors(records: List[dict], floor: str, out_root: Path,
         for other_floor, item in matches:
             warnings.extend(_compare_floors(record, item, other_floor))
         if record['id'] not in catalog:
-            warnings.append(f"asansor '{record['id']}' {CATALOG_NAME} icinde yok; "
+            warnings.append(f"asansor '{record['id']}' {BUILDING_NAME} icinde yok; "
                             'varsayilan oncelik kullanilir')
 
 
+def load_building_config(maps_root) -> dict:
+    """Binanin ayar dosyasini okur.
+
+    Args:
+        maps_root: Paket koku (maps/nav); ~ acilir.
+
+    Returns:
+        home_floor (metin, yoksa bos), floors (kat -> {map_id, terminals}) ve elevators
+        (kimlik -> ayarlar); dosya yoksa hepsi bos.
+    """
+    path = Path(os.path.expanduser(str(maps_root))) / BUILDING_NAME
+    data = _load_yaml(path, {}) or {}
+    floors = {}
+    for floor, entry in (data.get('floors') or {}).items():
+        entry = dict(entry or {})
+        floors[str(floor)] = {
+            'map_id': str(entry.get('map_id') or ''),
+            'terminals': [str(item) for item in entry.get('terminals') or []]}
+    home = data.get('home_floor')
+    return {'home_floor': '' if home is None else str(home), 'floors': floors,
+            'elevators': {str(key): dict(value or {})
+                          for key, value in (data.get('elevators') or {}).items()}}
+
+
 def load_building(maps_root) -> Dict[str, str]:
-    """Kat -> etkin paket tablosunu okur.
+    """Kat -> etkin paket tablosunu verir.
 
     Args:
         maps_root: Paket koku (maps/nav); ~ acilir.
@@ -1026,37 +1045,51 @@ def load_building(maps_root) -> Dict[str, str]:
     Returns:
         Kat -> map_id; dosya yoksa bos.
     """
-    path = Path(os.path.expanduser(str(maps_root))) / BUILDING_NAME
-    data = _load_yaml(path, {}) or {}
-    return {str(floor): str(map_id) for floor, map_id in (data.get('floors') or {}).items()}
+    return {floor: entry['map_id']
+            for floor, entry in load_building_config(maps_root)['floors'].items()
+            if entry['map_id']}
 
 
 def load_catalog(maps_root) -> Dict[str, dict]:
-    """Elle yazilan asansor katalogunu okur.
+    """Asansor ayarlarini verir.
 
     Args:
         maps_root: Paket koku (maps/nav); ~ acilir.
 
     Returns:
-        Asansor kimligi -> ayarlar (priority, enabled, door_wait_timeout_s); dosya yoksa bos.
+        Asansor kimligi -> ayarlar (priority, enabled, door_wait_timeout_s).
     """
-    path = Path(os.path.expanduser(str(maps_root))) / CATALOG_NAME
-    data = _load_yaml(path, {}) or {}
-    return {str(key): dict(value or {}) for key, value in (data.get('elevators') or {}).items()}
+    return load_building_config(maps_root)['elevators']
+
+
+def is_terminal(address: Address, terminals: List[str]) -> bool:
+    """Adres, kimligi ya da adiyla terminal listesinde mi."""
+    return address.address_id in terminals or address.name in terminals
 
 
 def _update_building(out_root: Path, floor: str, map_id: str) -> None:
-    """Yayinlanan paketi katinin etkin paketi yapar; paketin eski kat kaydini siler.
+    """Yayinlanan paketi katinin etkin paketi yapar; degisiklik yoksa dosyaya dokunmaz.
+
+    Paket baska kattan tasindiysa kat kaydi (terminalleriyle) yeni kata gecer.
 
     Args:
         out_root: Paket koku.
         floor: Kat.
         map_id: Yayinlanan paket.
     """
-    floors = {key: value for key, value in load_building(out_root).items() if value != map_id}
-    floors[floor] = map_id
+    config = load_building_config(out_root)
+    floors = config['floors']
+    if floors.get(floor, {}).get('map_id') == map_id:
+        return
+    moved = next((floors.pop(key) for key, entry in list(floors.items())
+                  if entry['map_id'] == map_id), None)
+    entry = moved or floors.get(floor) or {'terminals': []}
+    floors[floor] = {'map_id': map_id, 'terminals': entry['terminals']}
+    config['floors'] = dict(sorted(floors.items()))
     temporary = out_root / f'.{BUILDING_NAME}.tmp'
-    _write_yaml(temporary, {'floors': dict(sorted(floors.items()))})
+    temporary.write_text(
+        BUILDING_HEADER + yaml.safe_dump(config, sort_keys=False, allow_unicode=True),
+        encoding='utf-8')
     os.replace(temporary, out_root / BUILDING_NAME)
 
 
@@ -1133,6 +1166,10 @@ def publish_bundle(editor_map_dir: Path, map_id: str, floor: str, out_root: Path
     staging.rename(target)
     shutil.rmtree(previous, ignore_errors=True)
     _update_building(out_root, floor, map_id)
+    published = load_bundle(str(out_root), map_id).addresses
+    for name in load_building_config(out_root)['floors'][floor]['terminals']:
+        if not any(is_terminal(address, [name]) for address in published):
+            warnings.append(f"terminal '{name}' bu katin adreslerinde yok ({BUILDING_NAME})")
     return PublishResult(str(target), sha, warnings)
 
 
@@ -1245,7 +1282,7 @@ def load_bundle(maps_root: str, map_id: str, verify: bool = True) -> MapBundle:
         addresses=[Address(
             address_id=item['id'], name=item['name'], room=str(item.get('room', '')),
             x_m=item['x'], y_m=item['y'], yaw_rad=item['yaw'], map_id=item['map_id'],
-            floor=str(item['floor']), terminal=bool(item.get('terminal', False)))
+            floor=str(item['floor']))
             for item in addresses],
         gates=[Gate(
             gate_id=item['id'], name=item['name'], polygon=item['polygon'],

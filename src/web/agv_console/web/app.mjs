@@ -379,8 +379,22 @@ function toast(text) {
 function fillAddresses() {
   const select = $('address');
   const placeholder = Object.assign(document.createElement('option'), { value: '', textContent: 'Adres seç…' });
-  select.replaceChildren(placeholder, ...state.info.addresses.map((item) =>
-    Object.assign(document.createElement('option'), { value: item.id, textContent: item.room ? `${item.name} (${item.room})` : item.name })));
+  const option = (item, enabled) => Object.assign(document.createElement('option'), {
+    value: item.id, disabled: !enabled,
+    textContent: `${item.name}${item.room ? ` (${item.room})` : ''}${item.terminal ? ' · terminal' : ''}`,
+  });
+  // Baska kattaki adrese gitmek henuz yok (grup B); listede gorunur ama secilemez.
+  const floors = (state.info.building && state.info.building.floors) || [];
+  const here = floors.find((entry) => entry.map_id === state.info.map_id);
+  const groups = floors.length ? floors : [{ floor: state.info.floor, map_id: state.info.map_id, addresses: state.info.addresses }];
+  const shown = here || !floors.length ? groups : [{ floor: state.info.floor, map_id: state.info.map_id, addresses: state.info.addresses }, ...groups];
+  select.replaceChildren(placeholder, ...shown.map((entry) => {
+    const current = entry.map_id === state.info.map_id;
+    const group = document.createElement('optgroup');
+    group.label = `Kat ${entry.floor}${current ? ' (buradasınız)' : ''}`;
+    group.append(...entry.addresses.map((item) => option(item, current)));
+    return group;
+  }));
 }
 
 function el(tag, className, text) {

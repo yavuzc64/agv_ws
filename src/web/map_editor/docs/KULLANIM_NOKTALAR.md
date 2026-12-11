@@ -23,9 +23,9 @@ Nokta panelindeki **Asansör** alanları `properties.elevator`, `role`, `order` 
 
 Eksene oturtmak için x ve y alanlarını elle girin: `door_in = door_out + d·(cos yaw, sin yaw)`. Yayın, `door_in` ve `cabin` noktaları eksenden 5 cm'den fazla saparsa hata verir. Her katın haritasına aynı kimlikle en az `front` ve `cabin` konur; oda olan katta kapı noktaları da konur.
 
-**İki kapılı asansör:** Kapı seçimi `B` olan `front` (ve varsa oda noktaları) karşı kapınındır ve kabine ters yönden bakar. Kabin noktası tektir. Bir katta yalnız açılan kapının noktaları konur; asansörün o katta hiç noktası yoksa o kata gitmiyor sayılır. Öncelik ve kapalı/açık ayarı `maps/nav/elevator_catalog.yaml` dosyasındadır.
+**İki kapılı asansör:** Kapı seçimi `B` olan `front` (ve varsa oda noktaları) karşı kapınındır ve kabine ters yönden bakar. Kabin noktası tektir. Bir katta yalnız açılan kapının noktaları konur; asansörün o katta hiç noktası yoksa o kata gitmiyor sayılır. Öncelik ve kapalı/açık ayarı `maps/nav/building.yaml` içindeki `elevators` bölümündedir.
 
-**Terminal:** Hedef noktada "Terminal" kutusu (`properties.terminal`), görev bitince ya da başarısız olunca robotun dönebileceği noktayı işaretler.
+**Terminal:** editörde işaretlenmez; dönülebilecek adresler `maps/nav/building.yaml` içinde kat başına `terminals` listesine adı ya da kimliğiyle yazılır.
 
 **Kat ve yayın:** üst çubukta haritanın katı girilir; "Yayınla" etkin revizyonu o katın navigasyon paketi yapar (`maps/nav/`, `building.yaml`). Sahnenin solundaki oval düğmeler katlar arasında gezdirir; yeşil çerçeve yayınlanmış katı gösterir.
 

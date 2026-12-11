@@ -47,7 +47,6 @@ Tek maske iki işe yarar: robot bölgede yavaşlar ve global planlayıcı bölge
 - `type: goal` nokta adres olur (`addresses.yaml`). Oda numarası `properties.room` ile verilir (tablet girişi).
 - Geçit uçları (A ve B geçit **çokgeninin dışında** olmalı; çıkış kurtarması bu uçlara gider ve bölge içinde kalırsa döngüye girer): iki `type: via` nokta, `properties.gate: <geçit bölgesinin kimliği>` ve `properties.end: a` ya da `b`. A pozunun yönü B'ye bakmalıdır. Ucu eksik ya da tekrarlı geçit yayını durdurur.
 
-- `type: goal` noktada `properties.terminal: true` ise adres, görev sonunda dönülebilecek terminaldir.
 
 ## Asansör noktaları (`elevators.yaml`)
 Hepsi `type: via`. `properties.elevator` asansör kimliği (bütün katlarda aynı), `properties.role` rol, `properties.door` kapı (`a` ya da `b`, boşsa `a`), route için `properties.order`. Editörde nokta panelindeki Asansör alanlarından girilir (`src/web/map_editor/docs/KULLANIM_NOKTALAR.md`).
@@ -59,8 +58,20 @@ Hepsi `type: via`. `properties.elevator` asansör kimliği (bütün katlarda ayn
 Yayın hata verir: eksik ya da tekrar eden rol, bilinmeyen kapı, route sırası tekrarı, `door_in` kapı ekseninden ya da `cabin` kapı önü ekseninden 0,05 m'den fazla sapmışsa ya da eksenin gerisindeyse. Uyarı verir (yayın sürer): oda hattında 0,35 m içinde dolu hücre; `front` yönü kabin yönüyle uyumsuz; aynı asansörün başka kattaki kapı geometrisi kabine göre 0,10 m ya da 5°'den farklı; asansör tek katta; katalogda yok.
 
 ## Bina dosyaları (`maps/nav/`)
-- `building.yaml`: kat -> etkin paket. Yayın kendi katının kaydını yazar; paket başka kata yayınlanırsa eski kaydı silinir.
-- `elevator_catalog.yaml`: elle düzenlenir; asansör başına `priority`, `enabled`, `door_wait_timeout_s`.
+- `building.yaml`: binanın tek ayar dosyası. Yayın yalnız `floors.<kat>.map_id` yazar (paket başka kata yayınlanırsa kaydı terminalleriyle taşınır); diğer alanlar elle düzenlenir. Eşleme değişince dosya yeniden yazılır, elle eklenen yorumlar silinir.
+
+```yaml
+home_floor: '-1'            # bulunulan katta terminal yoksa dönülen kat
+floors:
+  '-1':
+    map_id: zemin           # yayın yazar
+    terminals: [Şarj istasyonu]   # adres adı ya da kimliği
+elevators:
+  asansor1:
+    priority: 10            # büyük olan önce
+    enabled: true           # false: hiç seçilmez
+    door_wait_timeout_s: 120.0    # [s]
+```
 
 ## Adımlar
 1. Editörde düzenle, kaydet, etkinleştir, katı girin.

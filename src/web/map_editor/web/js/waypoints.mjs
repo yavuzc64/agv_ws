@@ -195,19 +195,3 @@ export function elevatorChains(document) {
   }
   return chains;
 }
-
-/** Hedef noktasinin donus (terminal) isaretini yerinde yazar; hedef disinda ve kapaliysa siler. */
-export function setTerminal(waypoint, terminal) {
-  const properties = { ...(waypoint.properties ?? {}) };
-  delete properties.terminal;
-  if (terminal && waypoint.type === 'goal') {
-    properties.terminal = true;
-  }
-  waypoint.properties = properties;
-}
-
-/** Nokta donus (terminal) noktasi mi. */
-export function isTerminal(waypoint) {
-  return ['true', '1', 'evet', 'yes'].includes(
-    String((waypoint.properties ?? {}).terminal ?? '').toLowerCase());
-}

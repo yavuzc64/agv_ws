@@ -501,4 +501,5 @@ K29 ek 2 (2026-12-07 akşam saha): hızlı bölgede normal alanla 0,9, 0,88 üst
 - **Harita değişimi:** "kata vardık" onayından sonra robot kabinde dururken; ilk poz kabin çapası üzerinden dönüştürülür, çıkış hedef katın kapı noktalarıyla sürülür (aynı kapı dönüşlü, karşı kapı düz), kapı dışında lidar uyumuyla doğrulanır. Nav2 kapatılmaz (`LoadMap`).
 - **Terminal ve teslimat:** terminal etiketle (`properties.terminal`). Başarılı görevde onaydan sonra, başarısızda doğrudan terminale. Duraklar kata göre gruplanır, kat içinde en yakın önce.
 - **Kabin dolu:** girmez, yeniden bakar, boşalmazsa diğer asansör ya da yardım; girişte fark ederse ön noktaya geri çekilir.
-- **Açık:** asansör hızları, teslim onayı zaman aşımı, ana kat, iki kapılı asansörde hangi katta hangi kapı.
+- **Güncelleme (kullanıcı, 2026-12-11):** terminal işareti ve kat ayarları binaya özel tek dosyada: `maps/nav/building.yaml` (`home_floor`, kat başına `map_id` ve `terminals`, `elevators` ayarları). `elevator_catalog.yaml` ve editör terminal kutusu kaldırıldı. Ana kat `-1` (zemin sanılan kat), terminal oradaki şarj istasyonu.
+- **Açık:** asansör hızları, teslim onayı zaman aşımı, iki kapılı asansörde hangi katta hangi kapı.

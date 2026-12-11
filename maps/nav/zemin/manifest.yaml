@@ -4,9 +4,9 @@ floor: '-1'
 source:
   editor_map: zemin
   revision: r0015
-bundle_sha: b3e200f92aedf93274d4fde90b39e2f8aa1f3ed65fb8fb2ec2f7b98de6f68bf9
+bundle_sha: f7870228ca93d39fe3a6a11bd64ce3c6bc673480cb50baf76eff2b923f6ee6ae
 files:
-  addresses.yaml: 6d619cba6373aaecb29d0451b2e770fde5b6eea1dda48e109c90a54da3d64545
+  addresses.yaml: e6b408b60c1fdede39fae6d306bf8d572c9a500b73f4ae310e2052a68ade4c10
   elevators.yaml: 2e384225f9c486852dd0120382dca9a9cf01202fe423f51e066345947eb59c0e
   gates.yaml: 9f64f7c3007c0adabd2f18d2f5bf7853267026a04c3621824e2e1c203ac28dae
   keepout.pgm: 3e8c2ff37868e71c0369a070e1825710275eb62437adf1d4fe273eb94f787e0e

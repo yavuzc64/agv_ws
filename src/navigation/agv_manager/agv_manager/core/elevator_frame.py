@@ -21,7 +21,9 @@ konumu kat degisirken degismez.
 import math
 from typing import Tuple
 
+from agv_manager.core.building import Building
 from agv_manager.core.elevator_route import wrap_angle_rad
+from agv_manager.core.elevator_zone import CABIN_RADIUS_M
 
 Pose = Tuple[float, float, float]
 
@@ -43,3 +45,36 @@ def to_other_floor(pose: Pose, from_cabin: Pose, to_cabin: Pose) -> Pose:
     x_m = to_cabin[0] + math.cos(turn_rad) * dx - math.sin(turn_rad) * dy
     y_m = to_cabin[1] + math.sin(turn_rad) * dx + math.cos(turn_rad) * dy
     return x_m, y_m, wrap_angle_rad(pose[2] + turn_rad)
+
+
+def plan_arrival(building: Building, floor: str, elevator_id: str, target_floor: str,
+                 pose: Pose) -> Tuple[str, Pose]:
+    """Elle kat gecisini hesaplar: kabindeki robot icin hedef paket ve ilk poz.
+
+    Robot kabinde degilse pozun donusturulmesi anlamsizdir; bu yuzden reddedilir.
+
+    Args:
+        building: Bina.
+        floor: Bulunulan kat.
+        elevator_id: Binilen asansor.
+        target_floor: Varilan kat.
+        pose: Robotun bulunulan kat haritasindaki pozu.
+
+    Returns:
+        (map_id, hedef haritadaki poz).
+
+    Raises:
+        ValueError: Kat ya da asansor uygun degilse ya da robot kabinde degilse.
+    """
+    here = building.elevator(floor, elevator_id)
+    if here is None:
+        raise ValueError(f"bulunulan katta ({floor}) '{elevator_id}' asansoru yok")
+    if target_floor == floor:
+        raise ValueError(f'zaten {floor}. kattasiniz')
+    there = building.elevator(target_floor, elevator_id)
+    if there is None:
+        raise ValueError(f"'{elevator_id}' {target_floor}. kata gitmiyor ya da kat yayinlanmamis")
+    distance_m = math.dist(pose[:2], here.cabin[:2])
+    if distance_m > CABIN_RADIUS_M:
+        raise ValueError(f'robot kabinde degil (kabin noktasina {distance_m:.1f} m)')
+    return building.floors[target_floor].map_id, to_other_floor(pose, here.cabin, there.cabin)

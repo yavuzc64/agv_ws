@@ -1,7 +1,0 @@
-# Elle duzenlenir. Hangi asansorun hangi kata hangi kapiyla gittigi buradan degil, harita
-# paketlerindeki asansor noktalarindan gelir (docs: navigation/docs/HARITA_YAYINLAMA.md).
-elevators:
-  asansor1:
-    priority: 10               # buyuk olan once secilir
-    enabled: true              # false: hic secilmez (ariza, bakim)
-    door_wait_timeout_s: 120.0 # [s] TAHMIN; kapi onayi bu surede gelmezse diger yol denenir

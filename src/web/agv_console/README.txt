@@ -20,6 +20,8 @@ EN COK KULLANILAN CALISTIRMA KONFIGURASYONU
   Asansor secilir, 'Asansore git' ile gorev baslar; kapi acik ve kata gelindi onaylari ile 'Devam et'
   buradan verilir (/agv_manager/elevator servisi: start, confirm, cancel). Asansor listesi aktif harita
   paketinin elevators.yaml dosyasindan gelir.
+  Cok kat: adres listesi kata gore gruplanir (baska kat henuz secilemez). Asansor panelinde katalog ve 'Elle kat gecisi'
+  (robot kabindeyken 'Kata vardik': harita degisir, ilk poz verilir). Bina ayari: maps/nav/building.yaml.
   Harita / kat: yayinlanmis paketlerden (maps_root) secilip 'Haritayi degistir' ile yuklenir; adres ve
   asansor listeleri yenilenir, ardindan 2D Pose Estimate verilir. Gorev surerken reddedilir.
   Komutlar robotu SURER (adrese git, hedef, kurtarma donusleri): hiz tavani 0.40 m/s, e-stop elde.

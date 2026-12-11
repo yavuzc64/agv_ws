@@ -32,12 +32,17 @@ panel.innerHTML = `
     <button type="button" id="elev-confirm" class="btn primary" disabled>Onay bekleniyor değil</button>
     <div id="elev-msg" class="note"></div>
     <button type="button" id="elev-cancel" class="btn danger">İptal</button>
+    <div class="hr"></div>
+    <label class="tl" for="elev-floor">Elle kat geçişi (robot kabindeyken)</label>
+    <select id="elev-floor" class="sel"></select>
+    <button type="button" id="elev-arrive" class="btn" disabled>Kata vardık: haritayı değiştir</button>
+    <ul id="elev-catalog" class="mono note elev-catalog"></ul>
     <p class="note">Geçici panel. Robot yalnız bu panelden onay alınca kapıdan kabine girer ve çıkar.</p>
   </div>`;
 document.body.append(panel);
 
 const $ = (id) => document.getElementById(id);
-const elev = { source: null, manager: null, elevators: [], hasRoom: true };
+const elev = { source: null, manager: null, elevators: [], building: null, floor: '', hasRoom: true };
 
 function loadPrefs() { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch (error) { return {}; } }
 function savePrefs(patch) { try { localStorage.setItem(STORE_KEY, JSON.stringify({ ...loadPrefs(), ...patch })); } catch (error) { /* depolama kapali */ } }
@@ -63,6 +68,7 @@ function render() {
   const idle = Boolean(manager) && manager.mode === 'IDLE' && !active;
   $('elev-start').disabled = !idle || !$('elev-select').value;
   $('elev-cancel').hidden = !active;
+  $('elev-arrive').disabled = !idle || !$('elev-floor').value;
   const confirm = $('elev-confirm');
   confirm.disabled = !waiting;
   confirm.textContent = waiting ? CONFIRM_TEXT[waiting] || 'Onayla' : 'Onay beklenmiyor';
@@ -102,19 +108,35 @@ async function loadElevators() {
   try {
     const info = await (await fetch('/api/static')).json();
     elev.elevators = info.elevators || [];
-  } catch (error) { elev.elevators = []; }
+    elev.building = info.building || null;
+    elev.floor = info.floor || '';
+  } catch (error) { elev.elevators = []; elev.building = null; }
   const select = $('elev-select');
   select.innerHTML = elev.elevators.map((item) => `<option value="${item.id}">${item.name || item.id}</option>`).join('');
   const saved = loadPrefs().selected;
   if (saved && elev.elevators.some((item) => item.id === saved)) select.value = saved;
   updateRoom();
+  renderCatalog();
   if (!elev.elevators.length) $('elev-msg').textContent = 'Bu katın haritasında asansör noktası yok (harita editöründe Asansör alanını doldurun).';
+}
+function doors(stop) { return stop.doors.map((door) => door.toUpperCase()).join('/'); }
+// Secili asansorun gittigi diger katlar ve butun asansorlerin katalogu.
+function renderCatalog() {
+  const catalog = (elev.building && elev.building.elevators) || [];
+  const chosen = catalog.find((entry) => entry.id === $('elev-select').value);
+  const others = chosen ? chosen.stops.filter((stop) => stop.floor !== elev.floor) : [];
+  $('elev-floor').replaceChildren(...others.map((stop) => new Option(`Kat ${stop.floor} · kapı ${doors(stop)}`, stop.floor)));
+  $('elev-catalog').replaceChildren(...catalog.map((entry) => Object.assign(document.createElement('li'), {
+    textContent: `${entry.id} · öncelik ${entry.priority}${entry.enabled ? '' : ' · kapalı'} · `
+      + entry.stops.map((stop) => `kat ${stop.floor} (${doors(stop)})`).join(', '),
+  })));
 }
 function updateRoom() {
   const item = elev.elevators.find((entry) => entry.id === $('elev-select').value);
   elev.hasRoom = item ? item.has_room : true;
 }
-$('elev-select').addEventListener('change', () => { savePrefs({ selected: $('elev-select').value }); updateRoom(); render(); });
+$('elev-select').addEventListener('change', () => { savePrefs({ selected: $('elev-select').value }); updateRoom(); renderCatalog(); render(); });
+$('elev-floor').addEventListener('change', render);
 
 // Harita (kat) degisince asansor listesi yenilenir.
 window.addEventListener('agv-map-loaded', () => { if (!panel.hidden) loadElevators().then(render); });
@@ -122,6 +144,9 @@ window.addEventListener('agv-map-loaded', () => { if (!panel.hidden) loadElevato
 $('elev-start').addEventListener('click', () => command({ command: 'start', elevator_id: $('elev-select').value }));
 $('elev-confirm').addEventListener('click', () => command({ command: 'confirm' }));
 $('elev-cancel').addEventListener('click', () => command({ command: 'cancel' }));
+$('elev-arrive').addEventListener('click', () => command({
+  command: 'floor_arrival', elevator_id: $('elev-select').value, target_floor: $('elev-floor').value,
+}));
 
 function setOpen(open) {
   panel.hidden = !open;

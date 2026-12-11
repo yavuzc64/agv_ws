@@ -27,6 +27,7 @@ import threading
 import time
 from typing import List, Optional
 
+from agv_console.core.building_view import building_view
 from agv_console.core.map_list import list_maps
 from agv_console.core.state_view import (
     downsample, pose_uncertainty, quaternion_from_yaw, TaskHistory, yaw_from_quaternion)
@@ -441,7 +442,8 @@ class ConsoleNode(Node):
             'addresses': [{'id': item.address_id, 'name': item.name, 'room': item.room,
                            'x': item.x_m, 'y': item.y_m, 'yaw': item.yaw_rad}
                           for item in bundle.addresses],
-            'elevators': [elevator_view(item) for item in bundle.elevators]}
+            'elevators': [elevator_view(item) for item in bundle.elevators],
+            'building': building_view(self.get_parameter('maps_root').value)}
 
     def _load_bundle(self):
         """Manager'in bildirdigi (yoksa parametredeki) harita paketini yukler.

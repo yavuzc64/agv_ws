@@ -9,7 +9,7 @@
 
 import {
   cloneWaypoints, createWaypoint, ELEVATOR_ROLES, elevatorChains, elevatorInfo, findWaypoint,
-  isTerminal, isValidWaypointId, makeWaypointId, normalizeAngle, setElevatorInfo, setTerminal, setWaypointPose,
+  isValidWaypointId, makeWaypointId, normalizeAngle, setElevatorInfo, setWaypointPose,
   WAYPOINT_TYPES, waypointPose,
 } from '../waypoints.mjs';
 import { h } from './dom.mjs';
@@ -54,7 +54,7 @@ export class WaypointController {
       });
     }
     for (const id of ['wp-id', 'wp-name', 'wp-type', 'wp-x', 'wp-y', 'wp-yaw', 'wp-elev', 'wp-role',
-      'wp-order', 'wp-door', 'wp-terminal']) {
+      'wp-order', 'wp-door']) {
       $(id).addEventListener('change', () => this.applyEditor());
     }
     $('wp-delete').addEventListener('click', () => this.remove(this.selectedId));
@@ -166,7 +166,6 @@ export class WaypointController {
       target.type = $('wp-type').value;
       setWaypointPose(target, { x, y, yaw: normalizeAngle((yawDeg * Math.PI) / 180) });
       setElevatorInfo(target, elevator);
-      setTerminal(target, $('wp-terminal').checked);
     }, { tool: 'waypoint-edit', id: oldId }, { oldId, id });
     this.selectedId = id;
     this.render();
@@ -253,8 +252,6 @@ export class WaypointController {
     }
     $('wp-order').disabled = $('wp-role').value !== 'route';
     $('wp-door').disabled = ['', 'cabin'].includes($('wp-role').value);
-    $('wp-terminal').checked = isTerminal(selected);
-    $('wp-terminal').disabled = selected.type !== 'goal';
     $('wp-elev').disabled = !$('wp-role').value;
   }
 

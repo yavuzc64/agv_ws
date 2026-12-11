@@ -7,7 +7,7 @@
 | A0 | Plan belgesi, K31 | bitti |
 | A1 | Editör: kat, kat tablosu, yayın düğmesi, yeni nokta biçimi, `building.yaml`, katlar arası asansör denetimi | bitti |
 | A2 | ROS'suz çekirdekler: bina modeli, asansör ağı, poz dönüşümü, program kurucu, asansör bölgesi, kabin kontrolü, teslimat | bitti |
-| A3 | Arayüzler ve konsol, elle kat geçişi | yapılmadı |
+| A3 | Arayüzler ve konsol, elle kat geçişi, tek bina ayar dosyası | bitti (robotsuz denendi) |
 | B1 | Nav2 kapanmadan harita değişimi | yapılmadı |
 | B2 | Asansör sağlamlığı: kabin dolu, kesintiden çıkış, hızlar | yapılmadı |
 | B3 | Yürütücü: iki kapı ve kat değişimi | yapılmadı |
@@ -163,6 +163,8 @@ Kodda bulunanlar:
   - asansör panelinde hedef kat, çıkış kapısı ve diğer yol;
   - elle kat geçişi.
 - **A testi:** konsoldan elle kat geçişi, adres listesi, katalog ve editörde yayın. Grup A sonunda CLAUDE.md güncellenir, commit yapılır, B dalı açılır.
+
+**A3'te plandan sapma (kullanıcı, 2026-12-11):** terminaller, asansör ayarları, ana kat ve kat -> harita tablosu tek dosyada toplandı: `maps/nav/building.yaml` (biçim: `src/navigation/navigation/docs/HARITA_YAYINLAMA.md`). `elevator_catalog.yaml` ve editördeki terminal kutusu (`properties.terminal`) kaldırıldı; yukarıda onlardan söz eden maddeler bu dosyayı kasteder.
 
 ## Grup B: sürüşü etkileyenler (yeni dal)
 

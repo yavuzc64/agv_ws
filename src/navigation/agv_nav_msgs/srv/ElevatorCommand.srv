@@ -1,8 +1,10 @@
 # Asansor gorevini operatorden yonetir (/agv_manager/elevator). Sunucu: agv_manager. Istemci: agv_console.
 # start: gorevi baslatir (yalniz mod IDLE ve gorev yokken); confirm: bekleyen onayi verir
 # (kapi acik, kata gelindi, devam); cancel: gorevi birakir, robot yerinde kalir.
+# floor_arrival: gorev yokken elle kat gecisi; robot elevator_id kabinindeyken target_floor
+# haritasina gecer ve ilk pozu kabin noktasindan hesaplayip verir.
 
-string command         # start, confirm, cancel
+string command         # start, confirm, cancel, floor_arrival
 string elevator_id     # start icin zorunlu; haritadaki asansor kimligi
 string target_floor    # start icin; bos = bulunulan kat (kat degisimi sonraki is)
 ---

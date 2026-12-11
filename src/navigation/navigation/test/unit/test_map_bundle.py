@@ -19,7 +19,8 @@ from pathlib import Path
 
 from navigation.core.map_bundle import (
     _blocked_point, _corridor_warnings, _Grid, BundleError, find_address, load_building,
-    load_bundle, load_catalog, merge_masks, publish_bundle, read_pgm, write_pgm, yaw_from_pose)
+    load_building_config, load_bundle, load_catalog, merge_masks, publish_bundle, read_pgm,
+    write_pgm, yaw_from_pose)
 import pytest
 import yaml
 
@@ -452,26 +453,32 @@ def test_building_keeps_one_package_per_floor(tmp_path: Path) -> None:
     assert load_building(root) == {'1': 'kat1', '2': 'yeni'}
 
 
-def test_terminal_waypoint_is_published(tmp_path: Path) -> None:
-    """properties.terminal adres kaydina yazilir."""
-    waypoints = [_waypoint('sarj', 'goal', _pose(0, 0, 0), {'terminal': True}),
-                 _waypoint('oda', 'goal', _pose(1, 0, 0))]
-    editor = make_editor_map(tmp_path, [], waypoints, {})
-    publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
-    addresses = load_bundle(str(tmp_path / 'nav'), 'kat0').addresses
-    assert [address.terminal for address in addresses] == [True, False]
+def test_publish_keeps_hand_written_settings(tmp_path: Path) -> None:
+    """Yayin elle yazilan ayarlari korur; olmayan terminal adi uyari verir."""
+    editor = make_editor_map(tmp_path, [], [_waypoint('sarj', 'goal', _pose(0, 0, 0))], {})
+    root = tmp_path / 'nav'
+    root.mkdir()
+    (root / 'building.yaml').write_text(yaml.safe_dump({
+        'home_floor': '0', 'floors': {'0': {'map_id': 'eski', 'terminals': ['sarj', 'yok']}},
+        'elevators': {'a': {'priority': 2}}}))
+    result = publish_bundle(editor, 'kat0', '0', root)
+    assert any("terminal 'yok'" in warning for warning in result.warnings)
+    assert not any("terminal 'sarj'" in warning for warning in result.warnings)
+    config = load_building_config(root)
+    assert config['home_floor'] == '0' and config['elevators'] == {'a': {'priority': 2}}
+    assert config['floors']['0'] == {'map_id': 'kat0', 'terminals': ['sarj', 'yok']}
 
 
 def test_elevator_is_compared_across_floors(tmp_path: Path) -> None:
     """Katlar arasi kapi geometrisi ve katalog eksigi uyari verir."""
     root = tmp_path / 'nav'
     root.mkdir()
-    (root / 'elevator_catalog.yaml').write_text(
+    (root / 'building.yaml').write_text(
         yaml.safe_dump({'elevators': {'a2': {'priority': 3}}}))
     first = publish_bundle(make_editor_map(tmp_path / 'e0', [], _through_points(), {}),
                            'kat0', '0', root)
     assert any('baska hicbir katta' in warning for warning in first.warnings)
-    assert not any('elevator_catalog' in warning for warning in first.warnings)
+    assert not any('building.yaml icinde yok' in warning for warning in first.warnings)
     same = publish_bundle(make_editor_map(tmp_path / 'e1', [], _through_points(), {}),
                           'kat1', '1', root)
     assert not any('fark' in warning or 'baska hicbir' in warning for warning in same.warnings)

@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import {
   cloneWaypoints, createWaypoint, elevatorChains, elevatorInfo, emptyWaypoints, findWaypoint,
   hitTestWaypoint, isValidWaypointId, makeWaypointId, normalizeAngle, quaternionToYaw,
-  setElevatorInfo, isTerminal, setTerminal, setWaypointPose, waypointPose, yawToQuaternion,
+  setElevatorInfo, setWaypointPose, waypointPose, yawToQuaternion,
 } from '../../web/js/waypoints.mjs';
 
 test('yaw kuaterniyon gidis donus korunur ve birim uzunluktadir', () => {
@@ -120,13 +120,4 @@ test('B kapisi yazilir; kabin noktasi kapi tasimaz ve iki zincirde de durur', ()
   const chains = elevatorChains(document);
   assert.deepEqual(chains.a1.map((item) => item.id), ['fa', 'c']);
   assert.deepEqual(chains['a1:b'].map((item) => item.id), ['fb', 'c']);
-});
-
-test('terminal isareti yalniz hedef noktada tutulur', () => {
-  const waypoint = createWaypoint({ id: 'sarj', type: 'goal', x: 0, y: 0, yaw: 0 });
-  setTerminal(waypoint, true);
-  assert.equal(isTerminal(waypoint), true);
-  waypoint.type = 'via';
-  setTerminal(waypoint, true);
-  assert.equal(isTerminal(waypoint), false);
 });

@@ -18,7 +18,7 @@ import math
 
 from agv_manager.core.building import Building, ElevatorSettings, load
 from agv_manager.core.cabin_check import Cabin, is_entry_short, judge, required_clearance_m
-from agv_manager.core.elevator_frame import to_other_floor
+from agv_manager.core.elevator_frame import plan_arrival, to_other_floor
 from agv_manager.core.elevator_network import find_routes, Ride
 from agv_manager.core.elevator_route import (
     heading_to_rad, STAGE_ENTER_CABIN, STAGE_EXIT_CABIN, stage_route, STAGE_TO_DOOR,
@@ -189,9 +189,23 @@ def test_addresses_resolve_across_floors() -> None:
 
 def test_load_skips_broken_bundle(tmp_path) -> None:
     """Bozuk paket digerlerini engellemez; katalog okunur."""
-    (tmp_path / 'building.yaml').write_text(yaml.safe_dump({'floors': {'0': 'yok'}}))
-    (tmp_path / 'elevator_catalog.yaml').write_text(
-        yaml.safe_dump({'elevators': {'x': {'priority': 4}}}))
+    (tmp_path / 'building.yaml').write_text(yaml.safe_dump({
+        'home_floor': -1, 'floors': {'0': {'map_id': 'yok'}},
+        'elevators': {'x': {'priority': 4}}}))
     building = load(str(tmp_path))
     assert building.floors == {} and len(building.errors) == 1
+    assert building.home_floor == '-1'
     assert building.settings('x').priority == 4 and building.settings('y').enabled
+
+
+def test_arrival_needs_robot_in_cabin() -> None:
+    """Elle kat gecisi yalniz kabindeyken ve asansorun gittigi kata yapilir."""
+    building = Building(floors={
+        '0': _bundle('0', [_elevator('a')]), '2': _bundle('2', [_elevator('a', 5.0)])})
+    map_id, pose = plan_arrival(building, '0', 'a', '2', (0.2, 0.0, 0.0))
+    assert map_id == 'kat2'
+    assert pose == pytest.approx((5.2, 0.0, 0.0))
+    for args in (('0', 'a', '0', (0.0, 0.0, 0.0)), ('0', 'b', '2', (0.0, 0.0, 0.0)),
+                 ('0', 'a', '1', (0.0, 0.0, 0.0)), ('0', 'a', '2', (3.0, 0.0, 0.0))):
+        with pytest.raises(ValueError):
+            plan_arrival(building, *args)

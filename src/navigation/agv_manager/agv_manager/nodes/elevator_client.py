@@ -128,7 +128,7 @@ class ElevatorClient:
 
     def on_command(self, request: ElevatorCommand.Request,
                    response: ElevatorCommand.Response) -> ElevatorCommand.Response:
-        """start, confirm ve cancel komutlarini isler; uygun degilse nedenini soyler.
+        """Asansor komutunu isler; uygun degilse nedenini soyler.
 
         Args:
             request: Komut, asansor kimligi ve hedef kat.
@@ -138,10 +138,10 @@ class ElevatorClient:
             Cevap.
         """
         handlers = {'start': self._on_start, 'confirm': self._on_confirm,
-                    'cancel': self._on_cancel}
+                    'cancel': self._on_cancel, 'floor_arrival': self.node.on_floor_arrival}
         handler = handlers.get(request.command)
         if handler is None:
-            response.message = f'bilinmeyen komut: {request.command} (start, confirm, cancel)'
+            response.message = f'bilinmeyen komut: {request.command}'
             return response
         response.message = handler(request)
         response.accepted = not response.message.startswith('reddedildi')
