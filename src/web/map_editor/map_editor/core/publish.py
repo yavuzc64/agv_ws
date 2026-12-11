@@ -52,8 +52,13 @@ def published_floors(store: MapStore) -> dict:
         Kat -> {map_id, editor_map}.
     """
     nav_root = store.maps_dir / 'nav'
+    try:
+        floors = load_building(nav_root)
+    except BundleError:
+        # Editor acilabilsin; bozuk ayar dosyasi yayinda hata olarak gosterilir.
+        return {}
     return {floor: {'map_id': map_id, 'editor_map': _source_map(nav_root, map_id)}
-            for floor, map_id in load_building(nav_root).items()}
+            for floor, map_id in floors.items()}
 
 
 def list_maps_with_floor(store: MapStore) -> list[dict]:

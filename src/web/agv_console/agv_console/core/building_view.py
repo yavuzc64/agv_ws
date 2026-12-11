@@ -35,9 +35,13 @@ def building_view(maps_root: str) -> dict:
 
     Returns:
         {'floors': [{'floor', 'map_id', 'addresses'}], 'elevators': [{'id', 'priority',
-        'enabled', 'stops': [{'floor', 'doors'}]}]}; yuklenemeyen paket atlanir.
+        'enabled', 'stops': [{'floor', 'doors'}]}]}; yuklenemeyen paket atlanir. Ayar dosyasi
+        bozuksa listeler bostur ve 'error' nedenini tasir.
     """
-    config = load_building_config(maps_root)
+    try:
+        config = load_building_config(maps_root)
+    except BundleError as error:
+        return {'floors': [], 'elevators': [], 'error': str(error)}
     floors, stops = [], {}
     for floor in sorted(config['floors'], key=_floor_order):
         entry = config['floors'][floor]

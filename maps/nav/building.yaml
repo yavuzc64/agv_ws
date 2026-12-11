@@ -5,6 +5,8 @@
 #   floors.<kat>.terminals: gorev sonunda donulebilecek adresler (adi ya da kimligi)
 #   elevators.<kimlik>: priority (buyuk olan once), enabled, door_wait_timeout_s [s]
 # Hangi asansorun hangi kata hangi kapiyla gittigi haritadaki asansor noktalarindan gelir.
+# Su an terminals, home_floor ve elevators ayarlari surusu etkilemez (grup B'de baglanacak).
+# Degisiklikten sonra konsolda "Haritayi yeniden yukle" deyin.
 home_floor: '-1'
 floors:
   '-1':

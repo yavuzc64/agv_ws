@@ -36,6 +36,7 @@ panel.innerHTML = `
     <label class="tl" for="elev-floor">Elle kat geçişi (robot kabindeyken)</label>
     <select id="elev-floor" class="sel"></select>
     <button type="button" id="elev-arrive" class="btn" disabled>Kata vardık: haritayı değiştir</button>
+    <p class="note">Asansör görevi sürerken pasiftir: kabine "Asansöre git" ile girdiyseniz önce İptal deyin. Geçişten sonra kabinden kumandayla çıkın.</p>
     <ul id="elev-catalog" class="mono note elev-catalog"></ul>
     <p class="note">Geçici panel. Robot yalnız bu panelden onay alınca kapıdan kabine girer ve çıkar.</p>
   </div>`;
@@ -117,6 +118,7 @@ async function loadElevators() {
   if (saved && elev.elevators.some((item) => item.id === saved)) select.value = saved;
   updateRoom();
   renderCatalog();
+  if (elev.building && elev.building.error) { $('elev-msg').textContent = `✖ ${elev.building.error}`; return; }
   if (!elev.elevators.length) $('elev-msg').textContent = 'Bu katın haritasında asansör noktası yok (harita editöründe Asansör alanını doldurun).';
 }
 function doors(stop) { return stop.doors.map((door) => door.toUpperCase()).join('/'); }

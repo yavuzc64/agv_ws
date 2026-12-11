@@ -246,7 +246,6 @@ class ManagerNode(Node):
         # Operator haritayi degistirdi: kayitli poz verilmez, ilk poz arayuzden beklenir.
         self.is_pose_restore_blocked = False
         self.arrival_pose: Optional[SavedPose] = None   # kat gecisinde verilecek ilk poz
-        self.is_arrival_armed = False  # navigasyon yeni haritayla aciliyor
         self.last_field_key: Optional[tuple] = None
         self.last_field_publish_s = float('-inf')
         self.goal: Optional[PoseStamped] = None
@@ -766,8 +765,6 @@ class ManagerNode(Node):
             message: AMCL pozu.
         """
         self.amcl_pose_seen = True
-        if self.is_arrival_armed:
-            self.arrival_pose, self.is_arrival_armed = None, False
         if self._is_navigation_awake():
             self.is_pose_restore_blocked = False
         self.last_amcl_message = message
@@ -1769,7 +1766,7 @@ class ManagerNode(Node):
         """
         self.set_parameters([Parameter('map_id', value=bundle.map_id)])
         self.bundle = bundle
-        self.arrival_pose, self.is_arrival_armed = None, False
+        self.arrival_pose = None
         self._forget_map_state()
         self._apply_zones()
         self._publish_addresses()
@@ -1881,7 +1878,6 @@ class ManagerNode(Node):
             self.amcl_pose_seen = False
             self.is_pose_searched = False
             self.searched_pose = None
-            self.is_arrival_armed = self.arrival_pose is not None
         self.navigation_group_state = state
         if state not in (GroupState.STARTING, GroupState.RUNNING):
             return
@@ -1919,6 +1915,8 @@ class ManagerNode(Node):
         elif action in (StartupAction.STARTUP, StartupAction.RESUME):
             command = (ManageLifecycleNodes.Request.STARTUP if action is StartupAction.STARTUP
                        else ManageLifecycleNodes.Request.RESUME)
+            # Yeni haritada poz oturdu; kat gecisi pozu bir daha verilmez.
+            self.arrival_pose = None
             self.get_logger().info(f'navigasyon yoneticisi: {action.name}')
             self.manage_client.call_async(ManageLifecycleNodes.Request(command=command)) \
                 .add_done_callback(self._on_manage_result)

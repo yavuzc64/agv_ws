@@ -82,6 +82,7 @@ async function fetchStatic() {
   const info = await (await fetch('/api/static')).json();
   if (info.error) { toast(info.error); return; }
   state.info = info;
+  if (info.building && info.building.error) toast(`✖ ${info.building.error}`);
   state.layers = {
     map: await loadLayer('map', mapColor),
     keepout: info.layers.keepout ? await loadLayer('keepout', maskColor([255, 123, 114])) : null,

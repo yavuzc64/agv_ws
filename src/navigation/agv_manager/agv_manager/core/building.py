@@ -133,7 +133,10 @@ def load(maps_root: str) -> Building:
     Returns:
         Bina; adreslerin terminal alani building.yaml'dan gelir.
     """
-    config = load_building_config(maps_root)
+    try:
+        config = load_building_config(maps_root)
+    except BundleError as error:
+        return Building(errors=[str(error)])
     building = Building(home_floor=config['home_floor'], catalog={
         key: parse_settings(value) for key, value in config['elevators'].items()})
     for floor, entry in config['floors'].items():

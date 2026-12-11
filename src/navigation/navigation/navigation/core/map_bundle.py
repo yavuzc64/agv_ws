@@ -62,6 +62,8 @@ BUILDING_HEADER = """\
 #   floors.<kat>.terminals: gorev sonunda donulebilecek adresler (adi ya da kimligi)
 #   elevators.<kimlik>: priority (buyuk olan once), enabled, door_wait_timeout_s [s]
 # Hangi asansorun hangi kata hangi kapiyla gittigi haritadaki asansor noktalarindan gelir.
+# Su an terminals, home_floor ve elevators ayarlari surusu etkilemez (grup B'de baglanacak).
+# Degisiklikten sonra konsolda "Haritayi yeniden yukle" deyin.
 """
 # Katlar arasi ayni asansorun kapi onu noktasi kabine gore bu kadardan fazla farkliysa uyarilir.
 # TAHMIN degerler: poz donusumu kabin noktasina dayanir.
@@ -1012,8 +1014,39 @@ def _check_across_floors(records: List[dict], floor: str, out_root: Path,
                             'varsayilan oncelik kullanilir')
 
 
+def _mapping(value, name: str) -> dict:
+    """Ayar bolumunu sozluk olarak verir; bos bolum bos sozluktur.
+
+    Raises:
+        BundleError: Bolum sozluk degilse.
+    """
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise BundleError(f"{BUILDING_NAME}: '{name}' altinda 'ad: deger' satirlari olmali")
+    return value
+
+
+def _elevator_settings(value, name: str) -> dict:
+    """Bir asansorun elle yazilan ayarlarini tur denetiminden gecirir.
+
+    Raises:
+        BundleError: Bir alanin turu yanlissa.
+    """
+    entry = _mapping(value, name)
+    for key, kinds, expected in (('priority', (int,), 'tam sayi'),
+                                 ('enabled', (bool,), 'true ya da false'),
+                                 ('door_wait_timeout_s', (int, float), 'sayi')):
+        # bool, int'in alt turudur; sayi bekleyen alanda kabul edilmez.
+        if key in entry and (not isinstance(entry[key], kinds)
+                             or (bool not in kinds and isinstance(entry[key], bool))):
+            raise BundleError(
+                f"{BUILDING_NAME}: '{name}.{key}' {expected} olmali: {entry[key]!r}")
+    return dict(entry)
+
+
 def load_building_config(maps_root) -> dict:
-    """Binanin ayar dosyasini okur.
+    """Binanin ayar dosyasini okur ve denetler.
 
     Args:
         maps_root: Paket koku (maps/nav); ~ acilir.
@@ -1021,19 +1054,31 @@ def load_building_config(maps_root) -> dict:
     Returns:
         home_floor (metin, yoksa bos), floors (kat -> {map_id, terminals}) ve elevators
         (kimlik -> ayarlar); dosya yoksa hepsi bos.
+
+    Raises:
+        BundleError: Dosya okunamiyorsa ya da bir alan yanlis yazilmissa.
     """
     path = Path(os.path.expanduser(str(maps_root))) / BUILDING_NAME
-    data = _load_yaml(path, {}) or {}
+    try:
+        data = _mapping(_load_yaml(path, {}), 'dosya')
+    except yaml.YAMLError as error:
+        mark = getattr(error, 'problem_mark', None)
+        where = f' (satir {mark.line + 1})' if mark else ''
+        raise BundleError(f'{BUILDING_NAME} okunamadi{where}; yazimi duzeltin') from error
     floors = {}
-    for floor, entry in (data.get('floors') or {}).items():
-        entry = dict(entry or {})
-        floors[str(floor)] = {
-            'map_id': str(entry.get('map_id') or ''),
-            'terminals': [str(item) for item in entry.get('terminals') or []]}
+    for floor, value in _mapping(data.get('floors'), 'floors').items():
+        entry = _mapping(value, f'floors.{floor}')
+        terminals = entry.get('terminals') or []
+        if not isinstance(terminals, list):
+            raise BundleError(f"{BUILDING_NAME}: 'floors.{floor}.terminals' liste olmali "
+                              f'(ornek: [Sarj]): {terminals!r}')
+        floors[str(floor)] = {'map_id': str(entry.get('map_id') or ''),
+                              'terminals': [str(item) for item in terminals]}
     home = data.get('home_floor')
     return {'home_floor': '' if home is None else str(home), 'floors': floors,
-            'elevators': {str(key): dict(value or {})
-                          for key, value in (data.get('elevators') or {}).items()}}
+            'elevators': {
+                str(key): _elevator_settings(value, f'elevators.{key}')
+                for key, value in _mapping(data.get('elevators'), 'elevators').items()}}
 
 
 def load_building(maps_root) -> Dict[str, str]:
@@ -1145,6 +1190,7 @@ def publish_bundle(editor_map_dir: Path, map_id: str, floor: str, out_root: Path
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
     try:
+        load_building_config(out_root)
         roles = _write_bundle_files(revision_dir, staging, layers_by_role, waypoints,
                                     map_id, floor, warnings)
         published = _load_yaml(staging / ELEVATORS_NAME, {}) or {}

@@ -73,6 +73,8 @@ elevators:
     door_wait_timeout_s: 120.0    # [s]
 ```
 
+Dosya yanlış yazılırsa (girinti, `terminals` liste değil, `priority` sayı değil) manager ve konsol nedeni söyler, kat bilgisi boş kalır ve yayın dosyanın üstüne yazmadan reddedilir. `terminals`, `home_floor` ve asansör ayarları şu an sürüşü etkilemez (grup B). Değişiklikten sonra konsolda "Haritayı yeniden yükle" deyin.
+
 ## Adımlar
 1. Editörde düzenle, kaydet, etkinleştir, katı girin.
 2. Editörde "Yayınla" düğmesi, ya da komut satırından `ros2 run navigation publish_map <editör_id> --as <map_id> --floor 0 [--revision r0003]` (revizyon verilmezse editörün etkin revizyonu).

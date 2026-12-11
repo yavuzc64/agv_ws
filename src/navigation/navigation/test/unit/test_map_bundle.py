@@ -487,3 +487,23 @@ def test_elevator_is_compared_across_floors(tmp_path: Path) -> None:
         'kat2', '2', root)
     assert any('kapi b' in warning and 'fark 0.40 m' in warning for warning in shifted.warnings)
     assert load_catalog(root) == {'a2': {'priority': 3}}
+
+
+@pytest.mark.parametrize('text, expected', [
+    ('floors: [\n', 'okunamadi'),
+    ("floors: {'0': {terminals: Sarj}}\n", 'liste olmali'),
+    ('elevators: {a: {priority: yuksek}}\n', 'tam sayi'),
+    ('elevators: {a: {enabled: 1}}\n', 'true ya da false'),
+])
+def test_broken_building_file_is_explained_and_not_overwritten(
+        tmp_path: Path, text: str, expected: str) -> None:
+    """Yanlis yazilan ayar dosyasi nedeniyle reddedilir; yayin dosyanin ustune yazmaz."""
+    root = tmp_path / 'nav'
+    root.mkdir()
+    (root / 'building.yaml').write_text(text)
+    with pytest.raises(BundleError, match=expected):
+        load_building_config(root)
+    with pytest.raises(BundleError, match=expected):
+        publish_bundle(make_editor_map(tmp_path, [], [], {}), 'kat0', '0', root)
+    assert (root / 'building.yaml').read_text() == text
+    assert not (root / 'kat0').exists()

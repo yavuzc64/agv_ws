@@ -209,3 +209,10 @@ def test_arrival_needs_robot_in_cabin() -> None:
                  ('0', 'a', '1', (0.0, 0.0, 0.0)), ('0', 'a', '2', (3.0, 0.0, 0.0))):
         with pytest.raises(ValueError):
             plan_arrival(building, *args)
+
+
+def test_broken_building_file_does_not_crash(tmp_path) -> None:
+    """Bozuk ayar dosyasi bos bina ve aciklayan hata verir."""
+    (tmp_path / 'building.yaml').write_text('elevators: {a: {priority: yuksek}}\n')
+    building = load(str(tmp_path))
+    assert building.floors == {} and 'priority' in building.errors[0]
