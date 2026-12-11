@@ -9,7 +9,7 @@
 
 import {
   cloneWaypoints, createWaypoint, ELEVATOR_ROLES, elevatorChains, elevatorInfo, findWaypoint,
-  isValidWaypointId, makeWaypointId, normalizeAngle, setElevatorInfo, setWaypointPose,
+  isTerminal, isValidWaypointId, makeWaypointId, normalizeAngle, setElevatorInfo, setTerminal, setWaypointPose,
   WAYPOINT_TYPES, waypointPose,
 } from '../waypoints.mjs';
 import { h } from './dom.mjs';
@@ -54,7 +54,7 @@ export class WaypointController {
       });
     }
     for (const id of ['wp-id', 'wp-name', 'wp-type', 'wp-x', 'wp-y', 'wp-yaw', 'wp-elev', 'wp-role',
-      'wp-order']) {
+      'wp-order', 'wp-door', 'wp-terminal']) {
       $(id).addEventListener('change', () => this.applyEditor());
     }
     $('wp-delete').addEventListener('click', () => this.remove(this.selectedId));
@@ -166,6 +166,7 @@ export class WaypointController {
       target.type = $('wp-type').value;
       setWaypointPose(target, { x, y, yaw: normalizeAngle((yawDeg * Math.PI) / 180) });
       setElevatorInfo(target, elevator);
+      setTerminal(target, $('wp-terminal').checked);
     }, { tool: 'waypoint-edit', id: oldId }, { oldId, id });
     this.selectedId = id;
     this.render();
@@ -179,7 +180,7 @@ export class WaypointController {
   readElevator() {
     const role = $('wp-role').value;
     if (!role) {
-      return { elevator: '', role: '', order: null };
+      return { elevator: '', role: '', order: null, door: 'a' };
     }
     const number = $('wp-elev').value === '' ? (this.lastElevatorNumber ?? 1)
       : Number($('wp-elev').value);
@@ -188,10 +189,12 @@ export class WaypointController {
       return null;
     }
     const elevator = `${ELEVATOR_ID_PREFIX}${number}`;
+    const door = role === 'cabin' ? 'a' : $('wp-door').value;
     const others = this.document.waypoints
       .filter((waypoint) => waypoint.id !== this.selectedId)
       .map((waypoint) => elevatorInfo(waypoint))
-      .filter((info) => info && info.elevator === elevator);
+      .filter((info) => info && info.elevator === elevator
+        && (role === 'cabin' ? info.role === 'cabin' : info.door === door));
     if (role !== 'route' && others.some((info) => info.role === role)) {
       this.toast(`Asansör ${number} için "${ELEVATOR_ROLES[role]}" zaten var; her görevden `
         + 'yalnız bir nokta olabilir (Ara rota hariç).', 'warning');
@@ -212,7 +215,7 @@ export class WaypointController {
       }
     }
     this.lastElevatorNumber = number;
-    return { elevator, role, order };
+    return { elevator, role, order, door };
   }
 
   /** Liste ve secili nokta duzenleyicisini cizer. */
@@ -238,6 +241,7 @@ export class WaypointController {
     Object.assign(fields, {
       'wp-elev': info ? elevatorNumber(info.elevator) : '', 'wp-role': info ? info.role : '',
       'wp-order': info && info.order ? String(info.order) : '',
+      'wp-door': info ? info.door : 'a',
     });
     for (const [id, value] of Object.entries(fields)) {
       if (document.activeElement !== $(id)) {
@@ -248,6 +252,9 @@ export class WaypointController {
       this.lastElevatorNumber = Number(elevatorNumber(info.elevator));
     }
     $('wp-order').disabled = $('wp-role').value !== 'route';
+    $('wp-door').disabled = ['', 'cabin'].includes($('wp-role').value);
+    $('wp-terminal').checked = isTerminal(selected);
+    $('wp-terminal').disabled = selected.type !== 'goal';
     $('wp-elev').disabled = !$('wp-role').value;
   }
 

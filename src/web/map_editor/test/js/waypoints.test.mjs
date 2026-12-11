@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import {
   cloneWaypoints, createWaypoint, elevatorChains, elevatorInfo, emptyWaypoints, findWaypoint,
   hitTestWaypoint, isValidWaypointId, makeWaypointId, normalizeAngle, quaternionToYaw,
-  setElevatorInfo, setWaypointPose, waypointPose, yawToQuaternion,
+  setElevatorInfo, isTerminal, setTerminal, setWaypointPose, waypointPose, yawToQuaternion,
 } from '../../web/js/waypoints.mjs';
 
 test('yaw kuaterniyon gidis donus korunur ve birim uzunluktadir', () => {
@@ -70,7 +70,7 @@ test('asansor bilgisi yazilir, tur via olur, baska ozellikler korunur', () => {
   setElevatorInfo(waypoint, { elevator: ' a1 ', role: 'route', order: 2 });
   assert.equal(waypoint.type, 'via');
   assert.deepEqual(waypoint.properties, { room: '204', elevator: 'a1', role: 'route', order: 2 });
-  assert.deepEqual(elevatorInfo(waypoint), { elevator: 'a1', role: 'route', order: 2 });
+  assert.deepEqual(elevatorInfo(waypoint), { elevator: 'a1', role: 'route', order: 2, door: 'a' });
 });
 
 test('order yalniz route icin tutulur, bos kimlik asansor anahtarlarini siler', () => {
@@ -85,7 +85,7 @@ test('order yalniz route icin tutulur, bos kimlik asansor anahtarlarini siler', 
 test('gecersiz rol ve sira asansor bilgisinde bos gorunur', () => {
   const waypoint = createWaypoint({ id: 'x', type: 'via', x: 0, y: 0 });
   waypoint.properties = { elevator: 'a1', role: 'baska', order: 'x' };
-  assert.deepEqual(elevatorInfo(waypoint), { elevator: 'a1', role: '', order: null });
+  assert.deepEqual(elevatorInfo(waypoint), { elevator: 'a1', role: '', order: null, door: 'a' });
 });
 
 test('asansor zinciri rota sirasina gore dizilir', () => {
@@ -101,4 +101,32 @@ test('asansor zinciri rota sirasina gore dizilir', () => {
   assert.deepEqual(elevatorChains(document).a1.map((waypoint) => waypoint.id),
     ['do', 'di', 'r1', 'r2', 'f', 'c']);
   assert.equal(Object.keys(elevatorChains(document)).length, 1);
+});
+
+test('B kapisi yazilir; kabin noktasi kapi tasimaz ve iki zincirde de durur', () => {
+  const make = (id, role, door) => {
+    const waypoint = createWaypoint({ id, type: 'via', x: 0, y: 0, yaw: 0 });
+    setElevatorInfo(waypoint, { elevator: 'a1', role, door });
+    return waypoint;
+  };
+  const front = make('fa', 'front', 'a');
+  const back = make('fb', 'front', 'b');
+  const cabin = make('c', 'cabin', 'b');
+  assert.equal(back.properties.door, 'b');
+  assert.equal('door' in front.properties, false);
+  assert.equal('door' in cabin.properties, false);
+  const document = emptyWaypoints();
+  document.waypoints.push(cabin, back, front);
+  const chains = elevatorChains(document);
+  assert.deepEqual(chains.a1.map((item) => item.id), ['fa', 'c']);
+  assert.deepEqual(chains['a1:b'].map((item) => item.id), ['fb', 'c']);
+});
+
+test('terminal isareti yalniz hedef noktada tutulur', () => {
+  const waypoint = createWaypoint({ id: 'sarj', type: 'goal', x: 0, y: 0, yaw: 0 });
+  setTerminal(waypoint, true);
+  assert.equal(isTerminal(waypoint), true);
+  waypoint.type = 'via';
+  setTerminal(waypoint, true);
+  assert.equal(isTerminal(waypoint), false);
 });

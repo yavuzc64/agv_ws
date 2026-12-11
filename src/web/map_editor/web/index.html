@@ -24,6 +24,10 @@
         <select id="revision-select" disabled></select>
       </label>
       <span id="active-badge" class="badge" hidden>etkin</span>
+      <label class="field floor-field" title="Bu haritanın bina katı (örnek: 0, 1, 2, -1)">
+        <span>Kat</span>
+        <input id="floor-input" class="floor-input" maxlength="4" disabled>
+      </label>
       <div id="doc-tabs" class="doc-tabs" role="tablist" aria-label="Açık haritalar" hidden></div>
       <div class="mode-switch" role="group" aria-label="Düzenleme kipi" title="Kip değiştir (M)">
         <button type="button" class="mode-btn" data-mode="pixel">
@@ -46,12 +50,14 @@
       </button>
       <button id="save-btn" class="btn primary" type="button" title="Yeni revizyon olarak kaydet (Ctrl+S)" disabled>Kaydet</button>
       <button id="activate-btn" class="btn" type="button" title="Bu revizyonu navigasyonun kullanacağı harita yap" disabled>Etkinleştir</button>
+      <button id="publish-btn" class="btn" type="button" title="Etkin revizyonu bu katın navigasyon paketi olarak yayınla (maps/nav)" disabled>Yayınla</button>
     </header>
 
     <nav class="toolbar" id="toolbar" aria-label="Araçlar"></nav>
 
     <main class="stage" id="stage">
       <div id="mode-banner" class="mode-banner" aria-live="polite"></div>
+      <nav id="floor-bar" class="floor-bar" aria-label="Katlar" hidden></nav>
       <div id="map-layer" class="map-layer" aria-hidden="true"></div>
       <div id="ref-layer" class="map-layer ref-layer" aria-hidden="true"></div>
       <div id="analysis-layer" class="map-layer analysis-layer" aria-hidden="true"></div>
@@ -124,8 +130,11 @@
             <label class="stack" title="Asansör numarası (1, 2, ...). Bütün katlarda aynı asansör aynı numarayı taşır. Önce Görevi seçin"><span>Asansör no</span><input id="wp-elev" type="number" min="1" step="1" placeholder="1"></label>
             <label class="stack" title="Noktanın rotadaki görevi"><span>Görev</span>
               <select id="wp-role"><option value="">—</option><option value="door_out">Oda kapısı dışı</option><option value="door_in">Oda kapısı içi</option><option value="route">Ara rota</option><option value="front">Asansör önü</option><option value="cabin">Kabin ortası</option></select></label>
+            <label class="stack" title="Asansörün hangi kapısı. Tek kapılıysa A. Kabin noktasında kullanılmaz (kabin yönü A kapısından içeri bakar)"><span>Kapı</span>
+              <select id="wp-door"><option value="a">A</option><option value="b">B</option></select></label>
             <label class="stack" title="Yalnız Ara rota için: kapıdan asansöre doğru 1, 2, 3, ... Boş bırakırsanız sıradaki boş numara verilir"><span>Sıra</span><input id="wp-order" type="number" min="1" step="1"></label>
           </div>
+          <label class="an-inline" title="Görev bitince ya da başarısız olunca robotun dönebileceği nokta (yalnız Hedef)"><input type="checkbox" id="wp-terminal"> Terminal (dönüş / şarj noktası)</label>
           <button class="btn danger" type="button" id="wp-delete" title="Seçili noktayı sil (Delete)">Noktayı sil</button>
         </div>
       </section>

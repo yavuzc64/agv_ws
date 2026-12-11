@@ -4,7 +4,7 @@ BLUF: Robotla aynı ağdaki bir tarayıcıdan SLAM haritalarını elle düzelten
 katmanları (girilmez, güvenli, yavaş... anlamı serbest) ve isimli hedef/ara noktalar ekleten web
 editörü; ROS 2 düğümü sayfayı ve JSON API'yi sunar. Her kayıt yeni bir revizyon klasörüdür, hiçbir şey silinmez.
 Durum: bölgeler, Analiz kipi, çoklu harita (sekme, üst üste, kat hizalama), ölçüm, kırpma, noktalar
-tamam; Nav2'ye bağlanmadı, canlı yükleme yok.
+tamam; "Yayınla" navigasyon paketi (maps/nav) üretir, canlı yükleme yok.
 
 HIZLI BASLANGIC
   ros2 launch map_editor map_editor.launch.py            # http://<robot-ip>:8080  (?perf: ölçüm)
@@ -25,6 +25,7 @@ EN COK KULLANILAN CALISTIRMA KONFIGURASYONU
        Tek harita için Q (Origin ve yön): haritayı dünyaya göre taşı/döndür, yeni revizyon yazar.
     5. "Kaydet" -> revisions/rNNNN/ (30 sn'de bir taslak). "Etkinleştir" -> Nav2'nin okuduğu
        maps/map_editor/maps/<harita>/map.yaml, masks/*.yaml ve waypoints.yaml bu revizyona geçer.
+    6. Üst çubukta katı gir, "Yayınla": etkin revizyon maps/nav/ paketi ve building.yaml olur.
   Motor ve sensör kullanılmaz; navigasyon açık olmak zorunda değil.
 
 ARAYUZ

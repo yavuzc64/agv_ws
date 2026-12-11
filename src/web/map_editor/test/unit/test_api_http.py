@@ -106,3 +106,21 @@ def test_http_server_serves_api_and_static(api: EditorApi, tmp_path: Path) -> No
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_floor_and_publish(tmp_path) -> None:
+    """Kat girilmeden yayin reddedilir; yayin paketi ve building.yaml'i yazar."""
+    store = MapStore(tmp_path)
+    api = EditorApi(store)
+    store.create_blank('zemin', 10, 10, 0.05, 254)
+    publish = '/api/maps/zemin/publish'
+    assert api.handle('POST', publish, b'{}').status == 400
+    assert api.handle('POST', '/api/maps/zemin/floor', b'{"floor": "x"}').status == 400
+    assert api.handle('POST', '/api/maps/zemin/floor', b'{"floor": "0"}').status == 200
+    reply = api.handle('POST', publish, b'{}')
+    assert reply.status == 200, reply.body
+    assert reply.body['map_id'] == 'zemin'
+    assert reply.body['published']['0'] == {'map_id': 'zemin', 'editor_map': 'zemin'}
+    assert (tmp_path / 'nav' / 'zemin' / 'manifest.yaml').is_file()
+    listed = api.handle('GET', '/api/maps', b'').body
+    assert listed['maps'][0]['floor'] == '0' and '0' in listed['published']

@@ -5,6 +5,7 @@
  * Harita editoru uygulamasi: arayuz olaylarini araclara, gecmise ve sunucuya baglar.
  */
 
+import { groupByFloor, renderFloorBar } from './ui/floor_bar.mjs';
 import * as api from './api.mjs';
 import { AnalysisPanel } from './ui/analysis_panel.mjs';
 import {
@@ -527,6 +528,8 @@ class Editor {
     $('redo-btn').addEventListener('click', () => this.redo());
     $('save-btn').addEventListener('click', () => this.openSaveDialog());
     $('activate-btn').addEventListener('click', () => this.activate());
+    $('publish-btn').addEventListener('click', () => this.publish());
+    $('floor-input').addEventListener('change', () => this.saveFloor());
     $('new-map-btn').addEventListener('click', () => this.openNewDialog());
     $('profile-btn').addEventListener('click', () => this.analysis.openProfile());
     $('import-btn').addEventListener('click', () => this.openImportDialog());
@@ -1197,6 +1200,9 @@ class Editor {
     select.replaceChildren(...data.maps.map((map) => new Option(map.id, map.id)));
     select.disabled = data.maps.length === 0;
     $('empty-state').hidden = data.maps.length > 0;
+    this.mapList = data.maps;
+    this.publishedFloors = data.published ?? {};
+    this.renderFloors();
     if (data.maps.length === 0) {
       return;
     }
@@ -1204,6 +1210,65 @@ class Editor {
     const id = ids.includes(preferredId) ? preferredId : ids[0];
     select.value = id;
     await this.openMap(id);
+  }
+
+  /** Kat dugmelerini ve kat alanini etkin haritaya gore yeniler. */
+  renderFloors() {
+    const maps = this.mapList ?? [];
+    renderFloorBar($('floor-bar'), groupByFloor(maps, this.publishedFloors ?? {}), this.mapId,
+      (mapId) => {
+        $('map-select').value = mapId;
+        this.openMap(mapId);
+      });
+    const current = maps.find((map) => map.id === this.mapId);
+    const input = $('floor-input');
+    input.disabled = !current;
+    if (document.activeElement !== input) {
+      input.value = current?.floor ?? '';
+    }
+    $('publish-btn').disabled = !current?.floor;
+  }
+
+  /** Kat alanindaki degeri etkin haritaya kaydeder. */
+  async saveFloor() {
+    const current = (this.mapList ?? []).find((map) => map.id === this.mapId);
+    if (!current) {
+      return;
+    }
+    try {
+      const result = await api.setFloor(this.mapId, $('floor-input').value.trim());
+      current.floor = result.floor;
+    } catch (error) {
+      toast(error.message, 'error');
+      $('floor-input').value = current.floor ?? '';
+    }
+    this.renderFloors();
+  }
+
+  /** Etkin revizyonu bu katin navigasyon paketi olarak yayinlar. */
+  async publish() {
+    const current = (this.mapList ?? []).find((map) => map.id === this.mapId);
+    if (!current?.floor) {
+      return;
+    }
+    const unsaved = this.history.isDirty() ? ' DİKKAT: kaydedilmemiş değişiklikler yayınlanmaz.' : '';
+    const ok = await this.confirm(`Kat ${current.floor} yayınlansın mı?`,
+      `${this.mapId} haritasının ETKİN revizyonu (${this.mapInfo.active}) navigasyon paketi olur ve `
+      + `katın kayıtlı haritasının yerini alır.${unsaved}`, 'Yayınla');
+    if (!ok) {
+      return;
+    }
+    try {
+      const result = await api.publishMap(this.mapId);
+      this.publishedFloors = result.published;
+      this.renderFloors();
+      for (const warning of result.warnings) {
+        toast(warning, 'warning');
+      }
+      toast(`Kat ${result.floor} yayınlandı: ${result.map_id}`, 'success');
+    } catch (error) {
+      toast(error.message, 'error');
+    }
   }
 
   /** Harita secim kutusundan gelen degisikligi uygular. */
@@ -1463,6 +1528,7 @@ class Editor {
 
   /** Revizyon secim kutusunu harita bilgisine gore doldurur. */
   fillRevisionSelect() {
+    this.renderFloors();
     const select = $('revision-select');
     const options = [...this.mapInfo.revisions].reverse().map((record) => {
       const marks = [];

@@ -25,9 +25,12 @@ Paket dosyalari:
     keepout.yaml/.pgm   purpose=keepout katmanlarinin birlesimi (yoksa dosya da yok)
     speed.yaml/.pgm     purpose=speed_limit katmanlarinin birlesimi (yoksa dosya da yok)
     zones.yaml      purpose=safe bolgeleri (genis mod ve hiz artisi)
-    addresses.yaml  type=goal noktalari
+    addresses.yaml  type=goal noktalari (properties.terminal: donus noktasi)
     gates.yaml      purpose=gate bolgeleri ve iki ucu (type=via, properties.gate / properties.end)
-    elevators.yaml  asansor noktalari (type=via; properties.elevator, role, order)
+    elevators.yaml  asansor noktalari (type=via; properties.elevator, role, door, order)
+
+Paket kokunde ayrica building.yaml (kat -> etkin paket; yayin kendi katini gunceller) ve elle
+yazilan elevator_catalog.yaml (asansor onceligi) durur.
 """
 
 from dataclasses import dataclass, field
@@ -49,6 +52,15 @@ ADDRESSES_NAME = 'addresses.yaml'
 GATES_NAME = 'gates.yaml'
 ELEVATORS_NAME = 'elevators.yaml'
 ELEVATOR_ROLES = ('door_out', 'door_in', 'route', 'front', 'cabin')
+ELEVATOR_DOORS = ('a', 'b')
+BUILDING_NAME = 'building.yaml'
+CATALOG_NAME = 'elevator_catalog.yaml'
+# Katlar arasi ayni asansorun kapi onu noktasi kabine gore bu kadardan fazla farkliysa uyarilir.
+# TAHMIN degerler: poz donusumu kabin noktasina dayanir.
+ELEVATOR_FLOOR_TOL_M = 0.10
+ELEVATOR_FLOOR_TOL_RAD = math.radians(5.0)
+# A kapisinin onu kabin yonuyle, B kapisinin onu tersiyle bu kadar uyusmali (TAHMIN).
+ELEVATOR_HEADING_TOL_RAD = math.radians(15.0)
 # door_in kapi ekseninden, cabin asansor ekseninden bu kadardan fazla sapamaz [m]; gecit
 # manevrasi eksene dayanir ve K26'da kapi payi robotun her yaninda yaklasik 5 cm cikti.
 ELEVATOR_AXIS_TOL_M = 0.05
@@ -91,6 +103,7 @@ class Address:
         yaw_rad: map cercevesinde yon [rad].
         map_id: Adresin ait oldugu harita.
         floor: Adresin ait oldugu kat.
+        terminal: Gorev sonunda donulebilecek nokta mi.
     """
 
     address_id: str
@@ -101,6 +114,7 @@ class Address:
     yaw_rad: float
     map_id: str
     floor: str
+    terminal: bool = False
 
     @property
     def global_id(self) -> str:
@@ -140,26 +154,64 @@ Pose = Tuple[float, float, float]
 
 
 @dataclass
+class Landing:
+    """Asansorun bir kapisindaki inis noktalari; sira door_out, door_in, route, front.
+
+    Attributes:
+        front: Asansor kapisinin onu (x, y, yaw), kapiya bakar.
+        door_out: Oda kapisinin disi; bu kapida oda yoksa None.
+        door_in: Oda kapisinin ici, kapi ekseninde; bu kapida oda yoksa None.
+        route: door_in'den front'a ara noktalar, sirali.
+    """
+
+    front: Pose
+    door_out: Optional[Pose] = None
+    door_in: Optional[Pose] = None
+    route: List[Pose] = field(default_factory=list)
+
+
+@dataclass
 class Elevator:
-    """Bir kattaki asansor noktalari; sira door_out, door_in, route, front, cabin.
+    """Bir kattaki asansor: tek kabin noktasi ve kapi basina inis noktalari.
+
+    front, door_out, door_in ve route birincil kapinindir (a, yoksa tek olan).
 
     Attributes:
         elevator_id: Butun katlarda ayni olan asansor kimligi.
         name: Gorunen ad.
-        front: Asansor kapisinin onu (x, y, yaw), kapiya bakar.
-        cabin: Kabin ortasi (x, y, yaw).
-        door_out: Oda kapisinin disi; bu katta oda yoksa None.
-        door_in: Oda kapisinin ici, kapi ekseninde; bu katta oda yoksa None.
-        route: door_in'den front'a ara noktalar, sirali.
+        cabin: Kabin ortasi (x, y, yaw); yon A kapisindan iceri bakar. Katlar arasi capa.
+        landings: Kapi (a ya da b) -> inis noktalari; bu katta acilmayan kapi yoktur.
     """
 
     elevator_id: str
     name: str
-    front: Pose
     cabin: Pose
-    door_out: Optional[Pose] = None
-    door_in: Optional[Pose] = None
-    route: List[Pose] = field(default_factory=list)
+    landings: Dict[str, Landing]
+
+    @property
+    def primary_door(self) -> str:
+        """Bu katta varsayilan kapi: a, yoksa b."""
+        return next(door for door in ELEVATOR_DOORS if door in self.landings)
+
+    @property
+    def front(self) -> Pose:
+        """Birincil kapinin onu."""
+        return self.landings[self.primary_door].front
+
+    @property
+    def door_out(self) -> Optional[Pose]:
+        """Birincil kapinin oda disi noktasi; oda yoksa None."""
+        return self.landings[self.primary_door].door_out
+
+    @property
+    def door_in(self) -> Optional[Pose]:
+        """Birincil kapinin oda ici noktasi; oda yoksa None."""
+        return self.landings[self.primary_door].door_in
+
+    @property
+    def route(self) -> List[Pose]:
+        """Birincil kapinin ara noktalari."""
+        return self.landings[self.primary_door].route
 
 
 @dataclass
@@ -451,6 +503,18 @@ def _polygon_list(polygon) -> List[List[float]]:
     return [[float(point[0]), float(point[1])] for point in polygon]
 
 
+def _is_true(value) -> bool:
+    """Editor ozelliginin acik olup olmadigini soyler (mantiksal, sayi ya da metin).
+
+    Args:
+        value: Ozellik degeri.
+
+    Returns:
+        Acik ise True.
+    """
+    return str(value).strip().lower() in ('true', '1', 'evet', 'yes')
+
+
 def _build_addresses(waypoints: List[dict], map_id: str, floor: str) -> List[dict]:
     """type=goal noktalarindan adres kayitlari uretir.
 
@@ -471,6 +535,7 @@ def _build_addresses(waypoints: List[dict], map_id: str, floor: str) -> List[dic
         addresses.append({
             'id': waypoint['id'], 'name': waypoint.get('name') or waypoint['id'],
             'room': str(properties.get('room', '')),
+            'terminal': _is_true(properties.get('terminal')),
             'x': float(position['x']), 'y': float(position['y']),
             'yaw': yaw_from_pose(waypoint['pose']), 'map_id': map_id, 'floor': floor})
     return addresses
@@ -541,19 +606,19 @@ def _build_gates(gate_layers: List[dict], waypoints: List[dict]) -> List[dict]:
     return gates
 
 
-def _collect_elevator_points(waypoints: List[dict]) -> Dict[str, Dict[str, list]]:
-    """properties.elevator tasiyan noktalari asansore ve role gore toplar.
+def _collect_elevator_points(waypoints: List[dict]) -> Dict[str, Dict[str, Dict[str, list]]]:
+    """properties.elevator tasiyan noktalari asansore, kapiya ve role gore toplar.
 
     Args:
         waypoints: Editor nokta listesi.
 
     Returns:
-        Asansor kimligi -> rol -> (nokta, sira) listesi.
+        Asansor kimligi -> kapi -> rol -> (nokta, sira) listesi; kabin '' kapisi altindadir.
 
     Raises:
-        BundleError: Tur via degilse, rol bilinmiyorsa ya da route sirasi eksik ya da tekrarsa.
+        BundleError: Tur via degilse, rol ya da kapi bilinmiyorsa ya da route sirasi eksikse.
     """
-    points: Dict[str, Dict[str, list]] = {}
+    points: Dict[str, Dict[str, Dict[str, list]]] = {}
     for waypoint in waypoints:
         properties = waypoint.get('properties') or {}
         if 'elevator' not in properties:
@@ -567,13 +632,18 @@ def _collect_elevator_points(waypoints: List[dict]) -> Dict[str, Dict[str, list]
         if role not in ELEVATOR_ROLES:
             raise BundleError(f"nokta '{name}' icin properties.role {ELEVATOR_ROLES} "
                               f'icinden olmali: {role!r}')
+        door = str(properties.get('door') or 'a').strip().lower()
+        if door not in ELEVATOR_DOORS:
+            raise BundleError(f"nokta '{name}' icin properties.door a ya da b olmali: {door!r}")
+        door = '' if role == 'cabin' else door
         order = None
         if role == 'route':
             try:
                 order = int(properties['order'])
             except (KeyError, TypeError, ValueError):
                 raise BundleError(f"nokta '{name}' route: properties.order tam sayi olmali")
-        points.setdefault(elevator_id, {}).setdefault(role, []).append((waypoint, order))
+        roles = points.setdefault(elevator_id, {}).setdefault(door, {})
+        roles.setdefault(role, []).append((waypoint, order))
     return points
 
 
@@ -628,32 +698,43 @@ def _check_on_axis(elevator_id: str, origin: str, target: str, poses: Dict[str, 
             f'(en cok {ELEVATOR_AXIS_TOL_M} m); x ve y degerlerini eksene oturtun')
 
 
-def _single_poses(elevator_id: str, roles: Dict[str, list]) -> Dict[str, Pose]:
-    """Tek olmasi gereken rollerin pozlarini verir; eksik ve tekrar eden rolu reddeder.
+def _single_poses(label: str, roles: Dict[str, list]) -> Dict[str, Pose]:
+    """Tek olmasi gereken rollerin pozlarini verir; tekrar eden rolu reddeder.
 
     Args:
-        elevator_id: Asansor kimligi.
+        label: Hata mesajinda asansor (ve kapi) adi.
         roles: Rol -> (nokta, sira) listesi.
 
     Returns:
         Rol -> poz (route disindakiler).
 
     Raises:
-        BundleError: front ya da cabin yoksa, bir rol birden cok kez varsa, door_out ile
-            door_in birlikte degilse ya da route door_out olmadan verilmisse.
+        BundleError: Bir rol birden cok kez varsa.
     """
     for role in ELEVATOR_ROLES:
         if role != 'route' and len(roles.get(role, [])) > 1:
-            raise BundleError(f"asansor '{elevator_id}': '{role}' birden fazla nokta")
-    for role in ('front', 'cabin'):
-        if role not in roles:
-            raise BundleError(f"asansor '{elevator_id}': '{role}' noktasi eksik")
-    if ('door_out' in roles) != ('door_in' in roles):
-        raise BundleError(f"asansor '{elevator_id}': door_out ve door_in birlikte verilmeli")
-    if 'route' in roles and 'door_out' not in roles:
-        raise BundleError(f"asansor '{elevator_id}': route noktalari icin door_out gerekli")
+            raise BundleError(f"asansor '{label}': '{role}' birden fazla nokta")
     return {role: _pose_of(roles[role][0][0]) for role in ELEVATOR_ROLES
             if role != 'route' and role in roles}
+
+
+def _check_landing_roles(label: str, roles: Dict[str, list]) -> None:
+    """Bir kapinin noktalarinin birbiriyle tutarli oldugunu denetler.
+
+    Args:
+        label: Hata mesajinda asansor ve kapi adi.
+        roles: Rol -> (nokta, sira) listesi.
+
+    Raises:
+        BundleError: front yoksa, door_out ile door_in birlikte degilse ya da route door_out
+            olmadan verilmisse.
+    """
+    if 'front' not in roles:
+        raise BundleError(f"asansor '{label}': 'front' noktasi eksik")
+    if ('door_out' in roles) != ('door_in' in roles):
+        raise BundleError(f"asansor '{label}': door_out ve door_in birlikte verilmeli")
+    if 'route' in roles and 'door_out' not in roles:
+        raise BundleError(f"asansor '{label}': route noktalari icin door_out gerekli")
 
 
 def _sorted_route(elevator_id: str, entries: list) -> List[Pose]:
@@ -781,6 +862,51 @@ def _corridor_warnings(elevator_id: str, chain: List[Pose], grid: _Grid) -> List
     return warnings
 
 
+def _angle_difference(first_rad: float, second_rad: float) -> float:
+    """Iki yonun (-pi, pi] araligindaki farkinin buyuklugunu verir.
+
+    Args:
+        first_rad: Birinci yon [rad].
+        second_rad: Ikinci yon [rad].
+
+    Returns:
+        Mutlak fark [rad].
+    """
+    difference = first_rad - second_rad
+    return abs(math.atan2(math.sin(difference), math.cos(difference)))
+
+
+def _build_landing(label: str, roles: Dict[str, list], cabin: Pose, grid: Optional[_Grid],
+                   warnings: List[str]) -> dict:
+    """Bir kapinin inis kaydini uretir ve eksenlerini dogrular.
+
+    Args:
+        label: Hata mesajinda asansor ve kapi adi.
+        roles: Rol -> (nokta, sira) listesi.
+        cabin: Asansorun kabin pozu.
+        grid: Koridor kontrolu icin harita; None ise kontrol yapilmaz.
+        warnings: Uyarilarin eklenecegi liste.
+
+    Returns:
+        {'front', ve oda varsa 'door_out', 'door_in', 'route'}.
+    """
+    _check_landing_roles(label, roles)
+    poses = _single_poses(label, roles)
+    _check_on_axis(label, 'front', 'cabin', {**poses, 'cabin': cabin})
+    record = {'front': _pose_record(poses['front'])}
+    if 'door_out' not in poses:
+        return record
+    _check_on_axis(label, 'door_out', 'door_in', poses)
+    route = _sorted_route(label, roles.get('route', []))
+    record['door_out'] = _pose_record(poses['door_out'])
+    record['door_in'] = _pose_record(poses['door_in'])
+    record['route'] = [_pose_record(pose) for pose in route]
+    if grid is not None:
+        chain = [poses['door_in']] + route + [poses['front']]
+        warnings.extend(_corridor_warnings(label, chain, grid))
+    return record
+
+
 def _build_elevators(waypoints: List[dict], grid: Optional[_Grid],
                      warnings: List[str]) -> List[dict]:
     """properties.elevator tasiyan noktalardan asansor kayitlari uretir ve dogrular.
@@ -797,22 +923,141 @@ def _build_elevators(waypoints: List[dict], grid: Optional[_Grid],
         BundleError: Rol eksik, tekrar, eksen disi ya da sira hatali ise.
     """
     records = []
-    for elevator_id, roles in sorted(_collect_elevator_points(waypoints).items()):
-        poses = _single_poses(elevator_id, roles)
-        _check_on_axis(elevator_id, 'front', 'cabin', poses)
-        record = {'id': elevator_id, 'name': elevator_id,
-                  'front': _pose_record(poses['front']), 'cabin': _pose_record(poses['cabin'])}
-        if 'door_out' in poses:
-            _check_on_axis(elevator_id, 'door_out', 'door_in', poses)
-            route = _sorted_route(elevator_id, roles.get('route', []))
-            record['door_out'] = _pose_record(poses['door_out'])
-            record['door_in'] = _pose_record(poses['door_in'])
-            record['route'] = [_pose_record(pose) for pose in route]
-            if grid is not None:
-                chain = [poses['door_in']] + route + [poses['front']]
-                warnings.extend(_corridor_warnings(elevator_id, chain, grid))
-        records.append(record)
+    for elevator_id, doors in sorted(_collect_elevator_points(waypoints).items()):
+        cabin_roles = doors.pop('', {})
+        if 'cabin' not in cabin_roles:
+            raise BundleError(f"asansor '{elevator_id}': 'cabin' noktasi eksik")
+        cabin = _single_poses(elevator_id, cabin_roles)['cabin']
+        if not doors:
+            raise BundleError(f"asansor '{elevator_id}': 'front' noktasi eksik")
+        landings = {}
+        for door in sorted(doors):
+            label = elevator_id if door == 'a' else f'{elevator_id} (kapi {door})'
+            landings[door] = _build_landing(label, doors[door], cabin, grid, warnings)
+            inward = cabin[2] + (math.pi if door == 'b' else 0.0)
+            if _angle_difference(landings[door]['front']['yaw'], inward) > \
+                    ELEVATOR_HEADING_TOL_RAD:
+                warnings.append(
+                    f"asansor '{label}': kabin noktasinin yonu A kapisindan iceri bakmali; "
+                    'front yonu uymuyor')
+        records.append({'id': elevator_id, 'name': elevator_id,
+                        'cabin': _pose_record(cabin), 'landings': landings})
     return records
+
+
+def _front_in_cabin(record: dict, door: str) -> Tuple[float, float, float]:
+    """Kapi onu noktasini kabin cercevesinde verir.
+
+    Args:
+        record: elevators.yaml asansor kaydi.
+        door: a ya da b.
+
+    Returns:
+        (x, y, yaw) kabine gore [m, m, rad].
+    """
+    cabin, front = record['cabin'], record['landings'][door]['front']
+    dx, dy = front['x'] - cabin['x'], front['y'] - cabin['y']
+    cos_yaw, sin_yaw = math.cos(cabin['yaw']), math.sin(cabin['yaw'])
+    return (cos_yaw * dx + sin_yaw * dy, cos_yaw * dy - sin_yaw * dx,
+            front['yaw'] - cabin['yaw'])
+
+
+def _compare_floors(record: dict, other: dict, other_floor: str) -> List[str]:
+    """Ayni asansorun iki kattaki kapi geometrisini karsilastirir.
+
+    Args:
+        record: Yayinlanan kattaki kayit.
+        other: Diger kattaki kayit.
+        other_floor: Diger kat.
+
+    Returns:
+        Uyari metinleri.
+    """
+    warnings = []
+    for door in sorted(set(record['landings']) & set(other['landings'])):
+        here, there = _front_in_cabin(record, door), _front_in_cabin(other, door)
+        distance_m = math.hypot(here[0] - there[0], here[1] - there[1])
+        angle_rad = _angle_difference(here[2], there[2])
+        if distance_m > ELEVATOR_FLOOR_TOL_M or angle_rad > ELEVATOR_FLOOR_TOL_RAD:
+            warnings.append(
+                f"asansor '{record['id']}' kapi {door}: kat {other_floor} ile fark "
+                f'{distance_m:.2f} m, {math.degrees(angle_rad):.1f} derece; cabin ve front '
+                'noktalarini kontrol edin')
+    return warnings
+
+
+def _check_across_floors(records: List[dict], floor: str, out_root: Path,
+                         warnings: List[str]) -> None:
+    """Yayinlanan asansorleri diger katlarin paketleri ve katalogla karsilastirir.
+
+    Args:
+        records: Bu kattaki asansor kayitlari.
+        floor: Yayinlanan kat.
+        out_root: Paket koku.
+        warnings: Uyarilarin eklenecegi liste.
+    """
+    if not records:
+        return
+    others = {}
+    for other_floor, map_id in load_building(out_root).items():
+        path = out_root / map_id / ELEVATORS_NAME
+        if other_floor != floor and path.is_file():
+            others[other_floor] = [_normalize_record(item)
+                                   for item in _load_yaml(path)['elevators']]
+    catalog = load_catalog(out_root)
+    for record in records:
+        matches = [(other_floor, item) for other_floor, items in sorted(others.items())
+                   for item in items if item['id'] == record['id']]
+        if not matches:
+            warnings.append(f"asansor '{record['id']}' baska hicbir katta yayinlanmamis")
+        for other_floor, item in matches:
+            warnings.extend(_compare_floors(record, item, other_floor))
+        if record['id'] not in catalog:
+            warnings.append(f"asansor '{record['id']}' {CATALOG_NAME} icinde yok; "
+                            'varsayilan oncelik kullanilir')
+
+
+def load_building(maps_root) -> Dict[str, str]:
+    """Kat -> etkin paket tablosunu okur.
+
+    Args:
+        maps_root: Paket koku (maps/nav); ~ acilir.
+
+    Returns:
+        Kat -> map_id; dosya yoksa bos.
+    """
+    path = Path(os.path.expanduser(str(maps_root))) / BUILDING_NAME
+    data = _load_yaml(path, {}) or {}
+    return {str(floor): str(map_id) for floor, map_id in (data.get('floors') or {}).items()}
+
+
+def load_catalog(maps_root) -> Dict[str, dict]:
+    """Elle yazilan asansor katalogunu okur.
+
+    Args:
+        maps_root: Paket koku (maps/nav); ~ acilir.
+
+    Returns:
+        Asansor kimligi -> ayarlar (priority, enabled, door_wait_timeout_s); dosya yoksa bos.
+    """
+    path = Path(os.path.expanduser(str(maps_root))) / CATALOG_NAME
+    data = _load_yaml(path, {}) or {}
+    return {str(key): dict(value or {}) for key, value in (data.get('elevators') or {}).items()}
+
+
+def _update_building(out_root: Path, floor: str, map_id: str) -> None:
+    """Yayinlanan paketi katinin etkin paketi yapar; paketin eski kat kaydini siler.
+
+    Args:
+        out_root: Paket koku.
+        floor: Kat.
+        map_id: Yayinlanan paket.
+    """
+    floors = {key: value for key, value in load_building(out_root).items() if value != map_id}
+    floors[floor] = map_id
+    temporary = out_root / f'.{BUILDING_NAME}.tmp'
+    _write_yaml(temporary, {'floors': dict(sorted(floors.items()))})
+    os.replace(temporary, out_root / BUILDING_NAME)
 
 
 def _build_fast_zones(fast_layers: List[dict]) -> List[dict]:
@@ -869,6 +1114,8 @@ def publish_bundle(editor_map_dir: Path, map_id: str, floor: str, out_root: Path
     try:
         roles = _write_bundle_files(revision_dir, staging, layers_by_role, waypoints,
                                     map_id, floor, warnings)
+        published = _load_yaml(staging / ELEVATORS_NAME, {}) or {}
+        _check_across_floors(published.get('elevators', []), floor, out_root, warnings)
         files = {name: _sha256_file(staging / name) for name in sorted(os.listdir(staging))}
         sha = _bundle_sha(files)
         _write_yaml(staging / MANIFEST_NAME, {
@@ -885,6 +1132,7 @@ def publish_bundle(editor_map_dir: Path, map_id: str, floor: str, out_root: Path
         target.rename(previous)
     staging.rename(target)
     shutil.rmtree(previous, ignore_errors=True)
+    _update_building(out_root, floor, map_id)
     return PublishResult(str(target), sha, warnings)
 
 
@@ -997,7 +1245,8 @@ def load_bundle(maps_root: str, map_id: str, verify: bool = True) -> MapBundle:
         addresses=[Address(
             address_id=item['id'], name=item['name'], room=str(item.get('room', '')),
             x_m=item['x'], y_m=item['y'], yaw_rad=item['yaw'], map_id=item['map_id'],
-            floor=str(item['floor'])) for item in addresses],
+            floor=str(item['floor']), terminal=bool(item.get('terminal', False)))
+            for item in addresses],
         gates=[Gate(
             gate_id=item['id'], name=item['name'], polygon=item['polygon'],
             end_a=(item['a']['x'], item['a']['y'], item['a']['yaw']),
@@ -1010,6 +1259,22 @@ def load_bundle(maps_root: str, map_id: str, verify: bool = True) -> MapBundle:
         elevators=[_elevator_from_record(item) for item in elevators])
 
 
+def _normalize_record(item: dict) -> dict:
+    """Tek kapili eski asansor kaydini kapi basina bicime cevirir.
+
+    Args:
+        item: elevators.yaml kaydi.
+
+    Returns:
+        'landings' tasiyan kayit.
+    """
+    if 'landings' in item:
+        return item
+    landing = {key: item[key] for key in ('front', 'door_out', 'door_in', 'route') if key in item}
+    return {'id': item['id'], 'name': item['name'], 'cabin': item['cabin'],
+            'landings': {'a': landing}}
+
+
 def _elevator_from_record(item: dict) -> Elevator:
     """Yayinlanmis asansor kaydindan Elevator uretir.
 
@@ -1019,16 +1284,18 @@ def _elevator_from_record(item: dict) -> Elevator:
     Returns:
         Asansor.
     """
-    def pose(record: dict) -> Pose:
+    def pose(record: Optional[dict]) -> Optional[Pose]:
         """Yaml pozunu (x, y, yaw) yapar."""
-        return record['x'], record['y'], record['yaw']
+        return (record['x'], record['y'], record['yaw']) if record else None
 
-    door_out, door_in = item.get('door_out'), item.get('door_in')
-    return Elevator(
-        elevator_id=item['id'], name=item['name'], front=pose(item['front']),
-        cabin=pose(item['cabin']), door_out=pose(door_out) if door_out else None,
-        door_in=pose(door_in) if door_in else None,
-        route=[pose(point) for point in item.get('route', [])])
+    record = _normalize_record(item)
+    landings = {door: Landing(front=pose(landing['front']),
+                              door_out=pose(landing.get('door_out')),
+                              door_in=pose(landing.get('door_in')),
+                              route=[pose(point) for point in landing.get('route', [])])
+                for door, landing in record['landings'].items()}
+    return Elevator(elevator_id=record['id'], name=record['name'],
+                    cabin=pose(record['cabin']), landings=landings)
 
 
 def find_address(addresses: List[Address], query: str) -> Optional[Address]:

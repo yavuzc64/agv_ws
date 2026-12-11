@@ -64,6 +64,8 @@ ACTIVE_NAME = 'active.yaml'
 ACTIVATION_LOG_NAME = 'activation_log.yaml'
 ZONES_NAME = 'zones.yaml'
 WAYPOINTS_NAME = 'waypoints.yaml'
+FLOOR_NAME = 'floor.yaml'
+FLOOR_PATTERN = re.compile(r'^-?[0-9]{1,3}$')
 EDITS_NAME = 'edits.json'
 MAX_EDITS_BYTES = 2 * 1024 * 1024
 MASKS_DIR_NAME = 'masks'
@@ -240,8 +242,49 @@ class MapStore:
                 'id': directory.name,
                 'active': self.get_active(directory.name),
                 'revision_count': len(self._revision_numbers(directory)),
+                'floor': self.get_floor(directory.name),
             })
         return maps
+
+    def get_floor(self, map_id: str) -> str:
+        """Haritaya girilmis bina katini verir.
+
+        Args:
+            map_id: Harita kimligi.
+
+        Returns:
+            Kat; girilmemisse bos.
+        """
+        path = self._map_dir(map_id) / FLOOR_NAME
+        data = yaml.safe_load(path.read_text()) if path.is_file() else None
+        return str((data or {}).get('floor', ''))
+
+    def set_floor(self, map_id: str, floor: str) -> str:
+        """Haritanin bina katini kaydeder; revizyonlara dokunmaz.
+
+        Args:
+            map_id: Harita kimligi.
+            floor: Kat numarasi metni.
+
+        Returns:
+            Kaydedilen kat.
+        """
+        if not FLOOR_PATTERN.match(floor):
+            raise StoreError('kat bir tam sayi olmali (ornek: 0, 2, -1)')
+        with self._write_lock:
+            write_yaml_atomic(self._map_dir(map_id) / FLOOR_NAME, {'floor': floor})
+        return floor
+
+    def map_directory(self, map_id: str) -> Path:
+        """Var olan haritanin klasorunu verir (yayinlama icin).
+
+        Args:
+            map_id: Harita kimligi.
+
+        Returns:
+            Klasor.
+        """
+        return self._map_dir(map_id)
 
     def list_importable(self) -> list[str]:
         """maps_dir kokundeki eski bicimli harita YAML dosyalarini listeler.

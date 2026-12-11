@@ -5,7 +5,7 @@
 | Faz | İş | Durum |
 |---|---|---|
 | A0 | Plan belgesi, K31 | bitti |
-| A1 | Editör: kat, kat tablosu, yayın düğmesi, yeni nokta biçimi, `building.yaml`, katlar arası asansör denetimi | yapılmadı |
+| A1 | Editör: kat, kat tablosu, yayın düğmesi, yeni nokta biçimi, `building.yaml`, katlar arası asansör denetimi | bitti |
 | A2 | ROS'suz çekirdekler: bina modeli, asansör ağı, poz dönüşümü, program kurucu, asansör bölgesi, kabin kontrolü, teslimat | yapılmadı |
 | A3 | Arayüzler ve konsol, elle kat geçişi | yapılmadı |
 | B1 | Nav2 kapanmadan harita değişimi | yapılmadı |
