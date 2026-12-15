@@ -1,6 +1,6 @@
 # Çok kat saha denemeleri
 
-**BLUF:** Bölüm A, asansör adımını konsoldan elle yürüterek kat geçişini (harita değişimi + ilk poz) dener. Hiçbiri robotta denenmedi. Bölüm B (kendi başına katlar arası sürüş) grup B yazılınca eklenecek.
+**BLUF:** Bölüm A, asansör adımını konsoldan elle yürüterek kat geçişini (harita değişimi + ilk poz) dener. Bölüm B (kendi başına katlar arası sürüş, kabin denetimi, teslimat) yazıldı. Hareketli hiçbir adım robotta denenmedi; önerilen sıra altta.
 
 ## A. Elle kat geçişi
 
@@ -62,3 +62,17 @@ Konsolda adres seçerek (B4) ya da asansör görevini başka kata başlatarak: k
 Asansör panelindeki "Teslimat" alanına `harita/adres, harita/adres` yazıp başlatın. Her durakta "Teslim edildi" deyin; son onaydan sonra terminale dönmeli. Duraklara ulaşılamazsa doğrudan terminale döner.
 
 **Bu bölümde hiçbir adım robotta denenmedi; sahte robotta son sürüş adımları (B4 adrese varış, B5 durakta onay) görülmedi.** Kontrol listesi: masaüstü `todo_asansör.md`.
+
+## C. Önerilen saha sırası ve hareketsiz sonuçlar (2026-12-11)
+
+**Robotsuz yapılanlar (geçti):** birim testleri 1409 test, 0 hata; `scripts/elevator_integration_test.py` (domain 96) hatasız bitti; B1 robotta sürüşsüz ölçüldü.
+
+**Sıra (her adım ayrı onayla, hız ve e-stop yazılarak):**
+1. A0, A1 (motorsuz).
+2. B1 (motorsuz, iki mod).
+3. A2-A4: tek asansörde elle kat geçişi, sonra A4 navigasyon denetimi.
+4. B2: kabin dolu ve bölgeden çıkış.
+5. B3: kat değişimli görev; ilk seferde hızları değiştirmeden (kapı 0,12, çıkış 0,15, biniş 0,30).
+6. B4, sonra B5.
+
+**Henüz doğrulanmamış (sahada özellikle bakın):** konum doğrulamasında (LOC_CHECK) duran robotta ölçüm; B4 son adresin Nav2 sürüşü; B5 durak onayı ve terminale dönüş; kapı zaman aşımında otomatik diğer asansör (yok; elle). **Cevap bekleyen:** yeni asansör hızları, teslim onayı zaman aşımı, iki kapılı asansörde kat başına kapı, kat1 haritası.
