@@ -20,3 +20,15 @@ elevators:
         y: 3.902
         yaw: 2.124064241562295
       route: []
+- id: asansor2
+  name: asansor2
+  cabin:
+    x: 13.3142
+    y: 4.0109
+    yaw: -2.821649951654095
+  landings:
+    a:
+      front:
+        x: 16.6366
+        y: 5.1116
+        yaw: -2.821649951654095

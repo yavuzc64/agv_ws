@@ -21,3 +21,7 @@ elevators:
     priority: 10
     enabled: true
     door_wait_timeout_s: 120.0
+  asansor2:
+    priority: 20
+    enabled: true
+    door_wait_timeout_s: 120.0
