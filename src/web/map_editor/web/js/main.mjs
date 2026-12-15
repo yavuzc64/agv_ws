@@ -684,6 +684,7 @@ class Editor {
     const changed = this.panelMode !== panelMode;
     this.panelMode = panelMode;
     document.body.dataset.panel = panelMode;
+    document.body.dataset.zoneTool = this.toolName === 'waypoint' ? 'points' : 'zones';
     for (const section of panel.querySelectorAll('[data-modes]')) {
       section.hidden = !section.dataset.modes.split(' ').includes(panelMode);
     }
