@@ -46,3 +46,7 @@ Sunucu (`map_editor/core/waypoints.py`) kuaterniyonu birim uzunluğa getirir, `x
 
 ## Sınırlar
 En çok 500 nokta. Noktalar henüz Nav2'ye veya görev yöneticisine bağlı değildir; origin yaw 0 varsayılır.
+
+**Kolay asansör (önerilen):** Nokta panelinde tür olarak **Asansör**'ü seçin. Haritada kabinin ortasına tıklayıp basılı sürükleyerek A kapısından içeri bakan yönü verin; sol panelde asansör no, tür (tek kapı / çift kapı), kabin derinliği ve ön mesafeyi yazın. Kabin ve kapı önü noktaları aynı eksende kendiliğinden kurulur (eksen sapması olmaz). Aynı numarayla yeniden koyarsanız önceki kabin ve ön noktalar değişir; ön odalı asansörde oda noktalarını (`door_out`, `door_in`, `route`) yine elle koyun, onlara dokunulmaz. Kabin derinliğinin varsayılanı (2,0 m) tahmindir, gerçek değeri girin. Her katta yalnız kabinin o haritadaki yerini koyun; iki haritada aynı koordinat gerekmez, yalnız kapı önünün kabine göre konumu aynı olmalıdır (aynı derinlik ve ön mesafeyi girmeniz yeter).
+
+**Gruplama:** Seçili noktanın "Grup" alanına bir ad yazın (örn. `Teslimat`); liste grup başlıkları altında toplanır ve başlığa tıklayınca katlanır. Asansör noktaları `Asansör N` grubuna kendiliğinden girer.
