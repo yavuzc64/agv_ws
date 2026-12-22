@@ -47,10 +47,10 @@ Kabin dışında yakın bir hedef verin; robot gitmeli. Mod "gidiyor" olup robot
 ### B1. Harita değişimi (sürüşsüz)
 `ros2 param set /agv_manager map_switch_mode restart|reset` ile iki modu deneyin. Konsolda harita seçin, 2D Pose Estimate verin; mod IDLE'a dönene kadar geçen süreyi yazın. Hata olursa manager günlüğünde "yeniden aciliyor" yazar (otomatik restart yedeği).
 
-### B2. Kabin dolu ve çıkış
-1. Kabinde biri varken görev başlatın: robot girmemeli, ~15 s sonra "kabin dolu; devam onayı" beklemeli.
-2. Kabin boşalınca "Devam et": denetim yeniden yapılıp girmeli.
-3. Görevi kabinde iken iptal edin, mod IDLE olunca "Asansör bölgesinden çık": kalınan yerden dışarı çıkmalı.
+### B2. Asansör bölgesinden çıkış
+1. Görevi kabinde iken iptal edin, mod IDLE olunca "Asansör bölgesinden çık": kalınan yerden dışarı çıkmalı.
+
+Kabin doluluk denetimi yoktur (K32): biniş onayını vermeden önce kabinin boş olduğuna siz bakın.
 
 ### B3. Kat değişimli görev
 Konsolda adres seçerek (B4) ya da asansör görevini başka kata başlatarak: kabine giriş, "Kat onayı", harita otomatik değişir, kabinden çıkış, konum doğrulaması. Kapı 120 s açılmazsa asansör "sorunlu" işaretlenir ve görev bırakılır.
@@ -71,7 +71,7 @@ Asansör panelindeki "Teslimat" alanına `harita/adres, harita/adres` yazıp ba�
 1. A0, A1 (motorsuz).
 2. B1 (motorsuz, iki mod).
 3. A2-A4: tek asansörde elle kat geçişi, sonra A4 navigasyon denetimi.
-4. B2: kabin dolu ve bölgeden çıkış.
+4. B2: bölgeden çıkış.
 5. B3: kat değişimli görev; ilk seferde hızları değiştirmeden (kapı 0,12, çıkış 0,15, biniş 0,30).
 6. B4, sonra B5.
 
