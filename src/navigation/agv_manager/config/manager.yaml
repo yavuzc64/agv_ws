@@ -23,7 +23,7 @@ agv_manager:
     field_wide_speed: 1.00            # [m/s] kullanici (2026-12-07); local_planner.yaml v_max_wide ile ayni
     field_wide_enabled: true
     field_pivot_linear_max: 0.05      # [m/s] monitor pivot_linear_threshold ile ayni
-    field_pivot_release_s: 1.0        # [s] TAHMIN; pivot istegi darbeli gelebilir
+    field_pivot_release_s: 0.5        # [s] TAHMIN (2026-12-22: 1.0 idi); pivot istegi darbeli gelebilir
     field_pivot_max_s: 30.0           # [s] TAHMIN; pivot modunda kalma siniri (PLC zaman asimi bilinmiyor)
     field_speed_tolerance: 0.03       # [m/s] TAHMIN
     # Genis mod yalniz hizli bolgede VE hizli, duz suruste (kullanici, 2026-11-25): yavasken ya da donerken
@@ -172,11 +172,12 @@ agv_manager:
     progress_checker_id: "progress_checker"
     elevator_controller_id: "ElevatorApproach" # /agv_manager/elevator_goal icin profil
     elevator_goal_checker_id: "precise_goal_checker"
+    elevator_nav_goal_checker_id: "door_goal_checker" # asansor gorevinde door_out / front'a Nav2 varisi
     # Monitor STOPPED bildirirken beklenecek en uzun sure; dolarsa yeniden planlanir. controller_server
     # progress_checker movement_time_allowance (60 s) bundan uzun olmali.
     blocked_timeout_s: 30.0                    # [s] TAHMIN
     max_retries: 3
-    retry_delay_s: 2.0                         # [s]
+    retry_delay_s: 0.5                         # [s] kullanici 2026-12-22: bosluk olmasin (konum kontrolu bitince plana gecer)
     settle_timeout_s: 20.0                     # [s] dolarsa HELP
     settle_max_xy_variance: 0.05               # [m^2] TAHMIN
     settle_max_yaw_variance: 0.05              # [rad^2] TAHMIN
@@ -203,9 +204,9 @@ agv_manager:
     stuck_slip_yaw_max: 0.2                    # [rad/s] TAHMIN; ustu tek teker imzasi
     stuck_slip_confirm_s: 1.0                  # [s] TAHMIN
     stuck_slip_window_s: 2.0                   # [s] TAHMIN
-    stuck_noprogress_ratio: 0.8                # TAHMIN
-    stuck_noprogress_confirm_s: 2.5            # [s] TAHMIN
-    stuck_noprogress_window_s: 4.0             # [s] TAHMIN
+    stuck_noprogress_ratio: 0.9                # TAHMIN; 0.8 idi, tek teker hassasiyeti azaltildi (kullanici, 2026-12-22)
+    stuck_noprogress_confirm_s: 4.0            # [s] TAHMIN; 2.5 idi
+    stuck_noprogress_window_s: 6.0             # [s] TAHMIN; 4.0 idi
     stuck_min_wheel_speed: 0.15                # [m/s] TAHMIN; altinda tarama olcumu gurultulu
     # Surus sirasinda her motion_health olcumu (sinif, artiklar, tarama gecerliligi, teker hizi);
     # esikler bu kayitla secilir. Bos = kapali.
@@ -324,7 +325,7 @@ agv_manager:
     # Geri gidis (R2, R4, gecit geri cikisi) yalniz harita ve yasak bolge maskesine gore govdenin
     # arkasi bu kadar bossa calisir; manevranin basinda buzzer calar, sure dolunca baslar.
     reverse_clearance_m: 0.6                   # [m] kullanici
-    reverse_warning_s: 3.0                     # [s] kullanici; plc.yaml buzzer_on_time ile ayni
+    reverse_warning_s: 2.0                     # [s] kullanici (2026-12-22); plc.yaml buzzer_on_time ile ayni
     keepout_mask_topic: "/keepout_filter_mask"
     # R4 ileri hamleleri yolun bu kadar ilerisine yonelir.
     rock_lookahead_m: 1.0                      # [m] TAHMIN
