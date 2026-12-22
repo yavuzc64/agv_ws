@@ -32,6 +32,9 @@ Point = Tuple[float, float]
 # TAHMIN: kabin noktasi cevresinde ve rota hatlarinin iki yaninda bu uzaklik bolge sayilir.
 CABIN_RADIUS_M = 0.70
 LINE_HALF_WIDTH_M = 0.45
+# TAHMIN: front noktasindan kabine dogru bu kadar ilerlememis robot odadadir (kapi hattinda degil);
+# yoksa front'taki robot kabinden cikis asamasiyla kabine sokuluyordu (saha 2026-12-21).
+DOORWAY_MIN_ALONG_M = 0.20
 
 
 class Zone(Enum):
@@ -77,6 +80,24 @@ def _segment_distance_m(point: Point, start: Sequence[float], end: Sequence[floa
     return math.hypot(point[0] - start[0] - fraction * dx, point[1] - start[1] - fraction * dy)
 
 
+def _along_m(point: Point, start: Sequence[float], end: Sequence[float]) -> float:
+    """Noktanin start'tan end'e dogru dogru uzerindeki ilerlemesini verir.
+
+    Args:
+        point: (x, y) [m].
+        start: Dogru basi (x, y, ...).
+        end: Dogru yonunu veren nokta (x, y, ...).
+
+    Returns:
+        Ilerleme [m]; start'in gerisinde negatif.
+    """
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length_m = math.hypot(dx, dy)
+    if length_m == 0.0:
+        return 0.0
+    return ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / length_m
+
+
 def locate(elevator: Elevator, position: Point) -> Position:
     """Robotun asansor bolgesindeki yerini bulur.
 
@@ -95,7 +116,8 @@ def locate(elevator: Elevator, position: Point) -> Position:
         return Position(Zone.CABIN, nearest)
     for door in doors:
         front = elevator.landings[door].front
-        if _segment_distance_m(position, front, elevator.cabin) <= LINE_HALF_WIDTH_M:
+        if (_segment_distance_m(position, front, elevator.cabin) <= LINE_HALF_WIDTH_M
+                and _along_m(position, front, elevator.cabin) > DOORWAY_MIN_ALONG_M):
             return Position(Zone.DOORWAY, door)
     best = None
     for door in doors:

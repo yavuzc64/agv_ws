@@ -367,6 +367,23 @@ def find_better_pose(matcher: OccupancyMatcher, points_base: np.ndarray, estimat
     return best, is_better
 
 
+def upright_scan(ranges, angle_min: float, angle_increment: float):
+    """Ters monte lidarin taramasini duz monte edilmis gibi yeniden siralar.
+
+    Aci isaret degistirir; artan aci sirasi korunsun diye mesafeler ters cevrilir.
+
+    Args:
+        ranges: Mesafeler [m].
+        angle_min: Ilk isinin acisi [rad] (lidar cercevesi).
+        angle_increment: Isinlar arasi aci [rad].
+
+    Returns:
+        (mesafeler, ilk isinin acisi [rad]) base_link yonunde (solda pozitif).
+    """
+    flipped = list(ranges)[::-1]
+    return flipped, -(angle_min + angle_increment * (len(flipped) - 1))
+
+
 def scan_points_in_base(ranges, angle_min: float, angle_increment: float, range_min: float,
                         range_max: float, mount: LidarMount) -> np.ndarray:
     """Tarama (LaserScan) mesafelerini base_link duzleminde noktalara cevirir.

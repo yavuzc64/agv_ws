@@ -40,7 +40,6 @@ NAV_FRONT = 'front'
 WAIT_DOOR_OPEN = 'door_open'
 WAIT_FLOOR_READY = 'floor_ready'
 WAIT_RESUME = 'resume'
-REASON_CABIN_OCCUPIED = 'cabin_occupied'   # ElevatorRide.Result.REASON_CABIN_OCCUPIED ile ayni
 STAGE_NAMES = {STAGE_TO_FRONT: 'TO_FRONT', STAGE_ENTER_CABIN: 'ENTER_CABIN',
                STAGE_EXIT_CABIN: 'EXIT_CABIN', STAGE_TO_DOOR: 'TO_DOOR'}
 
@@ -149,11 +148,11 @@ def build_program(has_room: bool, exit_has_room: Optional[bool] = None,
                 Item(ItemKind.WAIT, wait=WAIT_FLOOR_READY)]
     if change_floor:
         program.append(Item(ItemKind.SWITCH_MAP))
-    program.append(Item(ItemKind.STAGE, stage=STAGE_EXIT_CABIN))
+    # Kabinde AMCL bozulur (kabin haritada yok): cikar cikmaz poz yeniden verilir, sonraki surus
+    # (odadan cikis, Nav2) o pozla yapilir.
+    program += [Item(ItemKind.STAGE, stage=STAGE_EXIT_CABIN), Item(ItemKind.LOC_CHECK)]
     if exit_has_room:
         program.append(Item(ItemKind.STAGE, stage=STAGE_TO_DOOR))
-    if change_floor:
-        program.append(Item(ItemKind.LOC_CHECK))
     return program
 
 
@@ -208,6 +207,15 @@ class ElevatorTask:
     def is_elevator_mode(self) -> bool:
         """Sistem modu ELEVATOR gosterilmeli mi: asama suruyor ya da onay bekleniyor."""
         return self.is_stage_running or self.phase is Phase.WAITING
+
+    @property
+    def is_in_elevator_area(self) -> bool:
+        """Robot on oda ya da kabin surecinde mi: kapi onune Nav2 surusu disindaki her adim.
+
+        Onay bekleyisleri ve konum yenileme dahildir; PLC bu surece pivot modunda kalir.
+        """
+        item = self.item
+        return item is not None and item.kind is not ItemKind.NAV
 
     @property
     def current_stage(self) -> int:
@@ -442,10 +450,6 @@ class ElevatorTask:
         if event is Event.STAGE_OK:
             return self._advance('asama tamam')
         if event is Event.STAGE_FAILED:
-            if reason == REASON_CABIN_OCCUPIED:
-                return self._wait_resume(
-                    'kabin dolu; girilmedi. Kabin bosalinca devam onayi verin ya da iptal edin',
-                    segment)
             return self._wait_resume(
                 f'asama durdu ({reason}); devam icin onay bekleniyor', segment)
         if event is Event.INTERRUPTED:
