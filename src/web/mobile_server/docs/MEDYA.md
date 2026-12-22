@@ -1,7 +1,7 @@
 # Medya, ses ve teslim onayı
 
 ## Teslim onayı
-`mission.confirm_pickup: true` iken varıştan sonra tablette "KARGOYU ALDIM" düğmesi çıkar; onaylanmadan tabletten yeni görev kabul edilmez. Bu onay yalnız bu sunucudadır: `agv_manager` ve geliştirici arayüzü bilmez, konsoldan "Adrese git" yine çalışır. Medya kurallarında bu süre `mode: PICKUP` olur, `IDLE` kuralları onaydan sonra çalışır. Düğmesi olmayan eski tablet uygulamasında: Geliştirici sayfası > Görevi iptal et. Sunucu yeniden başlarsa bekleyen onay silinir.
+Durağa varınca (`mission.phase == waiting_confirm`) tablette "KARGOYU ALDIM" çıkar; düğme `agv_manager`'ın teslim onayını verir (`SetMission confirm`, konsoldaki "Teslim edildi"). Onay manager'dadır: konsoldan ya da başka tabletten verilen onay da düğmeyi kaldırır, onaylanana kadar yeni görev kabul edilmez (`mission_active`). Medya kurallarında bu süre `mode: PICKUP` olur. Çok duraklı görevde her varışta `result: SUCCEEDED` kuralları (`vardi`) çalar. `{waypoint_id}` konuşma yolu yerel adres kimliğini kullanır (ör. `oda_401`), genel kimliği değil; dosya adlarında `/` olmaz. Terminale dönerken hedef yoktur, `{waypoint_id}` kuralları çalmaz.
 
 ## İçerik
 `media.dir` (varsayılan paketin `media/` klasörü) altında `rules.yaml` + `files/`. Değişiklik yeniden başlatmadan okunur. Kural alanları `media/rules.yaml` başındadır.

@@ -1,13 +1,14 @@
 mobile_server
 
 BLUF: Tabletin robotla konuştuğu Node.js köprüsü; geliştirici arayüzünün (agv_console) kullanıcıya açık
-işlemlerini aynı agv_manager servisleriyle yapar: adrese git, iptal, yardım onayı, asansör onayı.
-Robotsuz test edildi; gerçek robotta ve güncel APK ile tablette denenmedi.
+işlemlerini aynı agv_manager servisleriyle yapar: çok katlı teslimat görevi (bir ya da çok hedef),
+teslim onayı, iptal, yardım ve asansör onayı. Robotsuz ve sahte sunucuyla tablette denendi (K33);
+gerçek robotta denenmedi.
 
 HIZLI BASLANGIC
   npm install && npm test                 # ROS'suz; npm install bir kez
   npm run start:mock                      # sahte ROS, http://localhost:8095/api/v1/health
-  npm run start:scenario                  # sahte ROS; oda_102 uzun yolculuk, oda_301 asansör yardımı
+  npm run start:scenario                  # sahte ROS, iki kat; oda_102 uzun yolculuk, oda_401 asansör akışı
 
 EN COK KULLANILAN CALISTIRMA KONFIGURASYONU
   Kurulum (bir kez; agv_nav_msgs mesajları npm install sırasında üretilir, ROS source'lu olmalı):
@@ -25,33 +26,33 @@ EN COK KULLANILAN CALISTIRMA KONFIGURASYONU
 
 ARAYUZ
   REST  GET  /api/v1/{health,status,maps,waypoints}
-        POST /api/v1/mission/{start,stop,acknowledge,pickup,elevator_confirm}
-             (gövde yalnız start: {"waypoint_id": "<adres kimliği ya da oda numarası>"})
-  SSE   GET  /api/v1/events: snapshot, state, waypoints, pose, battery, mission_result, pickup,
-             media_config, prefetch, scene, cue
+        POST /api/v1/mission/{start,stop,acknowledge,pickup,elevator_confirm,elevator_retry,
+             elevator_unavailable}   (start gövdesi: {"waypoint_ids": ["<kimlik|oda no>", ...]};
+             eski {"waypoint_id": "..."} tek hedef olarak çalışır)
+  SSE   GET  /api/v1/events: snapshot, state, mission, waypoints, pose, battery, mission_result,
+             pickup, media_config, prefetch, scene, cue
   Medya GET /api/v1/media/{config,files/<sha256>}   POST /api/v1/media/{enabled,preview}
-  ROS istemci  /agv_manager/go_to_address (GoToAddress), /agv_manager/cancel ve /acknowledge
-               (Trigger), /agv_manager/elevator (ElevatorCommand, yalnız confirm)
-  ROS abone    /agv_manager/state, /agv_manager/addresses (transient_local), /amcl_pose, /battery_state
+  ROS istemci  /agv_manager/mission (SetMission: start, confirm), /agv_manager/cancel ve /acknowledge
+               (Trigger), /agv_manager/elevator (ElevatorCommand: confirm, retry, switch)
+  ROS abone    /agv_manager/state, /agv_manager/all_addresses (transient_local), /amcl_pose, /battery_state
   Parametreler config/mobile_server.yaml; launch: port, mock, config, media, voice
-
-TESLIM ONAYI
-  mission.confirm_pickup: true. Onay yalnız bu sunucudadır. Eski APK'da düğme yoktur: false yapın.
 
 TESTLER
   npm test   (colcon test içinde de koşar; node_modules yoksa atlanır). ROS ve donanım gerekmez.
 
 KISITLAR
-  Yalnız yayınlanmış harita paketinin adreslerine gidilir; robot IDLE değilse start 409 verir.
-  Asansör kararı agv_manager'ındır: tablet asansör seçmez/başlatmaz, yalnız yardım (onay) ister. Kurtarma, bekletme, test modu,
-  elle poz, joystick ve harita yenileme geliştirici arayüzünde kalır.
-  Gerçek robotta kalan mesafe gösterilmez (agv_manager yayınlamıyor); distance_below kuralı yalnız mock'ta.
-  Görev sonucu ManagerState task_state geçişinden okunur.
+  Her gönderim SetMission start'tır (tek hedef = tek duraklı görev); KARGOYU ALDIM = SetMission
+  confirm; son onaydan sonra robot terminale döner (docs/API.md). Yalnız yayınlanmış paketlerin
+  adreslerine (tüm katlar) gidilir; robot IDLE değilse ya da görev sürüyorsa start 409; en çok 30 durak.
+  Asansörü manager seçer: tablet yalnız yardım (onay, tekrar dene, kullanılamıyor) ister. Kurtarma, bekletme, test modu, elle poz,
+  joystick ve harita yenileme geliştirici arayüzünde kalır.
+  Gerçek robotta kalan mesafe gösterilmez (agv_manager yayınlamıyor); distance_below yalnız mock'ta.
+  Görev sonuçları ManagerState mission_phase geçişlerinden okunur (durak başına SUCCEEDED/ABORTED).
   Kimlik doğrulama yok (yalnız yerel ağ).
 
 AYRINTI
   docs/API.md              tablet için istek/cevap ve hata kodları
-  docs/MEDYA.md            teslim onayı, medya, ses üretimi
+  docs/MEDYA.md            medya, ses üretimi
   docs/USB_BAGLANTI.md     tableti USB ile bağlama
   docs/start_commands.txt  deneme komutları
   android_app/ENTEGRASYON.txt   tablet uygulaması (Java, Android 7)
