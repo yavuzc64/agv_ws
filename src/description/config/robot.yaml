@@ -1,19 +1,23 @@
 # Robot geometrisi ve sensor montaj konumlari; URDF, surucu ve launch'larin TEK kaynagi.
 # Tum konumlar base_link'e goredir: x ileri, y sol, z yukari [m]; aci roll/pitch/yaw [rad].
 # base_link: iki tahrik tekerleginin aks ortasi (zeminden wheel_radius yukarida).
-# TF koku base_footprint'tir (base_link'in zemindeki izdusumu); odom -> base_footprint yayinlanir.
 # "OLCULECEK" degerler yer tutucudur, tahmin degildir. "iCarry modeli" degerler kullanicinin
 # verdigi iCarry tanimindan alindi (govde mesh'leri bu olculerle uretildi, degisirse mesh'ler de
 # yeniden uretilmeli).
 
 geometry:
-  wheel_radius: 0.10        # zemin testiyle dogrulanacak; roboteq_driver bunu buradan alir
-  track_width: 0.535        # olculdu, donusle dogrulanmadi; roboteq_driver ve udp_teleop buradan alir
-  wheel_width: 0.057        # olculdu (5.7 cm); yalnizca gorsel
+  wheel_radius: 0.0993      # T3 (2026-11-04, 6 kosu): etkin yaricap, %95 araligi 0.07 mm; roboteq_driver buradan alir
+  # Etkin iz genisligi: odometri ve hiz donusumu icin; roboteq_driver ve udp_teleop buradan alir.
+  # T4 (2026-11-04) kalem olcumu 0.5183; yeni degerlerle 5 tur gozle dogrulandi (2026-11-05).
+  track_width: 0.518
+  track_width_geometric: 0.54  # olculdu: tekerlek orta cizgileri arasi (dis yuzler 0.59, ic 0.49); yalnizca URDF
+  wheel_width: 0.05        # olculdu (5 cm); yalnizca gorsel
   ground_clearance: 0.05    # iCarry modeli; govde alt yuzeyinin zemine gore yuksekligi
   body_length: 0.60         # iCarry modeli; sekizgen govdenin boyu (x)
-  body_width: 0.60          # iCarry modeli; sekizgen govdenin eni (y)
-  front_edge_length: 0.285  # iCarry modeli; govdenin on/arka duz kenari
+  # Kullanici bildirdi (2026-11-16): gercek en 0.65 m. Govde mesh'leri (base_octagon, bumper, cover)
+  # hala 0.60 m enle uretilmis halde; yeniden uretilene kadar gorsel 2.5 cm dar kalir.
+  body_width: 0.65          # sekizgen govdenin eni (y); agv_collision_monitor govde cokgeni buradan alir
+  front_edge_length: 0.285  # OLCULECEK: iCarry modeli 0.60 m en icin verildi; 0.65 m enle teyit edilmedi
   side_edge_length: 0.36    # iCarry modeli; govdenin yan duz kenari
   body_height: 0.33         # iCarry modeli
   tower_height: 1.04        # iCarry modeli; govde ust yuzunden itibaren
@@ -35,11 +39,11 @@ geometry:
 lidar:                      # Hokuyo UAM-05LP-T301; link adi tek burada tanimlidir (hokuyo launch'i buradan alir)
   frame: laser_link
   x: 0.25                   # olculdu
-  y: 0.0                    # OLCULECEK
-  z: 0.0                    # OLCULECEK
+  y: 0.0                    # kullanici verdi: tam ortada
+  z: 0.0                    # kullanici verdi: teker hizasinda (aks yuksekligi olarak yorumlandi)
   roll: 3.141592653589793   # olculdu: sensor kismi asagi bakacak sekilde ters monte (x ekseni etrafinda 180 derece)
   pitch: 0.0
-  yaw: 0.0                  # OLCULECEK
+  yaw: 0.0                  # kullanici bildirdi (2026-11-10): sabit monte, yaw ve pitch yok
 
 camera:                     # RealSense montaj vidasi (camera_bottom_screw_frame) konumu
   name: camera              # kamera launch'i buradan alir
@@ -47,5 +51,5 @@ camera:                     # RealSense montaj vidasi (camera_bottom_screw_frame
   y: 0.02                   # olculdu (sol)
   z: 0.90                   # olculdu; base_link'e gore oldugu teyit edilecek
   roll: 0.0
-  pitch: 0.0                # OLCULECEK; asagi bakis pozitif
-  yaw: 0.0
+  pitch: 0.017453           # kullanici olctu (2026-11-08): +1 derece, asagi bakis pozitif
+  yaw: 0.0                  # kullanici bildirdi (2026-11-10): yaw yok; +x yonune bakiyor

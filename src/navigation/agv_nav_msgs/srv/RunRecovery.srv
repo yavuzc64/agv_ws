@@ -1,0 +1,8 @@
+# Operatorden kurtarma eylemi tetikler (/agv_manager/run_recovery). Yalniz mod IDLE ve gorev yokken
+# kabul edilir; ayni anda tek eylem. Sunucu: agv_manager.
+
+string action        # turn_around, relocalize_turn, nomotion_update, clear_costmaps
+float32 timeout_s    # eylem bu surede bitmezse iptal edilir; 0 = varsayilan (manager.yaml)
+---
+bool accepted
+string message

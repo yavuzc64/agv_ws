@@ -1,0 +1,98 @@
+# Medya kurallari. Bu klasor media.dir varsayilanidir (src/web/mobile_server/media).
+# Dosya kimligi = files/ altindaki yol, uzantisiz. Degisiklikler birkac saniyede kendiliginden okunur.
+# files/efekt, files/gorsel ve files/muzik yer tutucudur; konusmalar files/ses/<erkek|kadin>/ altindadir.
+#
+# Dongulu muzik / ritim: dosyayi files/muzik/ altina koyun, bir "kind: scene" kuralina music yazin.
+# Sahne surdukce basa sararak calar, kosul bitince durur; konusma sirasinda sesi kisilir.
+# Ayni anda tek sahne etkindir (en yuksek priority): muziksiz bir sahne one gecerse muzik durur.
+# Ardisik iki sahne ayni dosyayi kullanirsa muzik kesilmeden devam eder.
+#
+# Kural alanlari
+#   id          benzersiz ad
+#   when        mode, task_state (tek deger ya da liste), result, battery_below [%], distance_below [m], for_s [s]
+#               Birden cok kosul birlikte saglanmalidir; result tek basina kullanilir.
+#               mode: PICKUP = varildi, teslim onayi bekleniyor; IDLE kurallari onaydan sonra calisir.
+#   kind        cue (varsayilan, kosul olusunca bir kez) | scene (kosul surdukce)
+#   sound       kisa efekt (birkac saniye)    speech  konusma    visual  png/jpg/mp4
+#               Her biri tek kimlik ya da aday listesi olabilir; "{waypoint_id}" hedef kimligi,
+#               "{voice}" secili ses (media.voice) olur. Konusmalar: tools/make_voices.py
+#   music       yalniz scene: dongude calan dosya     music_volume  0-1 (varsayilan 0.5)
+#   priority    buyuk sayi once gelir          cooldown_s  ayni cue en az bu kadar arayla
+#   max_late_ms dosya bu surede hazir olmazsa atlanir (varsayilan 2000)
+#   speech_delay_ms  konusmayi efektten sonraya birakir
+#   display     layout: corner | banner | panel | fullscreen | none
+#               corner: position (top_left, top_right, bottom_left, bottom_right), size (small, medium)
+#               banner: edge (top, bottom)
+#               fullscreen: dismiss (tap, auto), auto_close_s
+#               ortak: loop, duration_s, scale (fit, fill), background ("#RRGGBB"), text
+
+rules:
+  - id: yola_cikis
+    when: { mode: NAVIGATING }
+    sound: efekt/baslangic
+    speech: ["ses/{voice}/gidis/{waypoint_id}", "ses/{voice}/gidis_genel"]
+    speech_delay_ms: 400
+    display: { layout: none }
+
+  - id: yolda
+    kind: scene
+    when: { mode: NAVIGATING }
+    visual: gorsel/gidiyor
+    # music: muzik/ornek_ritim        # yolda surekli calsin isterseniz basindaki # isaretini kaldirin
+    # music_volume: 0.4
+    display: { layout: panel }
+
+  - id: engel
+    kind: scene
+    when: { task_state: BLOCKED, for_s: 3 }
+    priority: 5
+    sound: efekt/korna
+    speech: "ses/{voice}/yol_verin"
+    speech_delay_ms: 600
+    visual: gorsel/bekliyor
+    display: { layout: corner, position: top_right, size: medium, text: "Yol verir misiniz?" }
+
+  - id: yardim
+    when: { mode: [HELP, FAULT] }
+    priority: 10
+    cooldown_s: 30
+    sound: efekt/uyari
+    speech: "ses/{voice}/yardim"
+    speech_delay_ms: 600
+    visual: gorsel/yardim
+    display: { layout: banner, edge: top, duration_s: 10, text: "Yardıma ihtiyacım var" }
+
+  - id: asansor_yardim
+    when: { task_state: ELEVATOR_WAIT }
+    priority: 9
+    sound: efekt/uyari
+    speech: "ses/{voice}/yardim"
+    speech_delay_ms: 600
+    visual: gorsel/yardim
+    display: { layout: banner, edge: top, duration_s: 10, text: "Asansör için yardımınız gerekiyor" }
+
+  - id: vardi
+    when: { result: SUCCEEDED }
+    priority: 8
+    speech: ["ses/{voice}/varis/{waypoint_id}", "ses/{voice}/varis_genel"]
+    visual: gorsel/vardi
+    display: { layout: fullscreen, dismiss: auto, auto_close_s: 6, text: "Hedefe vardım" }
+
+  # Ornek: teslim onayi beklenirken donen muzik (kullanmak icin # isaretlerini kaldirin)
+  # - id: teslim_muzigi
+  #   kind: scene
+  #   when: { mode: PICKUP }
+  #   music: muzik/ornek_ritim
+
+# Tabletin kendi basina calistirdigi tetikler; dosyalari ilk baglantida indirilir.
+local:
+  disconnected: { sound: efekt/koptu, cooldown_s: 30 }
+  reconnected: { sound: efekt/geldi, cooldown_s: 30 }
+
+# Onceden indirme icin gecis tablosu (yalniz degistirmek istediginiz satirlari yazin).
+# transitions:
+#   NAVIGATING: [BLOCKED, SUCCEEDED, RECOVERING, HELP]
+
+# Tek dosya icin teslim yontemini zorlamak icin:
+# assets:
+#   video/uzun: { delivery: stream }

@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>map_editor</name>
+  <version>0.1.0</version>
+  <description>
+    Browser-based occupancy map editor for the AGV. Serves a web page from a ROS 2 node,
+    edits map_server style PGM/YAML maps and keeps every saved revision on disk; the
+    original SLAM map is never overwritten. Server side uses the Python stdlib and PyYAML only.
+  </description>
+  <maintainer email="yavuzcengiz.9304@gmail.com">agv</maintainer>
+  <license>Apache-2.0</license>
+
+  <depend>rclpy</depend>
+  <depend>rcl_interfaces</depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

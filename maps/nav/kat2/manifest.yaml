@@ -1,0 +1,25 @@
+version: 1
+map_id: kat2
+floor: '2'
+source:
+  editor_map: kat2
+  revision: r0005
+bundle_sha: 550a44df18e9c18665c5f40c3353971200b180b0e9c9c03e6ee0eb29b56d5209
+files:
+  addresses.yaml: 0d5936f44537515263c99202062532bf28155bd1cf14b7e180fcd9e678fc13ba
+  elevators.yaml: 41bf1d7fef20d3b8b469a56a8741812dc503c010f2e94f2520098a9758439798
+  gates.yaml: 9f64f7c3007c0adabd2f18d2f5bf7853267026a04c3621824e2e1c203ac28dae
+  keepout.pgm: 13e18e6eb6d330996b530bd6f70d69c6149313262626c5333ce05914664eff2c
+  keepout.yaml: cab4cc7561bb9e9f054f9404d1c8c57f6c601339c547e82bf1ae933daa2e9ad1
+  map.pgm: 0170ef50c96841c6434d0600d83b3f70b9bab339774ed752ba31781a5aae1009
+  map.yaml: 79a72de9d73563bab32f076a7fa2dcaa3c76b8e62a34fcdeedf68ab0d73adf4a
+  speed.pgm: 6e35a9b5c1f39b4de250fd9d3a46ef3be939e82266291a2f452160aec4782544
+  speed.yaml: 471d8f0365521e41316ded836f76ce990d4dc86c11b293bcad18dba27961f39a
+  zones.yaml: 7d2bf4ad21c118e1e2f3d38686ca41236f2d752e6e4e4ed470bba5fbb5fb4e08
+roles:
+  keepout:
+  - girilmez_bolge
+  speed:
+  - yavas_bolge
+  fast: []
+  gate: []

@@ -1,0 +1,399 @@
+# agv_manager: surec gruplari, navigasyon gorevi, sistem modu, isik ve siren (DECISION_LOG K22).
+# Manager her grubu cocuk surec olarak acar; grubun sagligi dort kuralla olculur: surec yasiyor mu,
+# required_nodes ROS grafinda mi, health_topics taze mi, lifecycle_managers aktif mi. Bozulan grup
+# kapatilip yeniden acilir; max_restarts asilirsa mod HELP olur ve operator onayi beklenir
+# (ros2 service call /agv_manager/acknowledge std_srvs/srv/Trigger).
+# Komutlarda $(share paket) ve ~ acilir. rcl bos listeyi reddeder: bos liste [""] yazilir.
+# "TAHMIN" degerler olcume dayanmaz, sahada ayarlanir.
+agv_manager:
+  ros__parameters:
+    groups: ["drive", "lidar", "camera_imu", "description", "localization", "navigation", "detour",
+             "elevator"]
+
+    # Etkin harita: yayinlanmis paket maps_root/<map_id>/ (navigasyonun tek harita kaynagi).
+    map_id: "zemin"
+    maps_root: "~/agv_ws/maps/nav"
+
+    # Hokuyo alan modu (Faz 19): PLC holding register 0 (plc.yaml). Manager tek karar noktasidir.
+    # Pivot istegini monitor bildirir (MonitorState.pivot_requested); pivot modunda PLC guvenlik alani
+    # kapali, tek koruma monitordur. Hizli bolge editorden gelir (purpose: safe). Pivot modunu PLC
+    # surucusu yenilenmezse kendisi 5 s sonra normale dondurur; manager pivotta 1 s'de bir yeniler.
+    field_mode_enabled: true
+    field_normal_speed: 0.60          # [m/s] kullanici (2026-12-07); local_planner.yaml v_max ile ayni
+    field_wide_speed: 1.00            # [m/s] kullanici (2026-12-07); local_planner.yaml v_max_wide ile ayni
+    field_wide_enabled: true
+    field_pivot_linear_max: 0.05      # [m/s] monitor pivot_linear_threshold ile ayni
+    field_pivot_release_s: 1.0        # [s] TAHMIN; pivot istegi darbeli gelebilir
+    field_pivot_max_s: 30.0           # [s] TAHMIN; pivot modunda kalma siniri (PLC zaman asimi bilinmiyor)
+    field_speed_tolerance: 0.03       # [m/s] TAHMIN
+    # Genis mod yalniz hizli bolgede VE hizli, duz suruste (kullanici, 2026-11-25): yavasken ya da donerken
+    # uzun alan secilmez. Giris/cikis farkli (histerezis); esikler TAHMIN, sahada ayarlanir.
+    # Kullanici (2026-12-07): hizli bolgede duz giderken normal alanla field_wide_approach_speed'e
+    # cikilir, 0.9'a varinca genis alan acilir (1.0), 0.7 altinda normale donulur. Giris esigi,
+    # olculen hiz tavana tam oturmadigi icin 0.02 asagida.
+    field_wide_approach_speed: 0.90   # [m/s]
+    field_wide_enter_speed: 0.88      # [m/s] approach tavani altinda olmali
+    field_wide_exit_speed: 0.70       # [m/s]
+    field_wide_enter_omega: 0.10      # [rad/s]
+    field_wide_exit_omega: 0.20       # [rad/s]
+    field_wide_enter_delay_s: 1.0     # [s]
+    field_refresh_s: 1.0              # [s] plc.yaml field_mode_pivot_timeout (5 s) altinda kalmali
+
+    # MOTOR: surucu, kol, twist_mux ve PLC. Hiz tavani normal_speed 0.60 m/s (kullanici, 2026-12-07).
+    # Gamepad tam kol 0.60 m/s; surucu teker tavani normal_speed x boost_factor =
+    # 1.00 m/s (kullanici, 2026-12-07): genis mod hizi (v_max_wide) ve gamepad L2 boost'u bu tavana kadar.
+    drive:
+      # gamepad:=true: robot PC'ye bagli PS4 kolu (gamepad_udp_sender) okunur; udp_teleop yalniz
+      # 127.0.0.1'den paket kabul eder, laptop gondericisi bu modda calismaz.
+      command: ["ros2", "launch", "bringup", "manual_drive.launch.py", "mux:=true", "odom_tf:=false",
+                "normal_speed:=0.60", "boost_factor:=1.6666667", "gamepad:=true"]
+      required_nodes: ["roboteq_driver", "udp_teleop", "twist_mux", "plc_driver", "gamepad_udp_sender"]
+      health_topics: ["/wheel_odom"]
+      health_timeout_s: 1.0         # [s] /wheel_odom 50 Hz
+      lifecycle_managers: [""]
+      startup_grace_s: 20.0
+      max_restarts: 3
+    lidar:
+      command: ["ros2", "launch", "hokuyo_bringup", "hokuyo.launch.py"]
+      required_nodes: ["urg_node", "scan_body_filter"]
+      health_topics: ["/scan"]
+      # urg_node kopunca kendisi yeniden baglanir (3 s ustu); erken yeniden baslatma bunu keser.
+      # Guvenlik etkilenmez: monitor bayat taramada 0.3 s icinde durdurur.
+      health_timeout_s: 8.0         # [s] TAHMIN
+      lifecycle_managers: [""]
+      startup_grace_s: 20.0
+      max_restarts: 5
+    camera_imu:
+      command: ["ros2", "launch", "realsense_bringup", "realsense.launch.py",
+                "config_file:=$(share realsense_bringup)/config/realsense_imu.yaml"]
+      required_nodes: ["camera"]
+      health_topics: ["/camera/camera/imu"]
+      health_timeout_s: 1.0
+      lifecycle_managers: [""]
+      startup_grace_s: 30.0         # [s] TAHMIN; kamera USB acilisi yavas olabilir
+      max_restarts: 5
+    description:
+      command: ["ros2", "launch", "description", "description.launch.py", "rviz:=false"]
+      required_nodes: ["robot_state_publisher"]
+      health_topics: [""]
+      lifecycle_managers: [""]
+      startup_grace_s: 15.0
+      max_restarts: 3
+    localization:
+      # lidar_vx:=true: teker ileri hizi, motion_health lidar patinaji esigi asinca duzeltilir (slip_gate).
+      # Saha denemesi (2026-12-04); geri almak icin lidar_vx:=false ve slip_gate'i listeden cikar.
+      command: ["ros2", "launch", "localization", "localization.launch.py", "slam:=false", "lidar_vx:=true"]
+      required_nodes: ["ekf_filter_node", "imu_preprocess", "slip_gate"]
+      health_topics: ["/odometry/filtered"]
+      health_timeout_s: 1.0
+      lifecycle_managers: [""]
+      startup_grace_s: 30.0         # EKF, lidar ve IMU gelmeden cikis vermez
+      max_restarts: 3
+    # Harita ve maskeler yayinlanmis harita paketinden gelir (maps_root/<map_id>/; ros2 run navigation
+    # publish_map ile editorden yayinlanir, docs/HARITA_YAYINLAMA.md). Tek parametre map_id'dir.
+    navigation:
+      command: ["ros2", "launch", "navigation", "navigation.launch.py", "map_id:=$(map_id)",
+                "maps_root:=$(maps_root)", "navigation_autostart:=false"]
+      required_nodes: ["map_server", "amcl", "planner_server", "controller_server", "agv_collision_monitor",
+                       "agv_motion_health", "agv_recovery"]
+      health_topics: [""]
+      lifecycle_managers: ["lifecycle_manager_localization", "lifecycle_manager_navigation"]
+      # Costmap'ler etkinlesirken map -> base_link bekler; bu ancak AMCL poz alinca olusur. Bu yuzden
+      # navigasyon yoneticisi autostart'siz acilir; manager AMCL pozunu gorunce baslatir (asagida
+      # "Navigasyon acilisi"). Sure dolarsa grup yeniden baslar.
+      startup_grace_s: 600.0        # [s] baslangic pozunu vermek icin 10 dakika
+      unhealthy_grace_s: 5.0        # lifecycle sorgusu 2 s'de bir; tek kacan cevap grubu dusurmesin
+      max_restarts: 3
+
+    # Engelden dolasma planlayicisi (navigation/detour.launch.py): ayri /detour/detour_planner, kendi
+    # global costmap'i (statik + lidar engel + sisirme). Lifecycle yoneticisi yok; dugum yapilandirilmamis
+    # bekler, manager yalniz dolasma gerektiginde etkinlestirir. Devre disiyken /scan'e abone degildir.
+    detour:
+      command: ["ros2", "launch", "navigation", "detour.launch.py"]
+      required_nodes: ["detour_planner"]
+      health_topics: [""]
+      lifecycle_managers: [""]
+      startup_grace_s: 20.0
+      max_restarts: 3
+
+    # Asansor yurutucusu (K27): /agv_elevator/ride action sunucusu. Kendiliginden hicbir sey surmez;
+    # yalniz agv_manager'in istedigi asamayi surer. Hafif dugum; Nav2'ye bagimli degil.
+    elevator:
+      command: ["ros2", "launch", "agv_manager", "elevator.launch.py"]
+      required_nodes: ["agv_elevator"]
+      health_topics: [""]
+      lifecycle_managers: [""]
+      # Bosta bir cekirdegin ~%35'ini harciyordu: yalniz asansor gorevi surerken acilir (2026-12-04).
+      on_demand: true
+      startup_grace_s: 20.0
+      max_restarts: 3
+
+    # Navigasyon acilisi: lokalizasyon hazir ve AMCL pozu gelmisse manager
+    # lifecycle_manager_navigation'a STARTUP, basarisizsa retry_s sonra RESUME gonderir. Poz yoksa
+    # kayitli poz (ayni harita, pose_restore_max_age_s'den yeni) /initialpose'a yayinlanir; yoksa
+    # operator RViz'de 2D Pose Estimate verir. Oturmus AMCL pozu pose_file'a pose_save_period_s'de bir
+    # yazilir. Robot kapaliyken itildiyse kayitli poz yanlistir: geri yuklemeden sonra RViz'de bakin.
+    navigation_group: "navigation"
+    localization_group: "localization"         # EKF (odom -> base_link)
+    navigation_lifecycle_manager: "lifecycle_manager_navigation"
+    localization_lifecycle_manager: "lifecycle_manager_localization"
+    startup_retry_s: 5.0                       # [s]
+    # Kayitli poz once lidar taramasiyla haritaya oturtulur: noktalarin pose_restore_min_match orani
+    # pose_match_tolerance_m icinde duvara dusmezse poz verilmez, RViz'den beklenir (AMCL dururken
+    # guncellenmedigi icin kovaryansi dogrulugu gostermez).
+    # Dosyada kat basina yalniz son poz tutulur (ustune yazilir); pose_restore_max_age_s'den eski
+    # katlar her yazimda silinir. Kat ve poz anahtari harita paketinden gelir (manifest floor,
+    # map_id@ozet); harita yeniden yayinlaninca eski poz gecersiz sayilir.
+    pose_file: "~/.ros/agv_manager/last_pose.json"
+    pose_save_period_s: 2.0                    # [s]
+    pose_restore_max_age_s: 864000.0           # [s] 10 gun (kullanici, 2026-11-18); 0 = kapali
+    pose_restore_min_match: 0.2                # kullanici, 2026-11-19 (K23); koridor yonundeki kaymayi ayirmaz
+    pose_match_tolerance_m: 0.10               # [m] TAHMIN; harita cozunurlugu 0.05 m
+    pose_restore_xy_std: 0.2                   # [m] geri yuklenen pozun belirsizligi
+    pose_restore_yaw_std: 0.15                 # [rad]
+
+    # Gecit rotasi (v4 Faz 21): hedef bir gecidin "oda" bolgesindeyse (ya da robot odadaysa) gorev uc
+    # parcaya bolunur: gecit girisine normal surus, agv_recovery GatePass (lidarla ortalayarak duz gecis),
+    # cikistan asil hedefe normal surus. Oda bolgesi, oda tarafi ve genislik editorde gecit bolgesinin
+    # ozelligidir (room_side, reach_m, lateral_m). Asansor profilinde kullanilmaz.
+    # Gecit bolgesinde sorun (GatePass iptali, takilma, kose kilidi, devam) ya da gecit bolgesindeyken plan
+    # istenirse yerinde donus yerine agv_recovery GATE_EXIT: eksen boyunca ileri ya da geri, pivotsuz, yakin
+    # uca (gate_exit_speed, recovery.yaml). A ve B uclari gecit CIZGISININ DISINDA olmalidir. Hedef basina
+    # max_gate_exits kez; asilirsa HELP.
+    max_gate_exits: 2
+    gate_route_enabled: true
+    gate_entry_tolerance_m: 0.25      # [m] TAHMIN; robot girise bu kadar yakinsa planlamadan gecer
+    gate_entry_heading_rad: 0.35      # [rad] TAHMIN; yon hatasi bundan buyukse once girise surulur (yonelir)
+
+    # Navigasyon gorevi (tasarim 3.5).
+    planner_id: "GridBased"                    # nav2_params.yaml planner_plugins
+    controller_id: "FollowPath"                # /goal_pose ve navigate_to_pose icin profil
+    goal_checker_id: "general_goal_checker"
+    progress_checker_id: "progress_checker"
+    elevator_controller_id: "ElevatorApproach" # /agv_manager/elevator_goal icin profil
+    elevator_goal_checker_id: "precise_goal_checker"
+    # Monitor STOPPED bildirirken beklenecek en uzun sure; dolarsa yeniden planlanir. controller_server
+    # progress_checker movement_time_allowance (60 s) bundan uzun olmali.
+    blocked_timeout_s: 30.0                    # [s] TAHMIN
+    max_retries: 3
+    retry_delay_s: 2.0                         # [s]
+    settle_timeout_s: 20.0                     # [s] dolarsa HELP
+    settle_max_xy_variance: 0.05               # [m^2] TAHMIN
+    settle_max_yaw_variance: 0.05              # [rad^2] TAHMIN
+    monitor_state_timeout_s: 1.0               # [s] monitor durumu bu surede gelmezse monitor yok sayilir
+    motion_health_timeout_s: 1.0               # [s]
+    # Takilma (v4): asagidaki kosullardan biri onaylanirsa agv_recovery merdiveni hemen baslar (hedef
+    # basina max_stuck_recoveries, sonra yardim); durup yeniden deneme yoktur (kullanici, 2026-11-27). Kosullar (saha 2026-11-25: karar lidarla olculen ilerlemeye dayanir):
+    #   takilma        komut - teker farki (motion_health sinifi 1)              -> sinif 1 merdiveni
+    #   iki teker      r_slip >= stuck_slip_ratio * teker hizi, donme farki kucuk -> sinif 4 merdiveni
+    #   ilerleme yok   r_slip >= stuck_noprogress_ratio * teker hizi, uzun sure   -> donme farki cogunlukla
+    #                  buyukse sinif 2 (tek teker), degilse 4
+    # Tarama olcumu gecersizken (uzun duz koridor, hizli donus) yalniz takilma kosulu calisir. Pencerede
+    # toplam sure aranir. Her onay gunluge yazilir. false: yalniz gunluk.
+    stuck_action_enabled: true
+    # Yerinde donuste jiroskop, teker donusunun pivot_slip_ratio'sundan azini gorurse ve bu
+    # pivot_slip_hold_s surerse takilma sayilir (R4). 4 Aralik kayitlarinda 44 donusun 12'sinde
+    # tetiklenirdi, hepsinde robot teker donusunun en cok %22'si kadar donmustu. 0 = kapali.
+    pivot_slip_hold_s: 2.0           # [s]
+    pivot_slip_ratio: 0.4            # TAHMIN
+    stuck_classes: 5                           # 1 takilma + 4 lidarla olculen iki kosul
+    stuck_confirm_s: 0.6                       # [s] TAHMIN; uzadikca odometri daha cok kayar
+    stuck_confirm_window_s: 1.5                # [s] TAHMIN; takilma bu pencerede toplam stuck_confirm_s surmeli
+    stuck_slip_ratio: 0.6                      # TAHMIN
+    stuck_slip_yaw_max: 0.2                    # [rad/s] TAHMIN; ustu tek teker imzasi
+    stuck_slip_confirm_s: 1.0                  # [s] TAHMIN
+    stuck_slip_window_s: 2.0                   # [s] TAHMIN
+    stuck_noprogress_ratio: 0.8                # TAHMIN
+    stuck_noprogress_confirm_s: 2.5            # [s] TAHMIN
+    stuck_noprogress_window_s: 4.0             # [s] TAHMIN
+    stuck_min_wheel_speed: 0.15                # [m/s] TAHMIN; altinda tarama olcumu gurultulu
+    # Surus sirasinda her motion_health olcumu (sinif, artiklar, tarama gecerliligi, teker hizi);
+    # esikler bu kayitla secilir. Bos = kapali.
+    health_log_dir: "~/.ros/agv_manager/health"
+    stuck_window_s: 30.0                       # [s] TAHMIN
+    max_stuck_recoveries: 2
+    slip_linear_min: 0.08                      # [m/s] TAHMIN; motion_health cusum_slip_nu
+    slip_yaw_min: 0.08                         # [rad/s] TAHMIN; motion_health cusum_yaw_nu
+    # Teker artigi bu esikleri asarsa odom_fusion EKF'ye sifir ileri hiz verir (patinaj odometriyi
+    # surukleyemesin; donme jiroskoptan gelir): kurtarmada; normal suruste yalniz odom_hold_in_follow ile.
+    odom_hold_topic: "/odom_hold"
+    # Lidar olcumu gecerliyken tutulmaz: slip_gate teker hizini zaten duzeltir, tutmak gercek hareketi
+    # atiyordu (saha 2026-12-04). lidar_vx:=false yapilirsa bunu da false yap.
+    odom_hold_only_without_lidar: true
+    # false: takilma noktasi ve kurtulma dogrulamasi pozu AMCL'ye vermez, yalniz karar icin kullanilir
+    # (koridorda yanlis poz daha yuksek uyum aliyor; saha 2026-12-04, ~1.8 m geri cekme).
+    recovery_apply_pose: false
+    # Her manevradan hemen sonra (gorev ya da operator) robot dururken konum duzeltilir: uyum yeterli
+    # olsa da yakinda relocalize_min_gain kadar daha iyi poz varsa AMCL'ye verilir. Ek olarak:
+    # Kurtarmadan sonra normal surus bu kadar surer ve yeni kurtarma gerekmezse robot kisa durup konumu
+    # kontrol eder (hedefe daha once varilirsa varista). 0 = kapali.
+    post_recovery_check_s: 5.0                 # [s] TAHMIN
+    blocked_check_after_s: 2.0                 # [s] TAHMIN; engelde beklerken bir kez kontrol; 0 = kapali
+    # Yerel planlayici iki engel arasinda pivot salinimi bildirince (BOXED_IN) monitor kurtarma profiline
+    # (sekizgen govde, PLC seviyesine yakin paylar) alinir ve agv_recovery yerinde doner: engel en son
+    # goruldugu acidan sonra 100 derece, en fazla 180 derece. Sonra yeniden planlanir.
+    boxed_in_recovery_enabled: true
+    # Kurtarma testi (arayuzden de acilip kapatilir): true iken takilma ya da kose kilidinde otomatik
+    # manevra yerine gorev bekletilir; operator manevrayi arayuzden dener, "Devam et" ile gorev surer.
+    # Olcumler recovery_trial_file'a yazilir.
+    recovery_test_mode: false
+    recovery_trial_file: "~/.ros/agv_manager/recovery_trials.jsonl"
+    max_turnarounds: 2                         # bir hedefte bundan fazla kose kilidi olursa yardim cagrilir
+    # Sert sallanarak donus (kullanici, 2026-12-07): kose kilidinde ve yerinde donus patinajinda,
+    # haritada daha bos olan tarafa. Donus ve duz hamle arasinda robot durup konumu olcer; uyum
+    # turn_strike_min_match altinda kalirsa (ya da olculemezse) yardim ister. Donulemezse R4.
+    # recovery.yaml turn_strike_long_time > 0 ile birlikte acik olmalidir. Buzzer calmaz.
+    # Duvar dibine, haritanin bos alani disina ya da yasak bolgeye verilen hedef reddedilir.
+    goal_check_enabled: true
+    goal_keepout_radius_m: 0.30                # [m] TAHMIN; govde yari eni
+    # Son kurtarmadan bu kadar uzaklasinca hedefteki kurtarma sayaclari sifirlanir. 0 = kapali.
+    recovery_reset_distance_m: 3.0             # [m] TAHMIN
+    turn_strike_enabled: false                 # kullanici (2026-12-07): eski yavas donus
+    turn_strike_min_match: 0.35                # kullanici
+    # Kol komutu geldikten sonra bu kadar sure MANUAL kalinir. Gorev iptal edilmez, askiya alinir
+    # (SUSPENDED): hedef ve navigate_to_pose istemcisi korunur. Kol silahliyken udp_teleop sifir
+    # yayinladigi icin MANUAL kol birakilana (Options ile disarm ya da baglanti kaybi) kadar surer.
+    # Konu manual_resume_delay_s boyunca susunca mevcut pozdan yeniden planlanip hedefe devam edilir.
+    # Surec grubu arizasi (FAULT) ve motor gucu kesilmesi de gorevi askiya alir; kilitli HELP iptal eder.
+    # Askidaki gorevi birakmak: ros2 service call /agv_manager/cancel std_srvs/srv/Trigger
+    teleop_hold_s: 2.0                         # [s]
+    manual_resume_delay_s: 3.0                 # [s] teleop_hold_s'den uzun olmali
+    suspend_max_s: 600.0                       # [s] dolarsa askidaki gorev iptal edilir
+    lifecycle_poll_s: 2.0                      # [s]
+
+    # Konum kontrolu (yalniz robot dururken, surus sirasinda olcum yok): gorev takilip RETRY'ye
+    # dusunce (controller hatasi, engel suresi doldu ya da yol bulunamadi) AMCL'den hareketsiz
+    # guncelleme istenir; teker hizi sifir, AMCL yeni poz yayinladi ve yeni tarama geldi ise tarama
+    # o pozda haritaya oturtulur. Uyum loc_min_match altindaysa RELOCALIZE (mod RECOVERING): tahmin
+    # cevresinde izgara aramasi (relocalize_xy_range_m, relocalize_yaw_range_deg, ~0.1 s CPU), bulunan
+    # poz /initialpose'a verilip yeniden olculur. Olmazsa agv_recovery 90 derecelik adimlarla doner;
+    # her adimdan sonra durup yeniden aranir (en fazla max_relocalize_turns). Duzelince yeniden plan,
+    # duzelmezse yardim. /scan'e yalniz bu kontrol ve acilistaki poz kontrolu sirasinda abone olunur.
+    # Tahmin duvara relocalize_wall_clearance_m'den yakinsa ya da bos alanda degilse uyum ne olursa
+    # olsun konum kayip sayilir: planlayici oradan baslayamaz (saha 2026-11-27, uyum %59, poz duvarda).
+    relocalize_enabled: true
+    # Saha 2026-11-25 (haritada olmayan esyalar): dogru pozda uyum %30-66 olculdu; arama %42-48 uyumla
+    # duvarin icine ve harita disina atladi. Esik dusuruldu, uzaga atlama icin yuksek uyum istenir.
+    loc_min_match: 0.25                        # TAHMIN; altinda konum kayip sayilir
+    relocalize_jump_m: 0.3                     # [m] TAHMIN; bundan uzak duzeltme sicrama sayilir
+    relocalize_jump_min_match: 0.55            # TAHMIN; sicrama icin gereken en az uyum
+    relocalize_wall_clearance_m: 0.25          # [m] aranan poz bos alanda ve duvardan bu kadar uzakta olmali
+    # Normal suruste patinajda teker ileri hizini tutma: sahada surusun %7'sinde tetiklendi ve konumu
+    # geride birakir; yalniz kurtarma surerken tutulur.
+    odom_hold_in_follow: false
+    loc_check_timeout_s: 3.0                   # [s] robot durmaz ya da AMCL yanit vermezse kontrol atlanir
+    loc_stationary_linear: 0.01                # [m/s]
+    loc_stationary_angular: 0.01               # [rad/s]
+    max_relocalizations: 3                     # bir hedefte; asilirsa yardim
+    max_relocalize_turns: 4                    # 4 x 90 derece = tam tur
+    relocalize_timeout_s: 120.0                # [s]
+    relocalize_xy_range_m: 0.5                 # [m]
+    relocalize_yaw_range_deg: 20.0
+    relocalize_min_gain: 0.1
+    # Yakin arama yetmezse tahminin yonu boyunca geriye aranir (patinajda poz ileri kacar).
+    relocalize_back_range_m: 6.0               # [m] 0 = kapali
+    relocalize_back_step_m: 0.1                # [m]
+    relocalize_forward_range_m: 1.5            # [m] TAHMIN; geri aramada ileriye de bakilir
+    relocalize_xy_std: 0.1                     # [m]
+    relocalize_yaw_std: 0.05                   # [rad]
+    map_frame: "map"
+
+    # Kurtarma oncesi ve sonrasi harita denetimi (kullanici, 2026-11-27). Normal suruste pozlar
+    # 2 Hz saklanir (son 5 s); takilinca taramayi haritaya en iyi oturtan poz takilma noktasidir.
+    # Manevradan sonra robot ancak uyumu verify_min_match'i gecen bir poz takilma noktasindan
+    # escape_min_distance_m uzaktaysa kurtulmus sayilir; degilse yardim. Esikler TAHMIN.
+    # Yasak bolgeden cikis (yalniz keepout; duvar durumu farkli, kullanici 2026-11-27): govde merkezi
+    # yasak hucreye trigger'dan yakinsa planlayici baslayamaz; en yakin cikis noktasina duz parca
+    # eklenir, plan oradan alinir. trigger planlama footprint yarisindan (0.35 m) buyuk olmali.
+    keepout_exit_enabled: true
+    keepout_exit_trigger_m: 0.38     # [m]
+    keepout_exit_clearance_m: 0.45   # [m] TAHMIN
+    keepout_exit_wall_m: 0.40        # [m] TAHMIN
+    keepout_exit_corridor_m: 0.30    # [m] TAHMIN
+    keepout_exit_max_m: 2.0          # [m] TAHMIN
+    pose_buffer_period_s: 0.5
+    pose_buffer_size: 10
+    anchor_xy_range_m: 0.3                     # [m]
+    anchor_yaw_range_deg: 15.0
+    anchor_min_gain: 0.05
+    verify_xy_range_m: 1.0                     # [m]
+    verify_yaw_range_deg: 20.0
+    verify_min_match: 0.5                      # sahada dogru pozda %36-70 olculdu
+    escape_min_distance_m: 0.25                # [m]
+    check_settle_s: 0.5                        # [s]
+    # Geri gidis (R2, R4, gecit geri cikisi) yalniz harita ve yasak bolge maskesine gore govdenin
+    # arkasi bu kadar bossa calisir; manevranin basinda buzzer calar, sure dolunca baslar.
+    reverse_clearance_m: 0.6                   # [m] kullanici
+    reverse_warning_s: 3.0                     # [s] kullanici; plc.yaml buzzer_on_time ile ayni
+    keepout_mask_topic: "/keepout_filter_mask"
+    # R4 ileri hamleleri yolun bu kadar ilerisine yonelir.
+    rock_lookahead_m: 1.0                      # [m] TAHMIN
+    rock_max_heading_offset: 0.6               # [rad] TAHMIN
+    # Hedefe varista tarama uyumu arrival_min_match altindaysa yakinda aranir; poz
+    # arrival_replan_shift_m'den fazla kayarsa hedefe yeniden surulur. Deneme hakki bitince hedef
+    # "konum dogrulugu dusuk" uyarisiyla tamamlanir.
+    arrival_check_enabled: true
+    arrival_min_match: 0.6                     # kullanici
+    arrival_replan_shift_m: 0.15               # [m] TAHMIN
+    max_arrival_checks: 3
+
+    # Engelden dolasma (detour grubu): monitor robotu durdurdu ve engel dodge_after_s kalkmadiysa dolasma
+    # planlayicisi etkinlestirilir, costmap'i temizlenir, detour_settle_s taramalar islenir, hedefe yol
+    # istenir ve planlayici yeniden kapatilir. Yol, robottan hedefe kalan eski yolun detour_max_ratio
+    # katindan ve detour_max_extra_m fazlasindan kisaysa izlenir; degilse beklenir (gecen insan icin
+    # koridorun obur ucundan dolasilmaz). Bekleyis basina bir istek, hedef basina max_detours. Asansor
+    # profilinde dolasma yok. blocked_timeout_s (30 s) dolarsa eskisi gibi yeniden plan. 0 = kapali.
+    dodge_after_s: 8.0                         # [s] TAHMIN
+    max_detours: 3
+    detour_max_ratio: 3.0
+    detour_max_extra_m: 15.0                   # [m]
+    detour_planner_node: "/detour/detour_planner"
+    detour_clear_service: "/detour/global_costmap/clear_entirely_global_costmap"
+    detour_action: "/detour/compute_path_to_pose"
+    detour_settle_s: 1.0                       # [s] costmap 2 Hz guncellenir
+    detour_timeout_s: 15.0                     # [s] ilk istekte yapilandirma ve harita yukleme dahil
+    # Dolasma yolu verildikten sonra robot yine durdu ve detour_min_progress_m ilerlemediyse (saha
+    # 2026-11-19: monitor dar bosluktan gecirmedi) ayni yolu tekrar istemek yerine donus kurtarmasi (R8,
+    # boxed_in_recovery_enabled, max_turnarounds) yapilir, sonra yeniden plan.
+    detour_min_progress_m: 0.3                 # [m]
+    nomotion_update_service: "/request_nomotion_update"   # AMCL
+
+    # Motor gucu kesilmesi: e-stop motoru ve Roboteq surucusunu birlikte keser (kullanici, 2026-11-19).
+    # roboteq_driver dugumu canli ama /wheel_odom motor_loss_detect_s boyunca susarsa guc kesik sayilir:
+    # mod HELP (light_help, kilitsiz; operator onayi gerekmez), gorev askiya alinir, son oturmus AMCL
+    # pozu kaydedilir, drive grubu yeniden baslatilmaz (surucu 1 s'de bir kendisi yeniden baglanir).
+    # EKF'ye odom_fusion/imu_preprocess /odom_offline ile sifir hiz verir. Kesinti motor_loss_sleep_after_s surerse
+    # motor_loss_sleep_groups kapatilir (lokalizasyon teker verisine dayanir). Veri motor_restore_s boyunca
+    # taze gelince gruplar acilir (mod BOOT), navigasyon kayitli pozla acilir ve gorev surer.
+    # Askidaki gorev bu surede suspend_max_s'e takilmaz.
+    drive_group: "drive"
+    motor_driver_node: "roboteq_driver"
+    motor_odom_topic: "/wheel_odom"
+    motor_loss_detect_s: 1.0                   # [s] /wheel_odom 50 Hz; drive health_timeout_s ile ayni
+    motor_restore_s: 1.0                       # [s]
+    motor_loss_sleep_after_s: 60.0             # [s] TAHMIN; 0 = uyutma yok
+    motor_startup_grace_s: 20.0                # [s] drive startup_grace_s ile ayni
+    motor_loss_sleep_groups: ["navigation", "localization"]   # kapatma sirasi; acilis tersi
+
+    # Cevre birimleri: komutlar yalniz manager'dan gider. Isik adlari plc_driver'inkilerdir
+    # (red, green, blue, white, off, '+' ile birlesir). Renk secimleri TAHMIN: "far" ve "siren"in
+    # PLC'deki karsiligi belgelenmedi (docs/hardware.md); kullanici teyit edince guncellenir.
+    # Siren icin bringup/config/plc.yaml enable_buzzer: true olmalidir.
+    light_boot: "blue"
+    light_idle: "green"
+    light_manual: "white"
+    light_navigating: "green+blue"
+    light_recovering: "red+green"
+    light_help: "red"                          # motor gucu kesikken de yalniz kirmizi (kullanici)
+    light_fault: "red+blue"
+    light_elevator: "green+white"              # TAHMIN: kullanici onaylamadi
+    buzzer_boot: false
+    buzzer_idle: false
+    buzzer_manual: false
+    buzzer_navigating: false
+    # Buzzer yalniz geri gidis oncesi uyarida calar (reverse_warning_s); mod basina kapali
+    # (kullanici, 2026-11-27: motor gucu kesilince otmesin).
+    buzzer_recovering: false
+    buzzer_help: false
+    buzzer_fault: false
+    buzzer_elevator: false                     # TAHMIN: kullanici onaylamadi

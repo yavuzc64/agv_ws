@@ -1,10 +1,9 @@
 # RealSense ayarlari, realsense2_camera rs_launch.py config_file bicimi (duz anahtarlar).
-# Simdi D435 takili; D455i'ye geciste device_type, serial_no ve IMU satirlari degisir,
-# description tarafinda camera_model:=d455 verilir.
+# Kamera RealSense D455 (IMU'lu). IMU, EKF'ye (localization paketi) girer.
 # camera_name launch'ta description/config/robot.yaml'daki camera.name'den verilir
 camera_namespace: camera          # topic'ler: /camera/camera/...
-device_type: d435                 # D455i'de: d455
-serial_no: "_913522070985"      # rs-enumerate-devices -s ile okundu (D435); basindaki _ sayisal seri no icin gerekli
+device_type: d455
+serial_no: "_146222250066"       # D455 seri no (2026-11-08 surucu logundan); sayisal oldugu icin basina _ konur, surucu onu atar
 
 enable_color: true
 enable_depth: true
@@ -13,8 +12,10 @@ depth_module.depth_profile: 640,480,30   # USB 2'de de calisan guvenli profil
 align_depth.enable: true          # derinligi renk cercevesine hizalar
 pointcloud.enable: true
 
-enable_gyro: false                # D435'te IMU yok; D455i'de true
-enable_accel: false               # D435'te IMU yok; D455i'de true
-unite_imu_method: 0               # D455i'de 2 (gyro ve accel tek /imu topic'inde)
+enable_gyro: true                 # EKF acisal hizi (yaw) buradan alir
+enable_accel: true                # unite_imu_method icin gyro ile birlikte acik olmali
+unite_imu_method: 2               # gyro ve accel tek /camera/camera/imu topic'inde (2 = lineer interpolasyon)
+angular_velocity_cov: 0.01        # [rad/s]^2; EKF bu degeri gyro agirligi icin okur, 0 olmamali. Sensor gurultusuyle ayarlanacak
+linear_accel_cov: 0.01            # [m/s^2]^2; accel EKF'de kullanilmiyor
 
 publish_tf: true                  # camera_link altindaki optik cerceveler fabrika kalibrasyonundan

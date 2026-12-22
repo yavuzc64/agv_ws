@@ -168,12 +168,12 @@ def test_fault_flag_estop_state_aborts(rig: Rig) -> None:
 
 
 def test_odom_loss_aborts(rig: Rig) -> None:
-    """/odom kesilirse kosu durur."""
+    """/wheel_odom kesilirse kosu durur."""
     spec = RunSpec('T3', 'long', [Segment('go', v=0.3, stop_on='distance', target=3.0)],
                    'straight', {}, extent=3.1)
     out = rig.node.execute(spec, rig.cfg, rig.limits,
                            log=after_start(1.0, lambda: setattr(rig.robot, 'drop_odom', True)))
-    assert not out.completed and '/odom' in out.abort_reason
+    assert not out.completed and '/wheel_odom' in out.abort_reason
     assert rig.cmds[-1][1:] == (0.0, 0.0)
 
 
@@ -344,6 +344,20 @@ def test_full_cli_session_writes_files(rig: Rig, tmp_path: Path) -> None:
         ['summary', '--log-dir', str(tmp_path), '--session', 's1'])
     lines = []
     assert cli.cmd_summary(args3, say=lines.append) == 0 and 'T3_1' in lines[0]
+
+
+def test_cli_from_skips_the_first_runs(rig: Rig, tmp_path: Path) -> None:
+    """--from 2 planin ilk kosusunu atlar; gecersiz numara hic surmeden doner."""
+    base = ['t3', '--distance', '0.6', '--speed', '0.3', '--repeat', '1', '--dir', 'both',
+            '--yes', '--no-prompt', '--log-dir', str(tmp_path), '--session', 's3']
+    args = cli.build_parser().parse_args(base + ['--from', '2'])
+    assert cli.run_session(cli.make_specs(args), args, rig.node, say=quiet) == 0
+    d = tmp_path / 's3'
+    rec = json.loads((d / 'T3_1.json').read_text())
+    assert rec['meta']['direction'] == 'backward' and not (d / 'T3_2.json').exists()
+    bad = cli.build_parser().parse_args(base + ['--from', '9'])
+    assert cli.run_session(cli.make_specs(bad), bad, rig.node, say=quiet) == 2
+    assert not (d / 'T3_2.json').exists()
 
 
 def test_cli_stops_the_session_after_an_abort(rig: Rig, tmp_path: Path) -> None:

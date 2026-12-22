@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>agv_collision_monitor</name>
+  <version>0.1.0</version>
+  <description>
+    Lifecycle node between the local planner and twist_mux: scales the autonomous velocity
+    command from lidar points with a closed-form time to collision and a braking-based law.
+    Not a safety function; the PLC safety field stays in charge.
+  </description>
+  <maintainer email="yavuzcengiz.9304@gmail.com">agv</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>agv_nav_core</depend>
+  <depend>agv_nav_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav2_util</depend>
+  <depend>nav_msgs</depend>
+  <depend>rcl_interfaces</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_lifecycle</depend>
+  <depend>sensor_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

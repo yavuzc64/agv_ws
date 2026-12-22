@@ -29,6 +29,7 @@ class UdpTeleopNode(Node):
         self.declare_parameter("turn_factor", d.turn_factor)
         self.declare_parameter("arm_threshold", d.arm_threshold)
         self.declare_parameter("timeout", d.timeout)
+        self.declare_parameter("link_hold_s", d.link_hold_s)
         self.declare_parameter("track_width", d.track_width)
 
         g = self.get_parameter
@@ -36,7 +37,7 @@ class UdpTeleopNode(Node):
             normal_speed=g("normal_speed").value, boost_factor=g("boost_factor").value,
             hard_limit=g("hard_limit").value, turn_factor=g("turn_factor").value,
             arm_threshold=int(g("arm_threshold").value), timeout=g("timeout").value,
-            track_width=g("track_width").value)
+            link_hold_s=g("link_hold_s").value, track_width=g("track_width").value)
         self.teleop = Teleop(params)       # raises ValueError on inconsistent limits
         self.allow_ip = g("allow_ip").value
         self.publish_idle_zero = g("publish_idle_zero").value

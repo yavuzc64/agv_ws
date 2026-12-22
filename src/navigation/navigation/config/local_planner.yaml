@@ -1,0 +1,104 @@
+# agv_local_planner (C++): controller_server'in yerel planlayici eklentisi. Launch bu dosyayi
+# controller_server'a nav2_params.yaml'dan SONRA ikinci parametre dosyasi olarak verir.
+# Ayni sinif iki profille yuklenir: FollowPath (normal surus) ve ElevatorApproach (asansore giris:
+# pivot ve kose durusu yok, dusuk hiz, siki tolerans). Parametrelerin anlami: tasarim belgesi Bolum 4 ve 8.
+controller_server:
+  ros__parameters:
+    # Normal surus. Hiz tavani 0.60 m/s; ivme degerleri TAHMIN (sahada denenmis en yuksek hiz 0.30 m/s,
+    # surucu rampasi 1.0 / 2.0 m/s^2, manual_drive). Fren mesafesi olculunce guncellenir.
+    FollowPath:
+      v_max: 0.60                   # [m/s] normal mod tavani (kullanici, 2026-12-07); manager.yaml field_mode_normal_speed ile ayni
+      v_max_wide: 1.00              # [m/s] genis alan modunda (Hokuyo, duz yol hiz bolgesi) izin verilen tavan (kullanici, 2026-12-07)
+      omega_max: 0.8                # [rad/s] TAHMIN
+      accel: 0.3                    # [m/s^2] TAHMIN
+      decel: 0.5                    # [m/s^2] TAHMIN; surucu rampasinin (2.0) cok altinda, yumusak fren
+      alpha_max: 1.0                # [rad/s^2] TAHMIN
+      allow_pivot: true
+      rotate_to_goal: true
+      drive_reverse: false
+      goal_tolerance: 0.15          # [m] general_goal_checker tolerans vermezse
+      goal_enter_margin: 0.05       # [m] TAHMIN; hedef toleransinin bu kadar icine girip frenle
+      plugin: "agv_local_planner::AgvController"
+      wheel_track: 0.518            # [m] etkin iz genisligi; description/config/robot.yaml track_width ile ayni olmali
+      wheel_speed_max: 1.00            # [m/s] surucunun teker basina tavani; genis mod hizina (v_max_wide) esit
+      a_lat_max: 0.5                # [m/s^2] rafli aracta yukun kaymamasi icin; yuke gore ayarlanir
+      lookahead_time: 1.2           # [s]
+      lookahead_min: 0.35           # [m]
+      lookahead_max: 1.2             # [m]
+      pivot_omega_max: 0.6           # [rad/s] TAHMIN; pivotta arka koseler lidara kor, dusuk tutulur (tasarim 5.8)
+      pivot_omega_min: 0.15         # [rad/s] TAHMIN; sarhos teker direncini yenen taban
+      pivot_alpha_decel: 0.8        # [rad/s^2] alpha_max'in altinda: ayrik zamanda tasmayi azaltir (tasarim 4.6)
+      pivot_tolerance: 0.03         # [rad]
+      pivot_enter_angle: 0.6        # [rad]
+      pivot_exit_angle: 0.15        # [rad]
+      settle_time: 0.3              # [s] TAHMIN; pivot sonrasi sarhos tekerlerin oturmasi
+      pivot_max_retries: 3
+      pivot_stall_time: 3.0         # [s] pivot donmezse (monitor o yonu kesiyor) diger yonden donulur; monitor pivot modu gecisini (~1 s + yazim) bekletir, 2 s tuzak olurdu
+      boxed_in_flips: 2             # bu kadar yon degisiminde kose kilidi: agv_manager donus kurtarmasi baslatir
+      boxed_in_reset_distance: 0.5  # [m] arada bu kadar ilerlenirse sayac sifirlanir
+      envelope_horizon: 4.0         # [m] local costmap penceresinin (4 m) yarisi kadar yol costmap'te gorunur
+      stop_margin: 0.10             # [m]
+      approach_v_min: 0.05          # [m/s]
+      search_window: 1.0            # [m]
+      stopped_linear: 0.02          # [m/s]
+      stopped_angular: 0.03         # [rad/s]
+      use_zone_lookahead: true
+      speed_mask_topic: "/speed_filter_mask"            # nav2_params.yaml speed_filter_mask_server ile ayni
+      speed_filter_info_topic: "/speed_costmap_filter_info"
+      debug_topic: "/agv_local_planner/debug"           # agv_nav_msgs/PlannerDebug
+      collision_sim_time: 1.0       # [s]
+      collision_sim_steps: 5
+      blocked_timeout: 2.0          # [s] ilerlemeden bu kadar tikali kalinirsa action hata verir
+      idle_timeout: 5.0             # [s] TAHMIN; ilerlemeden bu kadar sifir komut kalirsa hata (sessiz kilit yok)
+      stall_progress_distance: 0.05 # [m] TAHMIN; bu kadar yer degistirme ya da donus sayaclari sifirlar
+      stall_progress_angle: 0.1     # [rad] TAHMIN
+      escape_from_lethal: true      # robot olumcul hucrede gorunuyorsa (keepout + poz kaymasi) kilitlenme
+      transform_tolerance: 0.2      # [s]
+    # Asansore giris: esik boslugu dik aciyla, durmadan ve donmeden gecilir (tasarim 6.5); bu yuzden
+    # yol uzerinde pivot yok. Yol asansor kapisina dik ve duz verilmelidir. Tum degerler TAHMIN.
+    ElevatorApproach:
+      v_max: 0.15                   # [m/s] TAHMIN
+      omega_max: 0.4                # [rad/s] TAHMIN
+      accel: 0.2                    # [m/s^2] TAHMIN
+      decel: 0.3                    # [m/s^2] TAHMIN
+      alpha_max: 0.8                # [rad/s^2] TAHMIN
+      allow_pivot: false            # caster bosluk ustunde donerse bosluga oturur
+      rotate_to_goal: false         # kabin icinde pivot yok (supurme capi 0.885 m)
+      drive_reverse: false          # kabinden geri cikis icin true verilen ucuncu bir profil eklenebilir
+      goal_tolerance: 0.05          # [m] precise_goal_checker tolerans vermezse
+      plugin: "agv_local_planner::AgvController"
+      wheel_track: 0.518            # [m] etkin iz genisligi; description/config/robot.yaml track_width ile ayni olmali
+      wheel_speed_max: 0.20            # [m/s] TAHMIN; surucu tavani manual_drive normal_speed (0.30) ile uyumlu
+      a_lat_max: 0.5                # [m/s^2] rafli aracta yukun kaymamasi icin; yuke gore ayarlanir
+      lookahead_time: 1.2           # [s]
+      lookahead_min: 0.30           # [m]
+      lookahead_max: 0.8             # [m]
+      pivot_omega_max: 0.3           # [rad/s] TAHMIN; pivotta arka koseler lidara kor, dusuk tutulur (tasarim 5.8)
+      pivot_omega_min: 0.15         # [rad/s] TAHMIN; sarhos teker direncini yenen taban
+      pivot_alpha_decel: 0.8        # [rad/s^2] alpha_max'in altinda: ayrik zamanda tasmayi azaltir (tasarim 4.6)
+      pivot_tolerance: 0.03         # [rad]
+      pivot_enter_angle: 0.6        # [rad]
+      pivot_exit_angle: 0.15        # [rad]
+      settle_time: 0.3              # [s] TAHMIN; pivot sonrasi sarhos tekerlerin oturmasi
+      pivot_max_retries: 3
+      pivot_stall_time: 2.0         # [s] pivot donmezse (monitor o yonu kesiyor) diger yonden donulur
+      boxed_in_flips: 2             # bu kadar yon degisiminde kose kilidi: agv_manager donus kurtarmasi baslatir
+      boxed_in_reset_distance: 0.5  # [m] arada bu kadar ilerlenirse sayac sifirlanir
+      envelope_horizon: 4.0         # [m] local costmap penceresinin (4 m) yarisi kadar yol costmap'te gorunur
+      stop_margin: 0.10             # [m]
+      approach_v_min: 0.05          # [m/s]
+      search_window: 1.0            # [m]
+      stopped_linear: 0.02          # [m/s]
+      stopped_angular: 0.03         # [rad/s]
+      use_zone_lookahead: true
+      speed_mask_topic: "/speed_filter_mask"            # nav2_params.yaml speed_filter_mask_server ile ayni
+      speed_filter_info_topic: "/speed_costmap_filter_info"
+      debug_topic: "/agv_local_planner/debug"           # agv_nav_msgs/PlannerDebug
+      collision_sim_time: 1.0       # [s]
+      collision_sim_steps: 5
+      blocked_timeout: 2.0          # [s] ilerlemeden bu kadar tikali kalinirsa action hata verir
+      idle_timeout: 5.0             # [s] TAHMIN; ilerlemeden bu kadar sifir komut kalirsa hata (sessiz kilit yok)
+      stall_progress_distance: 0.05 # [m] TAHMIN; bu kadar yer degistirme ya da donus sayaclari sifirlar
+      stall_progress_angle: 0.1     # [rad] TAHMIN
+      escape_from_lethal: true      # robot olumcul hucrede gorunuyorsa (keepout + poz kaymasi) kilitlenme
+      transform_tolerance: 0.2      # [s]

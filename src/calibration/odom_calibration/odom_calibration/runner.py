@@ -114,7 +114,7 @@ class RunnerNode(Node):
         super().__init__('odom_calibration')
         self._driver = driver_node
         self.pub = self.create_publisher(Twist, 'cmd_vel', 10)
-        self.create_subscription(Odometry, 'odom', self._on_odom, 50)
+        self.create_subscription(Odometry, 'wheel_odom', self._on_odom, 50)
         self.create_subscription(JointState, 'joint_states', self._on_joint, 50)
         self.create_subscription(DiagnosticArray, 'diagnostics', self._on_diag, 10)
         self.cli_reset = self.create_client(Trigger, f'/{driver_node}/reset_odometry')
@@ -297,7 +297,7 @@ class RunnerNode(Node):
                 self.odom is None or self.diag is None or self.joint is None):
             rclpy.spin_once(self, timeout_sec=0.05)
         if self.odom is None:
-            raise PreflightError('no /odom received: is the driver running '
+            raise PreflightError('no /wheel_odom received: is the driver running '
                                  '(ros2 launch bringup roboteq.launch.py)?')
         if self.diag is None:
             raise PreflightError('no /diagnostics received from the driver')
@@ -335,7 +335,7 @@ class RunnerNode(Node):
         while self.odom_rx is None and time.monotonic() < seq_end:
             rclpy.spin_once(self, timeout_sec=0.02)
         if self.odom_rx is None:
-            raise PreflightError('no /odom after reset_odometry')
+            raise PreflightError('no /wheel_odom after reset_odometry')
         x, y, yaw = self.odom[0], self.odom[1], self.odom[2]
         self.joint0 = None
         self.yaw_unw = yaw

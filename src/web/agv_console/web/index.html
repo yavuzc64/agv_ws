@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AGV Konsolu</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="2" y="2" width="24" height="24" rx="7" fill="var(--accent)"/><path d="M8.5 18.5 14 8l5.5 10.5" fill="none" stroke="#04121C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>AGV Konsolu</span>
+    </div>
+    <div class="vsep"></div>
+    <div class="badges">
+      <span class="badge"><span class="muted">Harita</span><span id="b-map" class="mono">-</span></span>
+      <span class="badge"><span class="muted">Mod</span><span id="b-mode-dot" class="dot"></span><span id="b-mode" class="mono">-</span></span>
+      <span class="badge"><span class="muted">Alan</span><span id="b-field" class="mono">-</span></span>
+    </div>
+    <div class="grow"></div>
+    <span id="b-link" class="badge link bad"><span class="dot"></span><span>Bağlantı yok</span></span>
+  </header>
+
+  <main>
+    <div class="col-main">
+      <section class="tiles" aria-label="Telemetri">
+        <div class="tile"><span class="tl">Motor / E-stop</span><span class="tv"><span id="t-motor-dot" class="dot"></span><span id="t-motor">-</span></span><span id="t-motor-s" class="ts">-</span></div>
+        <div class="tile"><span class="tl">PLC</span><span class="tv"><span id="t-plc-dot" class="dot"></span><span id="t-plc">-</span></span><span id="t-plc-s" class="ts">-</span></div>
+        <div class="tile"><span class="tl">Hokuyo modu</span><span class="tv"><span id="t-field-dot" class="dot"></span><span id="t-field">-</span></span><span id="t-field-s" class="ts">-</span></div>
+        <div class="tile"><span class="tl">Hız</span><span id="t-speed" class="tv mono">-</span><span id="t-speed-s" class="ts mono">-</span></div>
+        <div class="tile"><span class="tl">Konum</span><span id="t-pose" class="tv mono">-</span><span id="t-pose-s" class="ts mono">-</span></div>
+        <div class="tile"><span class="tl">Konum belirsizliği</span><span id="t-unc" class="tv mono">-</span><span id="t-unc-s" class="ts mono">-</span></div>
+        <div class="tile gap8"><span class="tl">Sistem</span>
+          <div class="bar"><span>CPU</span><span class="track"><span id="bar-cpu" class="fill"></span></span><span id="val-cpu" class="mono">-</span></div>
+          <div class="bar"><span>RAM</span><span class="track"><span id="bar-ram" class="fill"></span></span><span id="val-ram" class="mono">-</span></div>
+        </div>
+      </section>
+
+      <section id="groups" class="strip" aria-label="Süreç grupları"></section>
+
+      <section class="panel map-panel">
+        <div class="map-bar">
+          <div class="seg" role="group" aria-label="Harita araçları">
+            <button type="button" class="btn tool" data-tool="pan" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.4L3.4 16a2 2 0 0 1 3.2-2.4L8 15"/></svg>Kaydır</button>
+            <button type="button" class="btn tool" data-tool="pose" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>2D Pose Estimate</button>
+            <button type="button" class="btn tool" data-tool="goal" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Hedef ver</button>
+          </div>
+          <div class="layers" role="group" aria-label="Harita katmanları">
+            <span class="tl">Katmanlar</span>
+            <button type="button" class="chip" data-layer="keepout" aria-pressed="true"><span class="sw" style="--c:#FF7B72"></span>keepout</button>
+            <button type="button" class="chip" data-layer="speed" aria-pressed="true"><span class="sw" style="--c:#F2B84B"></span>yavaşlama</button>
+            <button type="button" class="chip" data-layer="fast" aria-pressed="true"><span class="sw" style="--c:#4FD1A5"></span>hızlı bölge</button>
+            <button type="button" class="chip" data-layer="gates" aria-pressed="true"><span class="sw" style="--c:#B79CFF"></span>geçit</button>
+            <button type="button" class="chip" data-layer="addresses" aria-pressed="true"><span class="sw" style="--c:#E8EDF4"></span>adresler</button>
+            <button type="button" class="chip" data-layer="path" aria-pressed="true"><span class="sw" style="--c:#4CC2FF"></span>yol</button>
+          </div>
+          <div class="grow"></div>
+          <div class="seg" role="group" aria-label="Yakınlaştırma">
+            <button type="button" id="zoom-out" class="ib" aria-label="Uzaklaştır"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+            <button type="button" id="zoom-in" class="ib" aria-label="Yakınlaştır"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+            <button type="button" id="zoom-fit" class="ib" aria-label="Haritayı ekrana sığdır"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>
+          </div>
+        </div>
+
+        <div id="stage" class="stage">
+          <canvas id="map"></canvas>
+          <div id="coords" class="coords mono"></div>
+          <div id="hint" class="hint">Pose Estimate ve Hedef: tıkla, yönü sürükleyerek ver, bırak. Sağ tık: iptal.</div>
+          <div id="alert" class="alert" role="alert" hidden>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF9A93" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg>
+            <div class="alert-text"><div id="alert-title" class="alert-title"></div><div id="alert-sub" class="alert-sub"></div></div>
+            <button type="button" id="alert-action" class="btn">Kurtarma seç</button>
+          </div>
+          <section id="log" class="log" aria-label="Karar günlüğü">
+            <button type="button" id="log-grab" class="grab" aria-label="Günlük panelini yeniden boyutlandır: sürükleyin veya yukarı/aşağı ok tuşlarını kullanın"><span></span></button>
+            <div class="log-head">
+              <span class="log-title">Karar günlüğü</span>
+              <span class="live"><span class="dot ok"></span>canlı</span>
+              <span id="log-last" class="log-last mono" hidden></span>
+              <span id="log-spacer" class="grow"></span>
+              <button type="button" id="log-toggle" class="ib flat" aria-expanded="true" aria-label="Karar günlüğünü aç veya kapat"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path id="log-chevron" d="m6 9 6 6 6-6"/></svg></button>
+            </div>
+            <div id="log-body" class="log-body"></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-h"><span>Görev geçmişi</span><small>son 5</small></div>
+        <div id="tasks"></div>
+      </section>
+    </div>
+
+    <aside class="col-side">
+      <section class="panel">
+        <div class="panel-h"><span>Aktif görev</span><small id="task-retry" class="mono"></small></div>
+        <div class="panel-b">
+          <div id="task-banner" class="banner"><span id="task-title" class="banner-t"></span><span id="task-code" class="mono banner-c"></span></div>
+          <dl id="task-kv" class="kvs"></dl>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-h"><span>Harita / kat</span><small id="map-current" class="mono">-</small></div>
+        <div class="panel-b stack">
+          <div class="row">
+            <select id="map-select" class="sel grow" aria-label="Yüklenecek harita"></select>
+            <button type="button" id="map-load" class="btn" disabled>Haritayı değiştir</button>
+          </div>
+          <p id="map-note" class="note"></p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-h"><span>Komutlar</span></div>
+        <div class="panel-b stack">
+          <div class="row">
+            <select id="address" class="sel grow" aria-label="Hedef adres"></select>
+            <button type="button" id="go-address" class="btn primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 3l14 9-14 9Z"/></svg>Adrese git</button>
+          </div>
+          <div class="grid2">
+            <button type="button" id="ack" class="btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Yardımı onayla</button>
+            <button type="button" id="reload" class="btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/></svg>Haritayı yeniden yükle</button>
+          </div>
+          <button type="button" id="elev-open" class="btn" aria-pressed="false">Asansör paneli</button>
+          <div class="hr"></div>
+          <button type="button" id="cancel" class="btn danger"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg>Görevi iptal et</button>
+        </div>
+      </section>
+
+      <section id="recovery-panel" class="panel grow">
+        <div class="panel-h"><span>Kurtarma</span><small>operatör eylemi</small></div>
+        <div class="panel-b stack">
+          <div class="grid2">
+            <button type="button" id="hold" class="btn">Görevi beklet</button>
+            <button type="button" id="test-mode" class="btn" aria-pressed="false">Takılınca beklet: kapalı</button>
+          </div>
+          <div class="hr"></div>
+          <select id="recovery-action" class="sel" aria-label="Kurtarma eylemi"></select>
+          <p id="recovery-note" class="note"></p>
+          <div class="row">
+            <label for="recovery-timeout" class="lbl">Zaman aşımı</label>
+            <input id="recovery-timeout" type="number" min="1" max="300" value="30" class="sel mono num">
+            <span class="lbl">s</span>
+            <div class="grow"></div>
+            <button type="button" id="run-recovery" class="btn">Çalıştır</button>
+          </div>
+        </div>
+        <div class="tl pad">Son 3 kurtarma</div>
+        <ol id="recoveries" class="rec"></ol>
+      </section>
+    </aside>
+  </main>
+</div>
+<div id="toast" role="status"></div>
+<script type="module" src="app.mjs"></script>
+<script type="module" src="joystick.mjs"></script>
+<script type="module" src="elevator_panel.mjs"></script>
+</body>
+</html>

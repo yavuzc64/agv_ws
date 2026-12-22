@@ -1,0 +1,46 @@
+# agv_motion_health (C++): takilma ve patinaj tespiti (tasarim 6.3).
+# Yalniz tespit eder ve /motion_health yayinlar. CUSUM degerleri (nu, h) TAHMIN: normal surus, kapi
+# gecisi ve yer seridi kayitlarindaki g_* degerlerinden secilir (tasarim 10.4 madde 1).
+# Izleme: ros2 topic echo /motion_health
+agv_motion_health:
+  ros__parameters:
+    base_frame: "base_link"
+    wheel_odom_topic: "/wheel_odom"             # ham tekerlek odometrisi; EKF cikisi DEGIL
+    yaw_rate_topic: "/imu/yaw_rate"             # base_link yaw hizi, bias duzeltilmis (odom_fusion)
+    imu_topic: "/camera/camera/imu"             # ham ivme (egim); camera_imu_optical_frame
+    cmd_vel_topic: "/cmd_vel"                   # twist_mux cikisi: surucuye giden son komut
+    scan_topic: "/scan"                         # v_ref (tarama karsilastirmasi)
+    diagnostics_topic: "/diagnostics"           # istege bagli motor akimi (motor_amps_ch1/ch2, 2 Hz)
+    output_topic: "/motion_health"              # agv_nav_msgs/MotionHealth
+    rate: 20.0                    # [Hz]
+    input_timeout: 0.5            # [s] girdi bundan yasliysa o karsilastirma yapilmaz
+    wheel_track: 0.518            # [m] etkin iz genisligi; description/config/robot.yaml track_width
+    min_command: 0.02             # [m/s] bunun altindaki teker hizi komutu sifir sayilir
+    ramp_time: 0.5                # [s] TAHMIN; komut basinda birikim sifir tutulur (ivmelenme takilma degildir)
+    cusum_stall_nu: 0.05          # [m/s] TAHMIN; komut - enkoder teker hizi farki
+    cusum_stall_h: 0.5            # TAHMIN; 0.30 m/s komutta tam takilma yaklasik 2 s'de alarm verir (20 Hz)
+    cusum_yaw_nu: 0.08            # [rad/s] TAHMIN; enkoder - gyro
+    cusum_yaw_h: 1.0              # TAHMIN
+    cusum_slip_nu: 0.08           # [m/s] TAHMIN; enkoder - v_ref
+    cusum_slip_h: 1.0             # TAHMIN
+    tilt_threshold: 0.05          # [rad] TAHMIN; yaklasik 3 derece
+    tilt_hold_time: 0.5           # [s] yer seridi sicramasi alarm vermesin
+    tilt_filter_time: 0.5         # [s]
+    tilt_reference_time: 3.0      # [s] acilista robot komutsuz dururken duz zemin referansi alinir
+    # v_ref (v4): v_ref_window kadar onceki taramaya gore ileri kayma tum taramadan aranir (donme
+    # jiroskoptan); teker yolu ile fark patinajdir. Sahne kaymayi ayirt edemiyorsa (duz duvarli uzun
+    # koridor, ileride/geride yuzey yok) gecersizdir. Esikler TAHMIN, sahada ayarlanir.
+    v_ref_window: 0.5             # [s]
+    v_ref_min_travel: 0.08        # [m] pencerede bundan kisa teker yolunda karar yok
+    v_ref_min_contrast: 0.008     # [m]
+    v_ref_max_error: 0.08         # [m] bundan buyuk hata: sahne degisti (kalabalik)
+    v_ref_min_range: 0.4          # [m] robotun kendi parcalari
+    v_ref_max_range: 10.0         # [m]
+    v_ref_max_yaw_rate: 0.5       # [rad/s]
+    v_ref_min_points: 40
+    # Saha denemesi (2026-12-04). v_ref_probe > 0: ayirt edicilik en iyi kaymanin bu kadar cevresinde
+    # olculur (koridorda yanlis "duruyor" uretmez; v_ref_min_travel uygulanmaz). 0 = eski olcut.
+    v_ref_probe: 0.05             # [m]
+    v_ref_decimation: 3           # normalde 3 taramada biri islenir; 1 = her tarama
+    v_ref_full_rate_slip: 0.05    # [m/s] TAHMIN; patinaj bunu asinca her tarama
+    v_ref_full_rate_yaw: 0.1      # [rad/s] TAHMIN; teker-gyro farki bunu asinca her tarama

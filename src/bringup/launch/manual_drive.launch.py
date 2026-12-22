@@ -1,10 +1,16 @@
-"""Manual driving over UDP: roboteq_driver + udp_teleop with one set of speed arguments.
+"""Manual driving over UDP: roboteq_driver + udp_teleop (+ PLC light), one set of speed arguments.
 
 The speed limits live here so that driver and teleop can never disagree: the driver's motor
 and velocity caps are derived from the top (boost) speed and the robot geometry in roboteq.yaml.
 
     ros2 launch bringup manual_drive.launch.py
     ros2 launch bringup manual_drive.launch.py normal_speed:=0.2 boost_factor:=2.0
+    ros2 launch bringup manual_drive.launch.py gamepad:=true     # gamepad on the robot PC
+    ros2 launch bringup manual_drive.launch.py plc:=false        # without the PLC light
+    ros2 launch bringup manual_drive.launch.py mux:=true         # teleop -> /cmd_vel_teleop, twist_mux -> /cmd_vel
+
+With mux:=true the autonomous chain enters the mux on /cmd_vel_auto (agv_collision_monitor output).
+The gamepad wins while the drive is armed; udp_teleop stops publishing when disarmed, so autonomy takes over.
 """
 import math
 import os
@@ -20,12 +26,19 @@ from launch_ros.actions import Node
 def _launch_setup(context, *args, **kwargs):
     roboteq_params = LaunchConfiguration("roboteq_params").perform(context)
     teleop_params = LaunchConfiguration("teleop_params").perform(context)
+    gamepad = LaunchConfiguration("gamepad").perform(context).lower() in ("true", "1")
+    gamepad_params = LaunchConfiguration("gamepad_params").perform(context)
     normal = float(LaunchConfiguration("normal_speed").perform(context))
     boost = float(LaunchConfiguration("boost_factor").perform(context))
     lin_accel = float(LaunchConfiguration("linear_accel").perform(context))
     lin_decel = float(LaunchConfiguration("linear_decel").perform(context))
     ang_accel = float(LaunchConfiguration("angular_accel").perform(context))
     ang_decel = float(LaunchConfiguration("angular_decel").perform(context))
+    odom_tf = LaunchConfiguration("odom_tf").perform(context).lower() in ("true", "1")
+    plc = LaunchConfiguration("plc").perform(context).lower() in ("true", "1")
+    plc_params = LaunchConfiguration("plc_params").perform(context)
+    mux = LaunchConfiguration("mux").perform(context).lower() in ("true", "1")
+    mux_params = LaunchConfiguration("twist_mux_params").perform(context)
 
     with open(roboteq_params) as f:
         geom = yaml.safe_load(f)["roboteq_driver"]["ros__parameters"]
@@ -53,6 +66,7 @@ def _launch_setup(context, *args, **kwargs):
         "linear_decel": lin_decel,
         "angular_accel": ang_accel,
         "angular_decel": ang_decel,
+        "publish_tf": odom_tf,
     }
     teleop_overrides = {
         "normal_speed": normal,
@@ -60,7 +74,15 @@ def _launch_setup(context, *args, **kwargs):
         "hard_limit": top,
         "track_width": track,
     }
-    return [
+    if gamepad:
+        # The gamepad sender runs on this PC; packets from any other computer (an old laptop
+        # sender left running) must not mix in.
+        teleop_overrides["allow_ip"] = "127.0.0.1"
+    if mux:
+        # The idle zero stream (50 Hz, priority 100) would block autonomy for ever; with the mux the
+        # teleop publishes only while armed. The driver's own cmd_vel timeout still stops the robot.
+        teleop_overrides["publish_idle_zero"] = False
+    nodes = [
         Node(
             package="roboteq_driver",
             executable="roboteq_node",
@@ -74,8 +96,42 @@ def _launch_setup(context, *args, **kwargs):
             name="udp_teleop",
             output="screen",
             parameters=[teleop_params, teleop_overrides],
+            remappings=[("cmd_vel", "/cmd_vel_teleop")] if mux else [],
         ),
     ]
+    if mux:
+        nodes.append(
+            Node(
+                package="twist_mux",
+                executable="twist_mux",
+                name="twist_mux",
+                output="screen",
+                parameters=[mux_params],
+                remappings=[("cmd_vel_out", "/cmd_vel")],
+            )
+        )
+    if plc:
+        # Lights only; a missing PLC just logs warnings and never affects driving.
+        nodes.append(
+            Node(
+                package="plc_driver",
+                executable="plc_node",
+                name="plc_driver",
+                output="screen",
+                parameters=[plc_params],
+            )
+        )
+    if gamepad:
+        nodes.append(
+            Node(
+                package="gamepad_udp_sender",
+                executable="gamepad_udp_sender",
+                name="gamepad_udp_sender",
+                output="screen",
+                parameters=[gamepad_params],
+            )
+        )
+    return nodes
 
 
 def generate_launch_description():
@@ -88,6 +144,15 @@ def generate_launch_description():
         [
             arg("roboteq_params", os.path.join(config, "roboteq.yaml"), "Roboteq driver parameters"),
             arg("teleop_params", os.path.join(config, "udp_teleop.yaml"), "UDP teleop parameters"),
+            arg("gamepad", "false", "Also read the gamepad attached to this PC (gamepad_udp_sender)"),
+            # The EKF (localization package) publishes odom -> base_link; two publishers would fight.
+            arg("odom_tf", "true", "Driver publishes odom -> base_link (set false when the EKF runs)"),
+            arg("plc", "true", "Also start plc_driver (main light over Modbus TCP)"),
+            arg("mux", "false", "Start twist_mux: teleop on /cmd_vel_teleop, autonomy on /cmd_vel_auto"),
+            arg("twist_mux_params", os.path.join(config, "twist_mux.yaml"), "twist_mux parameters"),
+            arg("plc_params", os.path.join(config, "plc.yaml"), "PLC driver parameters"),
+            arg("gamepad_params", os.path.join(config, "gamepad_udp_sender.yaml"),
+                "Gamepad sender parameters"),
             # 0.40 / x2 = 0.80 m/s are the limits of the old robot_alici.py (200 and 400 of 1000
             # of MXRPM 2865 on a 15:1 gearbox and 0.10 m wheels).
             arg("normal_speed", 0.50, "Per-wheel speed at full stick, m/s"),

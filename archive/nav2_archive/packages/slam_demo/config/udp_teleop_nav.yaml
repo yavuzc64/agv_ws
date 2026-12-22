@@ -1,0 +1,18 @@
+# GECICI DEMO (nav2_demo.launch.py): bringup/config/udp_teleop.yaml ile ayni, tek fark publish_idle_zero false.
+udp_teleop:
+  ros__parameters:
+    udp_port: 5005
+    bind_address: 0.0.0.0
+    allow_ip: ""                 # e.g. "192.168.137.98" to accept only the operator's PC
+    key_path: ~/.agv_key         # shared HMAC secret, 600 permissions, never committed
+    rate: 50.0                   # Hz, cmd_vel publish rate (also while idle, as zero)
+    publish_idle_zero: false     # Nav2 de /cmd_vel yayinlar; bosta sifir yayini onunla cakisir (udp_teleop/docs/KULLANIM.md)
+
+    # Per-wheel speeds at full stick, as in the old script (200/1000 normal, 400/1000 turbo,
+    # gear 15, wheel r 0.10). manual_drive.launch.py overrides these from its launch arguments.
+    normal_speed: 0.40           # m/s
+    boost_factor: 2.0
+    hard_limit: 0.80             # m/s absolute cap
+    turn_factor: 0.5             # turning softened at full throttle
+    arm_threshold: 50            # stick must read below this (of 1000) before driving
+    timeout: 0.25                # s without a valid packet -> stop at once

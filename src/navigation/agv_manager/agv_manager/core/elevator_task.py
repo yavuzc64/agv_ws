@@ -1,0 +1,418 @@
+# Copyright 2026 agv
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Asansor gorevinin sirasi (ROS'suz): Nav2 segmenti, yurutucu asamalari ve operator onaylari.
+
+Bu makine NavTaskFsm'in ustunde calisir ve ona dokunmaz. Nav2 yalniz ilk segmentte (oda kapisinin
+disina ya da odasiz katta asansor onune) kullanilir; sonraki asamalari yurutucu (ElevatorRide)
+surer. Makine olay alir ve dugumun uygulayacagi komutlari dondurur; dugum Nav2'den yurutucuye
+devri (durgunluk, monitor profili, PLC pivot) kendisi yapar.
+
+Program (oda varsa): NAV, TO_FRONT, WAIT door_open, ENTER_CABIN, WAIT floor_ready, EXIT_CABIN,
+TO_DOOR. Odasiz katta NAV asansor onune gider ve TO_FRONT ile TO_DOOR yoktur.
+Kesinti (kol, e-stop, yardim cagrisi) ya da asama hatasi aciklama ile 'resume' beklemesine
+dusurur; operator onayinda ayni asama kalinan segmentten yeniden baslar. Kabinde ya da odada
+kendiliginden devam yoktur.
+"""
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import List, Optional
+
+from agv_manager.core.elevator_route import (
+    STAGE_ENTER_CABIN, STAGE_EXIT_CABIN, STAGE_TO_DOOR, STAGE_TO_FRONT)
+
+NAV_DOOR_OUT = 'door_out'
+NAV_FRONT = 'front'
+WAIT_DOOR_OPEN = 'door_open'
+WAIT_FLOOR_READY = 'floor_ready'
+WAIT_RESUME = 'resume'
+STAGE_NAMES = {STAGE_TO_FRONT: 'TO_FRONT', STAGE_ENTER_CABIN: 'ENTER_CABIN',
+               STAGE_EXIT_CABIN: 'EXIT_CABIN', STAGE_TO_DOOR: 'TO_DOOR'}
+
+
+class ItemKind(Enum):
+    """Program ogesinin turu."""
+
+    NAV = 'nav'
+    STAGE = 'stage'
+    WAIT = 'wait'
+
+
+@dataclass(frozen=True)
+class Item:
+    """Programin bir adimi.
+
+    Attributes:
+        kind: Adim turu.
+        nav_target: NAV icin hedef nokta (door_out ya da front).
+        stage: STAGE icin ElevatorRide asamasi.
+        wait: WAIT icin beklenen onay (door_open ya da floor_ready).
+    """
+
+    kind: ItemKind
+    nav_target: str = ''
+    stage: int = 0
+    wait: str = ''
+
+
+class Event(Enum):
+    """Gorev makinesine gelen olaylar."""
+
+    CONFIRM = 'confirm'
+    CANCEL = 'cancel'
+    NAV_OK = 'nav_ok'
+    NAV_FAILED = 'nav_failed'
+    STAGE_OK = 'stage_ok'
+    STAGE_FAILED = 'stage_failed'
+    INTERRUPTED = 'interrupted'
+
+
+class Action(Enum):
+    """Dugumun uygulayacagi komutlar."""
+
+    SEND_NAV = 'send_nav'
+    CANCEL_NAV = 'cancel_nav'
+    SEND_STAGE = 'send_stage'
+    CANCEL_STAGE = 'cancel_stage'
+    FINISH = 'finish'
+
+
+@dataclass
+class Command:
+    """Bir komut ve parametreleri.
+
+    Attributes:
+        action: Komut.
+        nav_target: SEND_NAV icin hedef nokta.
+        stage: SEND_STAGE icin asama.
+        start_segment: SEND_STAGE icin baslanacak segment.
+        success: FINISH icin gorev basarili mi.
+    """
+
+    action: Action
+    nav_target: str = ''
+    stage: int = 0
+    start_segment: int = 0
+    success: bool = False
+
+
+class Phase(Enum):
+    """Gorevin evresi."""
+
+    IDLE = 'idle'
+    RUNNING = 'running'
+    INTERRUPTING = 'interrupting'
+    WAITING = 'waiting'
+
+
+def build_program(has_room: bool) -> List[Item]:
+    """Asansor gorevinin adimlarini kurar.
+
+    Args:
+        has_room: Bu katta oda kapisi noktalari (door_out, door_in) var mi.
+
+    Returns:
+        Adim listesi.
+    """
+    if not has_room:
+        return [Item(ItemKind.NAV, nav_target=NAV_FRONT),
+                Item(ItemKind.WAIT, wait=WAIT_DOOR_OPEN),
+                Item(ItemKind.STAGE, stage=STAGE_ENTER_CABIN),
+                Item(ItemKind.WAIT, wait=WAIT_FLOOR_READY),
+                Item(ItemKind.STAGE, stage=STAGE_EXIT_CABIN)]
+    return [Item(ItemKind.NAV, nav_target=NAV_DOOR_OUT),
+            Item(ItemKind.STAGE, stage=STAGE_TO_FRONT),
+            Item(ItemKind.WAIT, wait=WAIT_DOOR_OPEN),
+            Item(ItemKind.STAGE, stage=STAGE_ENTER_CABIN),
+            Item(ItemKind.WAIT, wait=WAIT_FLOOR_READY),
+            Item(ItemKind.STAGE, stage=STAGE_EXIT_CABIN),
+            Item(ItemKind.STAGE, stage=STAGE_TO_DOOR)]
+
+
+class ElevatorTask:
+    """Asansor gorevinin sirasini yurutur; Nav2 ve yurutucu islerini komut olarak ister.
+
+    Attributes:
+        phase: Gorevin evresi.
+        message: Son gecisin kisa aciklamasi.
+        last_success: Son bitis basarili miydi; hic bitmediyse None.
+        waiting_for: Operator onayi beklenen sey (door_open, floor_ready, resume) ya da bos.
+    """
+
+    def __init__(self) -> None:
+        """Makineyi bos evrede kurar."""
+        self.phase = Phase.IDLE
+        self.message = ''
+        self.last_success: Optional[bool] = None
+        self.waiting_for = ''
+        self.elevator_id = ''
+        self._program: List[Item] = []
+        self._index = 0
+        self._resume_segment = 0
+
+    @property
+    def is_active(self) -> bool:
+        """Gorev suruyor mu (Nav2 segmenti, asama ya da onay beklemesi)."""
+        return self.phase is not Phase.IDLE
+
+    @property
+    def item(self) -> Optional[Item]:
+        """Gecerli program adimi; gorev yoksa None."""
+        if not self.is_active:
+            return None
+        return self._program[self._index]
+
+    @property
+    def is_nav_running(self) -> bool:
+        """Nav2 segmenti suruyor mu."""
+        item = self.item
+        return (self.phase is Phase.RUNNING and item is not None
+                and item.kind is ItemKind.NAV)
+
+    @property
+    def is_stage_running(self) -> bool:
+        """Yurutucu asamasi suruyor ya da iptal ediliyor mu."""
+        item = self.item
+        return (self.phase in (Phase.RUNNING, Phase.INTERRUPTING) and item is not None
+                and item.kind is ItemKind.STAGE)
+
+    @property
+    def is_elevator_mode(self) -> bool:
+        """Sistem modu ELEVATOR gosterilmeli mi: asama suruyor ya da onay bekleniyor."""
+        return self.is_stage_running or self.phase is Phase.WAITING
+
+    @property
+    def current_stage(self) -> int:
+        """Gecerli ya da siradaki asama; asama adimi degilse 0."""
+        item = self.item
+        return item.stage if item is not None and item.kind is ItemKind.STAGE else 0
+
+    @property
+    def step_name(self) -> str:
+        """Gecerli adimin kisa adi (arayuz icin)."""
+        item = self.item
+        if item is None:
+            return ''
+        if self.waiting_for == WAIT_RESUME:
+            return f'RESUME_{STAGE_NAMES.get(item.stage, "")}'
+        if item.kind is ItemKind.NAV:
+            return f'NAV_{item.nav_target.upper()}'
+        if item.kind is ItemKind.STAGE:
+            return STAGE_NAMES[item.stage]
+        return f'WAIT_{item.wait.upper()}'
+
+    @property
+    def resume_segment(self) -> int:
+        """Devam onayinda asamanin baslayacagi segment."""
+        return self._resume_segment
+
+    def start(self, elevator_id: str, has_room: bool) -> List[Command]:
+        """Gorevi baslatir; zaten suruyorsa hicbir sey yapmaz.
+
+        Args:
+            elevator_id: Asansor kimligi.
+            has_room: Bu katta oda kapisi noktalari var mi.
+
+        Returns:
+            Nav2 segmentini baslatan komut; gorev suruyorsa bos.
+        """
+        if self.is_active:
+            return []
+        self.elevator_id = elevator_id
+        self._program = build_program(has_room)
+        self._index = 0
+        self._resume_segment = 0
+        self.last_success = None
+        self.waiting_for = ''
+        return self._enter_item(f'asansor gorevi basladi: {elevator_id}')
+
+    def handle(self, event: Event, reason: str = '', segment: int = 0) -> List[Command]:
+        """Bir olayi isler ve uygulanacak komutlari dondurur.
+
+        Args:
+            event: Gelen olay.
+            reason: STAGE_FAILED icin yurutucunun nedeni.
+            segment: STAGE_FAILED icin devam edilecek segment.
+
+        Returns:
+            Sirayla uygulanacak komutlar (bos olabilir).
+        """
+        if not self.is_active:
+            return []
+        if event is Event.CANCEL:
+            return self._cancel()
+        if self.phase is Phase.WAITING:
+            return self._in_waiting(event)
+        if self.phase is Phase.INTERRUPTING:
+            return self._in_interrupting(event, reason, segment)
+        item = self._program[self._index]
+        if item.kind is ItemKind.NAV:
+            return self._in_nav(event)
+        return self._in_stage(event, reason, segment)
+
+    def _enter_item(self, message: str) -> List[Command]:
+        """Gecerli program adimina girer ve gereken komutu dondurur.
+
+        Args:
+            message: Gecis aciklamasi.
+
+        Returns:
+            Komutlar.
+        """
+        item = self._program[self._index]
+        self.message = message
+        self.waiting_for = ''
+        if item.kind is ItemKind.WAIT:
+            self.phase = Phase.WAITING
+            self.waiting_for = item.wait
+            return []
+        self.phase = Phase.RUNNING
+        if item.kind is ItemKind.NAV:
+            return [Command(Action.SEND_NAV, nav_target=item.nav_target)]
+        return [Command(Action.SEND_STAGE, stage=item.stage, start_segment=0)]
+
+    def _advance(self, message: str) -> List[Command]:
+        """Sonraki adima gecer; program bittiyse gorevi basariyla bitirir.
+
+        Args:
+            message: Gecis aciklamasi.
+
+        Returns:
+            Komutlar.
+        """
+        self._index += 1
+        self._resume_segment = 0
+        if self._index >= len(self._program):
+            return self._finish(True, 'asansor gorevi bitti')
+        return self._enter_item(message)
+
+    def _finish(self, success: bool, message: str) -> List[Command]:
+        """Gorevi bitirir.
+
+        Args:
+            success: Basarili mi.
+            message: Aciklama.
+
+        Returns:
+            FINISH komutu.
+        """
+        self.phase = Phase.IDLE
+        self.waiting_for = ''
+        self.last_success = success
+        self.message = message
+        return [Command(Action.FINISH, success=success)]
+
+    def _cancel(self) -> List[Command]:
+        """Operator iptali: suren isi keser ve gorevi bitirir.
+
+        Returns:
+            Iptal ve FINISH komutlari.
+        """
+        commands: List[Command] = []
+        if self.is_nav_running:
+            commands.append(Command(Action.CANCEL_NAV))
+        elif self.is_stage_running:
+            commands.append(Command(Action.CANCEL_STAGE))
+        return commands + self._finish(False, 'asansor gorevi iptal edildi')
+
+    def _in_nav(self, event: Event) -> List[Command]:
+        """Nav2 segmentinde olaylari isler.
+
+        Args:
+            event: Gelen olay.
+
+        Returns:
+            Komutlar.
+        """
+        if event is Event.NAV_OK:
+            return self._advance('asansore varildi, yurutucuye devir')
+        if event is Event.NAV_FAILED:
+            return self._finish(False, 'asansor onune ya da oda kapisina gidilemedi')
+        return []
+
+    def _in_stage(self, event: Event, reason: str, segment: int) -> List[Command]:
+        """Yurutucu asamasinda olaylari isler.
+
+        Args:
+            event: Gelen olay.
+            reason: Yurutucunun hata nedeni.
+            segment: Devam edilecek segment.
+
+        Returns:
+            Komutlar.
+        """
+        if event is Event.STAGE_OK:
+            return self._advance('asama tamam')
+        if event is Event.STAGE_FAILED:
+            return self._wait_resume(
+                f'asama durdu ({reason}); devam icin onay bekleniyor', segment)
+        if event is Event.INTERRUPTED:
+            self.phase = Phase.INTERRUPTING
+            self.message = 'asama kesildi (kol, e-stop ya da yardim cagrisi)'
+            return [Command(Action.CANCEL_STAGE)]
+        return []
+
+    def _in_interrupting(self, event: Event, reason: str, segment: int) -> List[Command]:
+        """Kesilen asamanin sonucunu bekler.
+
+        Args:
+            event: Gelen olay.
+            reason: Yurutucunun hata nedeni.
+            segment: Devam edilecek segment.
+
+        Returns:
+            Komutlar.
+        """
+        if event is Event.STAGE_OK:
+            return self._advance('asama kesilirken tamamlandi')
+        if event is Event.STAGE_FAILED:
+            return self._wait_resume('asama kesildi; devam icin onay bekleniyor', segment)
+        return []
+
+    def _wait_resume(self, message: str, segment: int) -> List[Command]:
+        """Asamayi durdurup operator devam onayini bekler.
+
+        Args:
+            message: Aciklama.
+            segment: Devam edilecek segment.
+
+        Returns:
+            Bos liste.
+        """
+        self.phase = Phase.WAITING
+        self.waiting_for = WAIT_RESUME
+        self._resume_segment = segment
+        self.message = message
+        return []
+
+    def _in_waiting(self, event: Event) -> List[Command]:
+        """Operator onayi beklerken olaylari isler.
+
+        Args:
+            event: Gelen olay.
+
+        Returns:
+            Komutlar.
+        """
+        if event is not Event.CONFIRM:
+            return []
+        if self.waiting_for == WAIT_RESUME:
+            item = self._program[self._index]
+            self.phase = Phase.RUNNING
+            self.waiting_for = ''
+            self.message = 'asama kalinan segmentten yeniden basliyor'
+            return [Command(Action.SEND_STAGE, stage=item.stage,
+                            start_segment=self._resume_segment)]
+        return self._advance('onay verildi')

@@ -103,7 +103,7 @@ class FakeRobot(Node):
         self.last = time.monotonic()
         self.od_v = self.od_w = 0.0
 
-        self.odom_pub = self.create_publisher(Odometry, 'odom', 20)
+        self.odom_pub = self.create_publisher(Odometry, 'wheel_odom', 20)
         self.joint_pub = self.create_publisher(JointState, 'joint_states', 20)
         self.diag_pub = self.create_publisher(DiagnosticArray, 'diagnostics', 10)
         self.create_subscription(Twist, 'cmd_vel', self._on_cmd, 10)
@@ -187,7 +187,7 @@ class FakeRobot(Node):
         stamp = self.get_clock().now().to_msg()
         o = Odometry()
         o.header.stamp = stamp
-        o.header.frame_id, o.child_frame_id = 'odom', 'base_footprint'
+        o.header.frame_id, o.child_frame_id = 'odom', 'base_link'
         o.pose.pose.position.x, o.pose.pose.position.y = self.od_x, self.od_y
         o.pose.pose.orientation.z = math.sin(self.od_yaw / 2.0)
         o.pose.pose.orientation.w = math.cos(self.od_yaw / 2.0)

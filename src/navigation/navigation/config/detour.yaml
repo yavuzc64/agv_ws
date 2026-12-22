@@ -1,0 +1,71 @@
+# Engelden dolasma planlayicisi (CustomNav v3 Faz 14): ana yigindan ayri, normalde KAPALI.
+# agv_manager "detour" grubu olarak acar; dugum yalniz yapilandirilir. Gorev BLOCKED'da dodge_after_s
+# beklerse manager bu planlayiciyi etkinlestirir, costmap'i temizler, taramalar islenince yol ister ve
+# yeniden devre disi birakir. Devre disiyken engel katmani /scan'e abone degildir: normal surus maliyeti
+# sifir. Ana global costmap'e (nav2_params.yaml) dokunulmaz; K21 ("canli engel katmani yok") gecerli.
+# Ayak izi, sisirme ve planlayici ana yiginla ayni tutulur (test_config.py denetler).
+detour:
+  detour_planner:
+    ros__parameters:
+      expected_planner_frequency: 1.0
+      planner_plugins: ["GridBased"]
+      GridBased:
+        plugin: "nav2_navfn_planner::NavfnPlanner"
+        tolerance: 0.5
+        use_astar: true
+        allow_unknown: false
+  global_costmap:
+    global_costmap:
+      ros__parameters:
+        update_frequency: 2.0          # yalniz etkinken calisir
+        publish_frequency: 1.0         # RViz: /detour/global_costmap/costmap
+        global_frame: map
+        robot_base_frame: base_link
+        footprint: "[[0.35, 0.35], [0.35, -0.35], [-0.35, -0.35], [-0.35, 0.35]]"
+        # Saha 2026-11-19: 0.70 m bosluktan cizilen dolasma yolunda monitor durdurdu (nav profili en
+        # 0.65 + 2 x 0.05 = 0.75 m, onde 0.30 + 0.35 m ister). Pay yalniz dolasma costmap'inde: robot
+        # merkezi engelden en az 0.45 m uzak kalir (ana yigin 0.35).
+        footprint_padding: 0.10      # [m] TAHMIN
+        resolution: 0.05
+        track_unknown_space: true
+        plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+        # slow_cost_filter ana yigindaki yavas bolge maliyetidir; haritada hiz katmani yoksa bilgi
+        # sunucusu acilmaz ve filtre yalniz uyari basar.
+        filters: ["keepout_filter", "keepout_inflation", "slow_cost_filter"]
+        static_layer:
+          plugin: "nav2_costmap_2d::StaticLayer"
+          map_topic: "/map"            # ana map_server; ikinci harita sunucusu yok
+          map_subscribe_transient_local: true
+        obstacle_layer:
+          plugin: "nav2_costmap_2d::ObstacleLayer"
+          # Katmanin kendi siniri (varsayilan 0.0): ters lidarda bir yandaki noktalar z=-0 ile atiliyordu
+          # (saha 2026-12-04 ve 12-07: dolasma yolu engeli gormedi).
+          min_obstacle_height: -2.0
+          observation_sources: "scan"
+          scan:
+            topic: "/scan"
+            data_type: "LaserScan"
+            marking: true
+            clearing: true
+            # Uzak isaretler lokalizasyon hatasiyla yanlis hucreye duser; kisa menzil (PLAN Faz 8 oneri 1).
+            obstacle_max_range: 3.0    # [m] TAHMIN
+            raytrace_max_range: 5.0    # [m] engel kalkinca genis alan temizlensin
+            max_obstacle_height: 2.0
+            min_obstacle_height: -2.0  # lidar ters monte; z filtresi uygulanmaz
+        inflation_layer:
+          plugin: "nav2_costmap_2d::InflationLayer"
+          inflation_radius: 0.70       # ana global costmap ile ayni
+          cost_scaling_factor: 3.0
+        keepout_filter:
+          plugin: "nav2_costmap_2d::KeepoutFilter"
+          enabled: true
+          filter_info_topic: "/keepout_costmap_filter_info"   # ana yiginin filtre bilgi sunucusu
+        keepout_inflation:             # ana yigindaki yasak bolge payi
+          plugin: "nav2_costmap_2d::InflationLayer"
+          inflation_radius: 0.70
+          cost_scaling_factor: 3.0
+        slow_cost_filter:
+          plugin: "nav2_costmap_2d::KeepoutFilter"
+          enabled: true
+          filter_info_topic: "/slow_cost_filter_info"
+        always_send_full_costmap: true

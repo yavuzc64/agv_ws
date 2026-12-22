@@ -26,7 +26,7 @@ import shlex
 import sys
 from typing import Callable, List, Optional, Tuple
 
-from . import calibration, prompts, report, runlog, scenarios
+from . import calibration, pen_session, prompts, report, runlog, scenarios, umbmark
 from .motion import Limits
 from .safety import SafetyConfig
 
@@ -39,6 +39,14 @@ DEFAULT_PARAMS = {'wheel_radius': 0.10, 'track_width': 0.535, 'gear_ratio': 15.0
 def floats(text: str) -> Tuple[float, ...]:
     """Virgullu sayi listesini (argparse tur donusturucusu) demete cevirir."""
     return tuple(float(x) for x in text.split(',') if x.strip())
+
+
+def lidar_pose(text: str) -> Tuple[float, ...]:
+    """--lidar-pose degerini (x, y, yaw_derece) demetine cevirir; uc sayi degilse reddeder."""
+    values = floats(text)
+    if len(values) != 3:
+        raise argparse.ArgumentTypeError('x,y,yaw_derece biciminde uc sayi gerekli')
+    return values
 
 
 def _add_common_options() -> argparse.ArgumentParser:
@@ -66,6 +74,9 @@ def _add_common_options() -> argparse.ArgumentParser:
     g.add_argument('--track-width', type=float, default=None,
                    help='surucuden okunamazsa/ezmek icin, m')
     g.add_argument('--driver-node', default='roboteq_driver', help='surucu dugum adi')
+    g.add_argument('--lidar-pose', type=lidar_pose, default=None, metavar='X,Y,YAW',
+                   help='T5 kalem olcumu icin lidar montaji, m,m,derece '
+                        '(varsayilan: robot.yaml lidar)')
     return common
 
 
@@ -125,11 +136,20 @@ def build_parser() -> argparse.ArgumentParser:
     def add(name: str, help_: str) -> argparse.ArgumentParser:
         return sub.add_parser(name, parents=[common], help=help_, description=help_)
 
-    _add_test_commands(add)
+    def add_test(name: str, help_: str) -> argparse.ArgumentParser:
+        parser = add(name, help_)
+        parser.add_argument('--from', dest='start_from', type=int, default=1, metavar='N',
+                            help='plandaki N. kosudan basla, ondan oncekileri atla '
+                                 '(arac N. kosunun baslangic konumunda olmali)')
+        return parser
+
+    _add_test_commands(add_test)
     m = add('measure', 'bitmis bir kosuya fiziksel olcumleri sonradan gir')
     m.add_argument('run', help='kosu adi, orn. T3_2')
     s = add('summary', 'oturumdaki sonuclarin ozeti (ROS gerekmez)')
     s.add_argument('--all', action='store_true', help='tum oturumlari birlestir')
+    u = add('umbmark', 'T5 CW/CCW kare verisinden iz genisligi ve yaricap orani (ROS gerekmez)')
+    u.add_argument('--all', action='store_true', help='tum oturumlari birlestir')
     return p
 
 
@@ -168,6 +188,25 @@ def make_specs(args: argparse.Namespace) -> List[scenarios.RunSpec]:
 def session_path(args: argparse.Namespace) -> str:
     """Oturum klasorunu olusturur ve yolunu verir."""
     return runlog.session_dir(args.log_dir, args.session)
+
+
+def resolve_start(args: argparse.Namespace, count: int) -> int:
+    """--from degerini dogrular ve ilk kosulacak kosunun numarasini (1'den) verir.
+
+    Args:
+        args: Ayristirilmis komut satiri.
+        count: Plandaki kosu sayisi.
+
+    Returns:
+        Ilk kosulacak kosunun numarasi.
+
+    Raises:
+        ValueError: Numara 1 ile kosu sayisi arasinda degilse.
+    """
+    first = getattr(args, 'start_from', 1)
+    if not 1 <= first <= count:
+        raise ValueError(f'--from {first} gecersiz: plan 1..{count} arasi {count} kosu iceriyor')
+    return first
 
 
 def upsert_result(path: str, record: dict) -> None:
@@ -240,6 +279,15 @@ def headline(summary: dict, suggestion: Optional[dict], say: Callable[[str], Non
             say(f'  {k}: {v}')
 
 
+def ask_physical(measure: str, meta: dict, pen_start: Optional[tuple],
+                 mount: Optional[object], input_fn: Callable[[str], str],
+                 say: Callable[[str], None]) -> dict:
+    """Kosu sonunda formun olcumlerini sorar; T5'te kalem okumalarini kullanir."""
+    if measure == prompts.PEN_FORM:
+        return prompts.ask_pens(pen_start, mount, input_fn, say)
+    return prompts.ask_form(measure, input_fn, say, meta)
+
+
 def run_session(specs: List[scenarios.RunSpec], args: argparse.Namespace, node: object,
                 input_fn: Callable[[str], str] = input,
                 say: Callable[[str], None] = print) -> int:
@@ -257,16 +305,30 @@ def run_session(specs: List[scenarios.RunSpec], args: argparse.Namespace, node: 
     """
     from .runner import CommandRefused, ExecConfig, PreflightError
 
+    try:
+        first = resolve_start(args, len(specs))
+    except ValueError as e:
+        say(f'  BASLAMADI: {e}')
+        return 2
     directory = session_path(args)
     params, limits = driver_params(node, args, say)
     say(f'Kayit klasoru: {directory}')
     say(f'{len(specs)} kosu planlandi:')
     for i, s in enumerate(specs, 1):
         say(f'  {i}. {s.test}: {s.label}')
+    if first > 1:
+        say(f'Plandaki ilk {first - 1} kosu atlaniyor (--from {first}).')
+    uses_pens = not args.no_prompt and any(s.measure == prompts.PEN_FORM for s in specs)
+    mount = pen_session.resolve_lidar_mount(args.lidar_pose, input_fn, say) if uses_pens else None
+    chain = pen_session.read_chain(directory) if uses_pens else None
     for i, spec in enumerate(specs, 1):
+        if i < first:
+            continue
         say(f'\n=== {spec.test} kosu {i}/{len(specs)}: {spec.label}')
         say('  Arac bu kosunun baslangic konumunda olmali (isaretler hazir). '
             'GERCEK MOTOR HAREKET EDECEK.')
+        if uses_pens:
+            chain = pen_session.prepare_start(directory, chain, spec.meta, mount, input_fn, say)
         if not args.yes:
             ans = input_fn('  E-stop elinde, cevre bos. Enter = basla, q = cik: ').strip().lower()
             if ans.startswith('q'):
@@ -294,6 +356,8 @@ def run_session(specs: List[scenarios.RunSpec], args: argparse.Namespace, node: 
                       spec.measure, meta, summary, {}, params)}
         runlog.write_json(os.path.join(directory, name + '.json'), runlog.clean(record))
         if not outcome.completed:
+            if spec.measure == prompts.PEN_FORM:
+                pen_session.write_chain(directory, None, f'{name} durduruldu')
             say(f'\n  *** KOSU DURDURULDU: {outcome.abort_reason}')
             say(f'  Kaydedildi: {name} (kalan kosular iptal). Once nedeni anla; '
                 'gerekirse e-stop sonrasi clear_faults.')
@@ -301,10 +365,13 @@ def run_session(specs: List[scenarios.RunSpec], args: argparse.Namespace, node: 
             return 3
         say(f'  Tamam. Kaydedildi: {name}.csv / {name}.json')
         if not args.no_prompt:
-            record['physical'] = prompts.ask_form(spec.measure, input_fn, say)
+            record['physical'] = ask_physical(spec.measure, meta, chain, mount, input_fn, say)
             record['suggestion'] = calibration.suggest(spec.measure, meta, summary,
                                                        record['physical'], params)
             runlog.write_json(os.path.join(directory, name + '.json'), runlog.clean(record))
+        if spec.measure == prompts.PEN_FORM:
+            chain = pen_session.chain_end(record['physical'])
+            pen_session.write_chain(directory, chain, name if chain else f'{name} olculmedi')
         headline(summary, record['suggestion'], say)
         upsert_result(os.path.join(directory, 'results.jsonl'), record)
     say('\nBitti. Ozet icin: odom_calibration summary')
@@ -324,7 +391,11 @@ def cmd_measure(args: argparse.Namespace, input_fn: Callable[[str], str] = input
         say(f'Bulunamadi: {path}')
         return 2
     record = runlog.read_json(path)
-    record['physical'] = prompts.ask_form(record['measure'], input_fn, say)
+    if record['measure'] == prompts.PEN_FORM:
+        record['physical'] = pen_session.measure_later(record.get('physical'), args.lidar_pose,
+                                                       input_fn, say)
+    else:
+        record['physical'] = prompts.ask_form(record['measure'], input_fn, say, record['meta'])
     record['suggestion'] = calibration.suggest(record['measure'], record['meta'],
                                                record['summary'], record['physical'],
                                                record['params'])
@@ -334,18 +405,60 @@ def cmd_measure(args: argparse.Namespace, input_fn: Callable[[str], str] = input
     return 0
 
 
+def load_records(args: argparse.Namespace) -> List[dict]:
+    """Oturumun (ya da --all ile tum oturumlarin) results.jsonl kayitlarini okur."""
+    if not args.all:
+        return runlog.read_jsonl(os.path.join(session_path(args), 'results.jsonl'))
+    records: List[dict] = []
+    for d in sorted(os.listdir(args.log_dir)) if os.path.isdir(args.log_dir) else []:
+        records += runlog.read_jsonl(os.path.join(args.log_dir, d, 'results.jsonl'))
+    return records
+
+
+def cmd_umbmark(args: argparse.Namespace, say: Callable[[str], None] = print) -> int:
+    """T5 kosularindan UMBmark onerisini hesaplar ve yazar; ROS gerekmez.
+
+    Durdurulmus kosular ve konum olcumu girilmemis kosular dahil edilmez. Farkli geometriyle
+    (yaricap ya da iz) surulmus kosular karistirilmaz.
+
+    Returns:
+        Oneri uretildiyse 0; iki yonde de olcumlu kosu yoksa ya da geometri karisiksa 1.
+    """
+    runs = [r for r in load_records(args) if r.get('test') == 'T5'
+            and (r.get('summary') or {}).get('completed') is not False]
+    groups: dict = {'cw': [], 'ccw': []}
+    for r in runs:
+        err = (r.get('suggestion') or {}).get('pose_error') or {}
+        direction = (r.get('meta') or {}).get('direction')
+        if direction in groups and err.get('dx_m') is not None and err.get('dy_m') is not None:
+            groups[direction].append(err)
+    if not groups['cw'] or not groups['ccw']:
+        say(f'UMBmark icin iki yonde de olcumlu T5 kosusu gerekli (CW: {len(groups["cw"])}, '
+            f'CCW: {len(groups["ccw"])}). Olcum girmek icin: odom_calibration measure T5_n')
+        return 1
+    geometry = {(round(r['params']['wheel_radius'], 6), round(r['params']['track_width'], 6))
+                for r in runs if r.get('params')}
+    if len(geometry) > 1:
+        say(f'T5 kosulari farkli geometriyle surulmus {sorted(geometry)}; tek oturum secin '
+            '(--session) ve yalnizca ayni geometrideki kosulari kullanin.')
+        return 1
+    radius, track = next(iter(geometry)) if geometry else (
+        DEFAULT_PARAMS['wheel_radius'], DEFAULT_PARAMS['track_width'])
+    meta = runs[0].get('meta') or {}
+    result = umbmark.fit_umbmark(groups['cw'], groups['ccw'], float(meta.get('side_m', 3.0)),
+                                 radius, track, int(meta.get('laps', 1)))
+    for line in umbmark.format_result(result, radius, track):
+        say(line)
+    return 0
+
+
 def cmd_summary(args: argparse.Namespace, say: Callable[[str], None] = print) -> int:
     """Oturumun (ya da --all ile tum oturumlarin) sonuc ozetini yazar; ROS gerekmez.
 
     Returns:
         Sonuc varsa 0, yoksa 1.
     """
-    records = []
-    if args.all:
-        for d in sorted(os.listdir(args.log_dir)) if os.path.isdir(args.log_dir) else []:
-            records += runlog.read_jsonl(os.path.join(args.log_dir, d, 'results.jsonl'))
-    else:
-        records = runlog.read_jsonl(os.path.join(session_path(args), 'results.jsonl'))
+    records = load_records(args)
     if not records:
         say('Sonuc yok.')
         return 1
@@ -365,6 +478,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == 'summary':
         return cmd_summary(args)
+    if args.command == 'umbmark':
+        return cmd_umbmark(args)
     if args.command == 'measure':
         try:
             return cmd_measure(args)

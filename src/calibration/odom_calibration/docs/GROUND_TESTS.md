@@ -17,8 +17,11 @@ Mevcut kabuller (doğrulanmamış olanlar kalibrasyonun konusu):
 
 ## 0. Hazırlık ve güvenlik (her oturumdan önce)
 
-**Alan.** 5 × 5 m, düz, kaygan olmayan, etrafı boş. Aracın ulaşabileceği hiçbir yerde insan, kablo ya da
-engel olmasın. Testlerin çoğu merkezden en fazla 3–4 m uzaklaşır, kenarlarda en az 0.5 m pay bırak.
+**Alan.** Düz, kaygan olmayan, etrafı boş. Aracın ulaşabileceği hiçbir yerde insan, kablo ya da
+engel olmasın; kenarlarda en az 0.5 m pay bırak. Gereken alan teste göre: düz testler (T3, T6) 4.5 m × 1.5 m
+hat (5 m koşu için 5.5 m), kare (T5) 3.5 × 3.5 m, yerinde dönüş (T4) çevrede 1 m. Karenin 3 m kenarı yeterlidir:
+UMBmark'ta odometri hatasının izi kenarla orantılı büyür (orijinal 4 m), ama santimetrelik sapmalar 2–3 mm ölçüm
+hatasının çok üstündedir; `--side` değeri hesapta kullanıldığından kenarı değiştirmek formülü bozmaz.
 
 **Yük.** Kalibrasyonu aracın **normalde taşıyacağı yükle** yap. Boş araçla yapılan kalibrasyon
 yüklü araçta bozulur (lastik ezilir, yarıçap küçülür). Farklı yük için ayrı oturum aç ve not et.
@@ -33,7 +36,7 @@ yüklü araçta bozulur (lastik ezilir, yarıçap küçülür). Farklı yük iç
 - [ ] Batarya dolu; `ros2 topic echo /battery_state --once` voltajı not et (aşağıdaki kayıt formu).
 - [ ] Lastik basıncı/durumu iki tekerlekte aynı (ölçüp yaz). Zemin cinsi yazılı.
 - [ ] Yük ve ağırlık dengesi yazılı.
-- [ ] Zeminde işaretleme malzemesi: tebeşir/bant, şerit metre (≥ 5 m), iki mil ya da çubuk, açı ölçer ya da telefon uygulaması, telefonla video.
+- [ ] Zeminde işaretleme malzemesi: tebeşir/bant, şerit metre (≥ 5 m), iki mil ya da çubuk, lazer mesafe ölçer, 90° gönye, telefonla video.
 - [ ] Alanın köşeleri ve başlangıç çizgisi bantla işaretli (bkz. Bölüm 2).
 
 **Ortak kural.** Testler **sürücü tek başına** çalışırken yapılır, `manual_drive` ile değil, çünkü
@@ -102,7 +105,7 @@ estop() { ros2 service call /roboteq_driver/emergency_stop std_srvs/srv/Trigger;
 clear_estop() { ros2 service call /roboteq_driver/clear_faults std_srvs/srv/Trigger; }
 ```
 
-Elle komut süreye bağlıdır, tekrarlanabilir değildir; kayıt için `ros2 bag record /odom /joint_states /diagnostics /cmd_vel`.
+Elle komut süreye bağlıdır, tekrarlanabilir değildir; kayıt için `ros2 bag record /wheel_odom /joint_states /diagnostics /cmd_vel`.
 </details>
 
 ## 2. Ölçüm yöntemi: dört nokta işaretleme
@@ -110,11 +113,11 @@ Elle komut süreye bağlıdır, tekrarlanabilir değildir; kayıt için `ros2 ba
 Odometriyi gerçekle karşılaştırmanın en temiz yolu **tekerlek temas noktalarını işaretlemek**:
 
 1. Aracı başlangıç konumunda durdur. Her tekerleğin yere değdiği noktanın **hizasını** zemine işaretle
-   (çubuk/çekül ya da tekerleğin ortasına dik inen bir cetvelle): `A_sol`, `A_sağ`.
+   (gönye/çekül ile dikey izdüşüm; tekerleğin dış yüzü, mil hizası): `A_sol`, `A_sağ`. Bunları birleştiren çizgi y ekseni, orta noktadan gönyeyle çizilen dik x eksenidir (başlangıç çizgileri).
 2. Test sonunda araç durunca aynısını yap: `B_sol`, `B_sağ`.
 3. Ölç: `|A_sol B_sol|`, `|A_sağ B_sağ|` (her tekerleğin gittiği **mesafe**, düz testte kiriş = yol),
    `|A_sol A_sağ|` ve `|B_sol B_sağ|` (iz genişliği kontrolü, ≈ 0.535 olmalı).
-4. Aracın bitiş **yönü**: `B_sol → B_sağ` doğrusunun, `A_sol → A_sağ` doğrusuna göre açısı.
+4. Aracın bitiş **yönü** ve konumu: `B_sol` ve `B_sağ`'ın başlangıç çizgilerine göre `x`, `y` koordinatları (gönye ile dik indirilir, lazer/şerit). Yön, `B_sol → B_sağ` vektöründen hesaplanır; açı ölçer gerekmez (saha manueli, Bölüm 6, `?` girişi). Fark referansı yerdir, araç değil; `odom − ölçülen` farkını program alır.
 
 Bu yöntem sol ve sağ tekerleği **ayrı** ölçtüğü için `wheel_radius`'u ve sol/sağ farkını doğrudan verir:
 tekerlek yarıçapı = ölçülen mesafe ÷ `joint_states` açı değişimi (rad). Şerit metre okuma hatası ±2 mm
@@ -147,7 +150,7 @@ testler, kalibrasyonlar sonra, doğrulamalar en sonda.
 Sonuçta `pass: True/False` yazar (aşağıdaki eşikler).
 
 Gözlenecek / kaydedilecek:
-- `/odom` x, y, yaw 60 sn sonunda **değişmemeli** (sıfıra yakın, <1 mm / <0.1°).
+- `/wheel_odom` x, y, yaw 60 sn sonunda **değişmemeli** (sıfıra yakın, <1 mm / <0.1°).
 - Diagnostics: `count_sample_rate_hz` ≈ 100, `bad_lines`, `nacks`, `odom_glitches` = 0, `link: Running`.
 - `battery_v`, sıcaklıklar (`temp_mcu_c`, `temp_heatsink_1_c`) ve `motor_amps_ch*` (durağan akım).
 - Elle tekerleğe dokunma: motor sıfır hıza kilitli, sayaç oynamamalı.
@@ -160,7 +163,7 @@ Beklenmeyen: odom kayması varsa enkoder gürültüsü ya da bozuk sayaç. Dur v
 araç yerine döner). Seçenekler: `--speeds 0.1,0.2 --repeat 2 --hold 6`. Program kararlı bölümün
 odom hızını ve motor RPM'ini komutla karşılaştırır (`speed_error_pct`, `rpm_ch*_error_pct`).
 Gözlenecek:
-- `/odom` `twist.linear.x` komutlanan hıza oturuyor mu (kararlı değer).
+- `/wheel_odom` `twist.linear.x` komutlanan hıza oturuyor mu (kararlı değer).
 - Diagnostics: `motor_rpm_ch1` ve `motor_rpm_ch2` komuta uygun mu (1.0 m/s ≈ 1432 RPM, 0.4 m/s ≈ 573 RPM).
 - `motor_flags_ch*`: **`LoopError`, `AmpLimit`, `Stall`** çıkarsa hangi hızda çıktığını yaz.
 - `motor_amps_ch*` hıza göre; sol ve sağ akımın farkı (yük dengesi/sürtünme farkı belirtisi).
@@ -173,6 +176,8 @@ Bu test yazılım doğrulamasıdır (odom ile motor RPM tutarlılığı); mesafe
 Başlangıç çizgisi ve 4 m uzakta bitiş bölgesi. Araç başlangıç çizgisinin üzerinde, düz.
 **Komut:** `oc t3`: 4 m, 0.20 m/s, ileri ve geri dönüşümlü, her yön 3 tekrar (`--distance --speed --repeat --dir`).
 Geri koşu bir öncekinin bitişinden başlar. Araç odometriyle 4 m'ye gidip kendisi durur.
+5 m istenirse `--distance 5 --max-distance 5.5` (hat 5.5 m). Yarıçap hatası ölçüm belirsizliğinin mesafeye oranıdır:
+±2 mm ile 3 m'de %0.07, 4 m'de %0.05, 5 m'de %0.04.
 
 Her tekrarda:
 - **Dört nokta işaretleme** (Bölüm 2): `A_sol, A_sağ, B_sol, B_sağ`.
@@ -193,7 +198,7 @@ Araç zemine işaretli bir noktada yerinde dönecek. Tekerlek temas noktaların�
 (`--rotations --rate --repeat --dir`). T3'ten sonra, yeni `wheel_radius` sürücüye işlenmişken yap.
 
 Ölçülecek:
-- **Gerçek dönüş açısı**: araç üzerine bir ok/çubuk bağla ya da başlangıç ve bitiş **yönünü** zemine çizgiyle işaretle ve tam turu (tur sayısı) say; kalan açıyı açı ölçerle (± 1°) oku. Video çekmek yararlı.
+- **Gerçek dönüş açısı**: araç üzerine bir ok/çubuk bağla ya da başlangıç ve bitiş **yönünü** zemine çizgiyle işaretle ve tam turu (tur sayısı) say; kalan açıyı işaret koordinatlarından hesaplat (`?` girişi; açı ölçer gerekmez, 2 mm okuma hatasıyla yaklaşık 1°'den iyi). Kalan açı işaretlidir: dönüş yönünde artı, tam turun gerisinde kalındıysa eksi. Video çekmek yararlı.
 - Program odom `yaw` değişimini sarmalamadan biriktirir (2 tur = 720°) ve `joint_states`'ten de hesaplar.
   Ölçüm olarak **tam tur sayısı** ve **kalan açı** (dönüş yönünde) girilir; öneri `track_width_suggested_m`.
 - Dönüş merkezinin kayması: bitiş noktası ile başlangıç noktası arası (m).
@@ -204,7 +209,7 @@ Sağ ve sol dönüş sonuçları farklıysa nedeni (kayma, sol/sağ yarıçap fa
 
 ### T5. UMBmark kare
 
-Kare: **3 × 3 m** (25 m²'de güvenli), köşeler bantla işaretli, başlangıç köşesinde araç düz.
+Kare: **3 × 3 m** (3.5 × 3.5 m'lik alanda güvenli; köşegen ≈ 4.25 m, `--max-distance 4.5` yeter), köşeler bantla işaretli, başlangıç köşesinde araç düz.
 Kare, tekerlek hataları birbirini götürmesin diye **saat yönünde ve tersinde** ayrı ayrı sürülür.
 
 Bir tur: 4 kez [3 m düz + yerinde 90° dönüş]. **Komut:** `oc t5` (CCW ve CW dönüşümlü, her yön 5 tur;
@@ -212,12 +217,13 @@ Bir tur: 4 kez [3 m düz + yerinde 90° dönüş]. **Komut:** `oc t5` (CCW ve CW
 hizalama yapılmaz: UMBmark'ın amacı zaten odometri hatasının bitişte birikmesini görmektir.
 **CCW kare başlangıcın solunda, CW kare sağında kalır**; o taraf boş olmalı.
 
-Yapılacak: saat yönünde 5 tur, saat yönünün tersinde 5 tur. Her turun sonunda başlangıç köşesine
-göre **bitiş konum hatasını** (x ileri, y sola, m) ve **yön hatasını** (°) ölç ve programa gir; odom'un son pozu
-kayıtta. Program yalnızca odom − ölçülen farkını yazar, UMBmark hesaplamaz.
+Yapılacak: saat yönünde 5 tur, saat yönünün tersinde 5 tur. Bitiş pozu **iki sabit kalemin lidar
+okumalarından** bulunur (her kalem için mesafe ve açı; T4'teki gibi, açı ölçer gerekmez). Başlangıçta bir okuma
+alınır, her koşu bitince yeni bir okuma alınır; bir koşunun bitişi bir sonrakinin başlangıcıdır. Tek kalem
+yetmez (iki denklem, üç bilinmeyen); kalemler arası mesafe okuma hatasını yakalar. Odom'un son pozu kayıtta. Program her koşu için odom − ölçülen farkını yazar; `oc umbmark` iki yönün kümelerinden öneriyi hesaplar.
 
 Kalibrasyon: iki yöndeki hata kümelerinin ayrışmasından iz genişliği ve sol/sağ yarıçap oranı
-çıkarılır (UMBmark yöntemi). Formülleri ve işaret kuralını ölçümleri aldıktan sonra **birlikte** teyit edeceğiz.
+çıkarılır (UMBmark yöntemi). Hesap kareyi benzeterek uyum yapar; işaret kuralı benzetimle ve sahte robotla kanıtlandı, sahadaki ilk gerçek koşuyla yine **birlikte** teyit edeceğiz.
 
 Atlanabilir: T3 ve T4 iyi sonuç verdiyse T5 son doğrulama niteliğindedir.
 
@@ -305,11 +311,11 @@ Batarya voltajı (başlangıç / bitiş):
 Koşu adı:             T3_1
 
 Dört nokta ölçümleri (m, ±0.002):
-  |A_sol B_sol| =        |A_sağ B_sağ| =
-  |A_sol A_sağ| =        |B_sol B_sağ| =
-Bitiş yönü (° , + saat yönünün tersi, başlangıca göre):
-Yanal sapma (m, + sol):
-Dönüş testlerinde: gerçek dönüş (tur + °):
+  |A_sol B_sol| =        |A_sağ B_sağ| =        (pozitif)
+  a = |A_sol A_sağ| =    |B_sol B_sağ| =        (kontrol: a'ya eşit olmalı)
+Bitiş koordinatları, başlangıç çizgilerine göre (x ileri +, y sol +):
+  B_sol: x =        y =          B_sağ: x =        y =
+Dönüş testlerinde: sayılan tam tur (kalan açıyı program `?` ile hesaplar):
 Odom son değerleri (program yazar): x =      y =      yaw =
 joint_states açı farkı (rad):  sol =    sağ =
 Diagnostics: bayraklar (motor/fault) =            nacks/bad_lines/glitches =

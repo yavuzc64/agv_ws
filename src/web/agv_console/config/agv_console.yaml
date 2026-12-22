@@ -1,0 +1,21 @@
+# agv_console: robot izleme ve kontrol arayuzu (yalniz gelistiriciler). Robot PC'de calisir,
+# tarayici agdaki herhangi bir makineden http://<robot-ip>:8090/ adresine baglanir.
+agv_console:
+  ros__parameters:
+    bind_address: "0.0.0.0"      # agdaki her makineye acik; kimlik dogrulama yok, yalniz guvenilir agda kullanin
+    port: 8090
+    web_root: ""                 # bos ise kurulu paketin web klasoru
+    maps_root: "~/agv_ws/maps/nav"   # manager.yaml maps_root ile ayni
+    map_id: "deneme_4_temiz"     # manager durumu gelene kadar kullanilir
+    events_period_s: 0.5         # [s] durum akisi (2 Hz)
+    path_max_points: 300
+    motor_silent_s: 1.5          # [s] manager motor_loss_detect_s (1 s) uzerinde
+    initial_pose_xy_std: 0.25    # [m] manager pose_restore_xy_std (0.2) civari
+    initial_pose_yaw_std: 0.07   # [rad]
+    # Kumanda paneli: tarayicidaki sanal joystick /cmd_vel_teleop'a yayinlar (twist_mux oncelik 100,
+    # manager bunu MANUAL sayar ve gorevi askiya alir). Komut ~20 Hz tekrarlanir; joystick_timeout_s
+    # boyunca gelmezse (sekme kapandi, ag koptu) sifir yayinlanir. udp_teleop ile ayni anda kullanma.
+    joystick_topic: "/cmd_vel_teleop"
+    joystick_max_linear_mps: 0.30    # [m/s] udp_teleop normal_speed ile ayni
+    joystick_max_angular_rad_s: 0.60 # [rad/s] TAHMIN
+    joystick_timeout_s: 0.30         # [s] twist_mux teleop zaman asimi (0.2) civari

@@ -1,0 +1,75 @@
+# agv_collision_monitor (C++ lifecycle): otonom komutu lidar verisine gore olcekler.
+# Simdilik yalniz arayuz anahtarlari var (docs/ARAYUZ.md). Govde cokgeni, paylar, fren ve gecikme
+# parametreleri (body_polygon, margin_*, decel, alpha_decel, actuation_delay, k_stop, k_resume, ...)
+# dugumle birlikte eklenir; tasarim belgesi Bolum 8. Paylar PLC koruma alanindan buyuk secilmelidir.
+agv_collision_monitor:
+  ros__parameters:
+    base_frame: "base_link"
+    odom_topic: "/odometry/filtered"
+    scan_topic: "/scan"
+    cmd_vel_in_topic: "/cmd_vel_nav"            # profil nav
+    recovery_cmd_vel_in_topic: "/cmd_vel_recovery"   # profil recovery
+    cmd_vel_out_topic: "/cmd_vel_auto"          # twist_mux 'auto' girdisi
+    state_topic: "/agv_collision_monitor/state"  # agv_nav_msgs/MonitorState
+    debug_polygon_topic: "/agv_collision_monitor/debug_polygon"
+    # Servis: /agv_collision_monitor/set_profile (agv_nav_msgs/srv/SetMonitorProfile)
+    control_rate: 30.0            # [Hz] Hokuyo tarama periyodu 30 ms
+    # body_length / body_width launch'ta description/config/robot.yaml'dan verilir (0.60 x 0.65 m).
+    # PLC onde 30 cm'de gucu keser (referansi belgelenmedi). Monitor ondan once durmali, yoksa PLC
+    # gucu keser ve surucude hata bayragi kalabilir: 30 cm + 5 cm pay.
+    margin_front: 0.35            # [m] TAHMIN; PLC alaninin referansi olculunce guncellenir
+    margin_rear: 0.05             # [m] TAHMIN
+    # Saha 2026-12-07: genis alan istenmis/acikken PLC engel on kenara ~0.40-0.45 m kala gucu kesti
+    # (4 kesme); monitor 0.35'te durmayi hedefliyordu.
+    fast_margin_front: 0.65       # [m] TAHMIN
+    # On pay fast_ramp_start'ta margin_front, fast_speed'de fast_margin_front; arasi dogrusal.
+    fast_ramp_start: 0.30         # [m/s] TAHMIN
+    fast_speed: 0.70              # [m/s]
+    margin_side: 0.05             # [m] 0.90 m kapida yan basina butce 12.5 cm (tasarim 5.2)
+    # Fren degerleri gercek kabiliyetten BUYUK verilirse formul iyimser olur. Surucu rampasi
+    # (manual_drive linear_decel 2.0, angular_decel 4.0) yarisi alindi; fren mesafesi olculunce guncellenir.
+    decel: 1.0                    # [m/s^2] TAHMIN
+    alpha_decel: 2.0              # [rad/s^2] TAHMIN
+    actuation_delay: 0.15         # [s] TAHMIN; islem + twist_mux + surucu, olculecek
+    assumed_obstacle_speed: 0.0   # [m/s] 0 = statik engel varsayimi (tasarim 5.6)
+    sigma_horizon: 5.0            # [s]
+    min_points: 3                 # tek hatali lidar noktasi robotu durdurmasin
+    # Pay bandina girmis engelden kacis: bant noktasina yaklasan komut durdurulur; yaklastirmayan
+    # komut (yerinde donus, uzaklasma) gercek govde + escape_margin ile denetlenir. Bu olmadan donuste
+    # on paya giren bir masa kosesi robotu tamamen kilitler (saha, 2026-11-18).
+    escape_margin: 0.03           # [m] TAHMIN
+    escape_approach_tolerance: 0.01   # [m/s] lidar gurultusu kacis hareketini durdurmasin
+    range_min: 0.05               # [m]
+    range_max: 10.0               # [m]
+    k_stop: 0.05
+    k_resume: 0.25
+    clear_time: 1.0               # [s] engel cekildikten sonra kalkis icin beklenen temiz sure
+    k_rise_rate: 1.0              # [1/s] olcek en hizli 1 s'de 0'dan 1'e cikar
+    scan_timeout: 0.3             # [s] tarama bundan yasliysa FAULT ve sifir komut
+    cmd_timeout: 0.5              # [s] komut bundan yasliysa sifir sayilir
+    recovery_max_linear: 0.0      # [m/s] 0 = tavan yok; agv_recovery ile birlikte ayarlanir
+    # recovery profili (agv_recovery komutlari): govde sasinin sekizgeni, paylar PLC seviyesine yakin. PLC
+    # sekizgene gore algiladigi icin son koruma yine PLC'dedir; pahli koseler dar kosede donmeyi saglar.
+    # front_edge_length / side_edge_length launch'ta robot.yaml'dan verilir.
+    recovery_margin_front: 0.05   # [m] TAHMIN; yerinde donus
+    # Kurtarmada ilerlerken (R4, R6, cikis) on pay: nav margin_front ile ayni; 5 cm ile R4 duvara
+    # cok yaklasti (saha 2026-11-27).
+    # Kullanici karari (2026-12-02): kapi gecisi icin 0.05. 0.35'te kapi ortalamasi icin saga donerken
+    # enflasyonlu on kose kapi kasasina savruluyor ve monitor ilerlemeyi sifirliyordu. PLC onde 30 cm
+    # keser, bu pay artik PLC'nin ustunde degil; kapidan gecis disinda R4/R6/cikis da etkilenir.
+    recovery_drive_margin_front: 0.05   # [m]
+    # Kullanici kurali (2026-11-18): PLC mesafesinde carpisma yoksa robot doner. Yerinde donus (dogrusal
+    # hiz pivot_linear_threshold altinda) her profilde sekizgen + recovery_margin_* ile denetlenir.
+    pivot_uses_recovery_body: true
+    pivot_linear_threshold: 0.05  # [m/s] yerel planlayici pivottan once 0.02 m/s altina yavaslar
+    # Hokuyo alan modu kapisi (Faz 19): yerinde donus PLC alani pivot moduna gecene kadar, ilerleme
+    # pivot modu bitene kadar bekler; hiz tavani agv_manager'in /agv_manager/field_mode mesajindan gelir.
+    # Mod bilgisi hic gelmezse ya da FAULT ise kapi acik kalir (PLC alani en kisitlayici durumda).
+    field_gate_enabled: true
+    field_mode_topic: "/agv_manager/field_mode"
+    recovery_margin_rear: 0.03    # [m] TAHMIN
+    # Saha 2026-12-02: kapi araligi ~0.75 m, robot 0.65 m. 0.03 ile robotun kapi ortasina +-2 cm icinde
+    # girmesi gerekiyordu, GatePass bunu tutturamadi (STOPPED). 0.015'te de sag kasa 0.34 m yanda payda
+    # kaldi. Kullanici karari (2026-12-02): surtme riski kabul, kapidan ortalayarak gecmesi onemli;
+    # 0 ile tolerans +-5 cm. Gecit basarili olunca ya da kapi icin gerekmeyince geri artirilir.
+    recovery_margin_side: 0.0     # [m] TAHMIN

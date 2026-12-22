@@ -2,6 +2,7 @@
 
 #include <climits>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "roboteq_driver/diff_drive.hpp"
@@ -229,6 +230,21 @@ TEST(Ramp, AccelDecelAndReversal)
   EXPECT_NEAR(rampToward(0.0, -0.5, 0.1, 0.5, 2.0), -0.05, 1e-12);
   // magnitude shrinking on the negative side is a decel too
   EXPECT_NEAR(rampToward(-1.0, -0.5, 0.1, 0.5, 2.0), -0.8, 1e-12);
+}
+
+TEST(Ramp, OverrideRaisesLimitOnlyWhileFreshAndCapped)
+{
+  // fresh request raises the limit
+  EXPECT_DOUBLE_EQ(boostedRamp(1.0, 2.0, 0.1, 0.3, 2.0), 2.0);
+  // capped at the configured maximum, and never lowers the configured limit
+  EXPECT_DOUBLE_EQ(boostedRamp(1.0, 9.0, 0.1, 0.3, 2.0), 2.0);
+  EXPECT_DOUBLE_EQ(boostedRamp(2.0, 0.5, 0.1, 0.3, 2.0), 2.0);
+  EXPECT_DOUBLE_EQ(boostedRamp(3.0, 4.0, 0.1, 0.3, 2.0), 3.0);
+  // stale, absent or invalid request leaves the configured limit
+  EXPECT_DOUBLE_EQ(boostedRamp(1.0, 2.0, 0.5, 0.3, 2.0), 1.0);
+  const double inf = std::numeric_limits<double>::infinity();
+  EXPECT_DOUBLE_EQ(boostedRamp(1.0, 2.0, inf, 0.3, 2.0), 1.0);
+  EXPECT_DOUBLE_EQ(boostedRamp(1.0, std::nan(""), 0.1, 0.3, 2.0), 1.0);
 }
 
 TEST(Odometry, TwistWindowRemovesQuantisationNoiseButNotTheMean)

@@ -1,0 +1,22 @@
+# Karne esikleri: value <= green yesil, value <= yellow sari, ustu kirmizi.
+# Degerler ONERIDIR (tahmin), olcume dayanmaz; ilk saha oturumundan sonra gozden gecirilecek.
+scan_rate_error_pct:        {label: "/scan hizi, 1/scan_time'a gore sapma", unit: "%", green: 2.0, yellow: 5.0}
+scan_age_p95_ms:            {label: "/scan yasi p95 (ag gecikmesi)", unit: "ms", green: 50.0, yellow: 100.0}
+scan_gaps_count:            {label: "/scan kopuklugu (> 3 periyot)", unit: "adet", green: 0, yellow: 3}
+wheel_gap_ratio:            {label: "/wheel_odom p99 aralik / medyan aralik", unit: "kat", green: 2.0, yellow: 4.0}
+tf_rate_error_pct:          {label: "odom->base_link TF hizi, /wheel_odom'a gore (tek yayinci)", unit: "%", green: 10.0, yellow: 30.0}
+stationary_jitter_cm:       {label: "Duran robotta SLAM konum titremesi", unit: "cm", green: 1.0, yellow: 3.0}
+stationary_jitter_deg:      {label: "Duran robotta SLAM yaw titremesi", unit: "derece", green: 0.5, yellow: 1.5}
+yaw_ratio_error_pct:        {label: "Toplam donus, odom/SLAM sapmasi", unit: "%", green: 2.0, yellow: 5.0}
+path_ratio_error_pct:       {label: "Toplam yol, odom/SLAM sapmasi", unit: "%", green: 1.0, yellow: 3.0}
+drift_cm_per_m:             {label: "Odom-SLAM farki, yol basina (en kotu)", unit: "cm/m", green: 2.0, yellow: 5.0}
+drift_deg_per_m:            {label: "Odom-SLAM yaw farki, yol basina (en kotu)", unit: "derece/m", green: 1.0, yellow: 3.0}
+pose_jumps_count:           {label: "map->odom sicramasi (> 5 cm veya > 2 derece)", unit: "adet", green: 0, yellow: 2}
+return_error_cm:            {label: "Bitis pozu, SLAM - yerdeki isaret", unit: "cm", green: 5.0, yellow: 10.0}
+return_error_deg:           {label: "Bitis yonu, SLAM - yerdeki isaret", unit: "derece", green: 2.0, yellow: 5.0}
+wall_error_pct:             {label: "Duvar mesafesi, harita - lazer metre (en kotu)", unit: "%", green: 1.0, yellow: 3.0}
+wall_error_cm:              {label: "Duvar mesafesi, harita - lazer metre (en kotu)", unit: "cm", green: 5.0, yellow: 10.0}
+dropped_scans_count:        {label: "/rosout'ta dusen tarama", unit: "adet", green: 0, yellow: 10}
+cpu_total_p95_pct:          {label: "Toplam CPU p95", unit: "%", green: 70.0, yellow: 85.0}
+mem_total_max_pct:          {label: "Toplam RAM, en yuksek", unit: "%", green: 70.0, yellow: 85.0}
+slam_rss_growth_mb_per_min: {label: "slam_toolbox bellek artisi", unit: "MB/dk", green: 20.0, yellow: 60.0}

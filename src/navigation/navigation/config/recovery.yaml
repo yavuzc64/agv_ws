@@ -1,0 +1,153 @@
+# agv_recovery (C++ lifecycle): kurtarma manevralari (tasarim 6.4).
+# - REASON_BOXED_IN: kose kilidinde yerinde donus.
+# - REASON_STUCK: takilma sinifina gore merdiven (docs/CustomNav/KURTARMA_MERDIVENI.md). STALL:
+#   R0 R4 R2; SLIP_ONE: R0 R6 R4 R2; SLIP_BOTH ve sinifsiz: R0 R4; yol tikali: R0 R2; sonu R7
+#   yardim. Her basamak bir kez. Basari lidarla olculur (odometri sayilmaz) ve agv_manager takilma
+#   noktasindan uzaklasildigini haritada ayrica dogrular. Arkada yer yoksa R2 ve R4 calismaz.
+# body_*, *_edge_length ve track_width launch'ta description/config/robot.yaml'dan verilir.
+# Hiz ve sureler TAHMIN; sahada once acik alanda, dusuk hizla denenir (tasarim 10.4).
+agv_recovery:
+  ros__parameters:
+    base_frame: "base_link"
+    odom_frame: "odom"
+    odom_topic: "/odometry/filtered"            # iz tamponu odom cercevesinde
+    monitor_state_topic: "/agv_collision_monitor/state"
+    motion_health_topic: "/motion_health"
+    cmd_vel_out_topic: "/cmd_vel_recovery"      # monitor recovery profilinde bunu dinler
+    # Action: /agv_recovery/recover (agv_nav_msgs/action/Recover)
+    action_name: "/agv_recovery/recover"
+    control_rate: 20.0            # [Hz]
+    turn_margin: 0.03             # [m] donus yonu seciminde sekizgene eklenen pay
+    # "Engel goruldu" bolgesi: nav profilindeki payli govde (collision_monitor.yaml margin_*).
+    clearance_margin_front: 0.35
+    clearance_margin_rear: 0.05
+    clearance_margin_side: 0.05
+    min_points: 3
+    max_turn_deg: 180.0           # tam arkasi
+    clearance_turn_deg: 100.0     # engelin en son goruldugu acidan sonra donulecek aci (kullanici, 2026-11-18)
+    turn_rate_max: 0.4            # [rad/s] TAHMIN; lidar arkayi gormez, donus yavas tutulur
+    turn_rate_min: 0.15           # [rad/s] sarhos teker direncini yenen taban
+    turn_alpha_decel: 0.6         # [rad/s^2]
+    turn_alpha_max: 0.8           # [rad/s^2]
+    finish_tolerance_deg: 3.0
+    stall_time: 5.0               # [s] profil ve Hokuyo alan modu gecisi (~1.5 s) ile rampayi kapsar
+    stopped_rate: 0.03            # [rad/s]
+    max_direction_changes: 1      # donus kesilirse bir kez ters yone denenir
+    timeout: 40.0                 # [s]
+    # Donus kurtarmasi (R8) bitince kisa duz cikis (kullanici, 2026-11-25: 30 cm): onde yer oldugu
+    # kadar ilerler (kullanici, 2026-11-27), govde eni + clearance_margin_side koridorunda. Onde
+    # turn_exit_clearance kalacak sekilde durur; PLC kesmesi (on 30 cm) ve monitor icin TAHMIN.
+    # turn_exit_stop_margin: komut kesildikten sonra alinan yol (TAHMIN). Hiz kurtarma tabani 0.4.
+    turn_exit_distance: 0.30      # [m] 0 = kapali
+    turn_exit_speed: 0.40         # [m/s]
+    turn_exit_clearance: 0.35     # [m] TAHMIN
+    turn_exit_timeout: 8.0        # [s] pivot modundan cikis beklemesi dahil
+    turn_exit_stop_margin: 0.10   # [m]
+    # Sert sallanarak donus (kullanici, 2026-12-07; manager.yaml turn_strike_enabled ile birlikte
+    # acilir): secilen yone uzun, tersine kisa vurus, ramp_override ivmesiyle. Net aci yukaridaki
+    # clearance_turn / max_turn kuralina uyar. Duz hamle manager konumu onaylayinca ayri istenir.
+    # 0.5 m/s teker ~1.9 rad/s eder. Sureler TAHMIN; long 0 = eski yavas donus.
+    turn_strike_long_time: 0.0    # [s] KAPALI (kullanici, 2026-12-07); sert donus icin 0.9
+    turn_strike_short_time: 0.5   # [s]
+    turn_strike_wheel_speed: 0.5  # [m/s] kullanici
+    turn_strike_min_progress_deg: 10.0  # iki cevrim art arda bunun altindaysa yon degisir
+    # Yeniden konumlanma (REASON_RELOCALIZE): manager yerel aramada poz bulamazsa robot bir adim
+    # doner ki lidar yeni duvarlar gorsun; manager durunca yeniden olcer, gerekirse yeni adim ister.
+    # Engel donus acisini uzatmaz; carpismayi monitor (sekizgen) denetler.
+    relocalize_turn_deg: 90.0
+    relocalize_rate_max: 0.3      # [rad/s] TAHMIN; hizli donus taramayi bozar, AMCL yetisemez
+    relocalize_timeout: 30.0      # [s] bir adim
+
+    # Takilma merdiveni (REASON_STUCK)
+    motion_health_timeout: 0.5    # [s]
+    breadcrumb_length: 3.0        # [m] iz tamponu (odom); manevra yokken kaydedilir
+    breadcrumb_spacing: 0.05      # [m]
+    backup_distance: 0.5          # [m] R2 en uzun geri gelme; kayitli izi asamaz
+    # R2 kor geri gidistir (lidar arkayi gormez); teker yolu iz uzunlugunu (en fazla backup_distance)
+    # asinca biter. Hiz kullanici (2026-11-25).
+    backup_speed: 0.25            # [m/s]
+    backup_lookahead: 0.25        # [m]
+    backup_tolerance: 0.05        # [m]
+    # Controller yol bulamayinca (CLASS_PATH_BLOCKED) merdiven R0, R2, yardimdir; ileri manevra yoktur.
+    blocked_backup_distance: 0.2  # [m] TAHMIN; govde kosesi 0.50 m, saha olayinda yasak hucre 0.45 m
+    blocked_backup_max_curvature: 2.0  # [1/m] TAHMIN; geri giderken sert donus bolgeye sokmasin
+    blocked_align_rate: 0.5       # [rad/s] TAHMIN; once gelis yonune doner (az once taranan aci)
+    release_distance: 0.10        # [m] TAHMIN; kurtulma icin gereken yer degistirme
+    weak_release_distance: 0.05   # [m] TAHMIN; R4 ve R6 icin kurtulma esigi
+    primitive_timeout: 15.0       # [s]
+    max_attempts_per_step: 1      # basarisiz basamak yinelenmez (kullanici, 2026-11-27)
+    settle_time: 1.0              # [s] R0
+    # R4 hizi 0.4 m/s: esik gecmek icin hiz gerekir (kullanici, 2026-11-25). Yavas bolge siniri
+    # kurtarmaya uygulanmaz (hiz filtresi yalniz controller_server'dadir).
+    # Darbe etkisi: manevra surerken surucuden bu ivme ve fren istenir (kullanici, 2026-11-25: 2 m/s^2);
+    # surucu kendi ramp_override_max degerini asmaz ve istek kesilince normale doner. 0 = istenmez.
+    # Motor akimi ve raftaki yuk sahada izlenir.
+    ramp_override: 2.0            # [m/s^2]
+    ramp_override_topic: "/ramp_override"
+    # Yerinde donus Hokuyo pivot modunu, ilerleme pivotun kapanmasini bekler (monitor kapisi); bu
+    # surede basamak suresi islemez.
+    field_mode_topic: "/agv_manager/field_mode"
+    field_wait_max: 3.0           # [s] TAHMIN
+    pivot_linear_threshold: 0.05  # [m/s] collision_monitor.yaml ile ayni
+    wheel_odom_topic: "/wheel_odom"
+    # R4 sallama (saha 2026-11-27: engelden cikaran manevra). Sira: geri - ileri - bekle - ileri -
+    # ileri (kullanici); tek geri gidis, her hamle ramp_override ivmesiyle. Serbest zeminde en fazla
+    # yaklasik 1.6 m ileri (TAHMIN); onde yaklasik 2 m bosluk gerekir.
+    rock_speed: 0.40              # [m/s] kullanici
+    rock_back_time: 0.5           # [s] kullanici
+    rock_forward_time: 1.5        # [s] kullanici
+    rock_wait_time: 0.5           # [s] TAHMIN; ikinci geri gidisin yerine bekleme
+    # R4 basinda ondeki bosluk lidarla bir kez olculur ve ileri hamleler yalniz kisaltilir
+    # (kullanici, 2026-12-07). Izin verilen ileri yol = bosluk + geri hamle - clearance + allowance;
+    # allowance, patinaj cozulene kadar gidilmeyen yoldur. Tam R4 icin onde ~1.75 m gerekir.
+    rock_front_clearance: 0.35    # [m] TAHMIN; PLC 30 cm'de keser; 0 = kisaltma yok
+    rock_slip_allowance: 0.2      # [m] TAHMIN; sahada olculen kayip ~0.4 m (komut 1.96, gidilen 1.50)
+    rock_min_forward_time: 0.8    # [s] TAHMIN; bundan kisa iki hamle yerine tek hamle
+    # Basamak yer degistirmesinin lidarla ileri-geri arandigi aralik; R4 net yolundan buyuk olmali.
+    shift_range: 2.0              # [m] TAHMIN
+    rock_heading_gain: 1.0        # [1/s] TAHMIN; ileri hamlelerde yol yonune yonelme
+    rock_heading_max_rate: 0.3    # [rad/s] TAHMIN
+    # Sert R6 (kullanici, 2026-12-07): haritada bos tarafa donduren teker uzun, digeri kisa; sonda
+    # onde yer olculduyse duz hamle. Eski: speed 0.3, pulse 0.8, short -1, straight 0.
+    wheel_test_speed: 0.5         # [m/s] R6 tek teker cevre hizi; kullanici
+    wheel_test_pulse: 0.9         # [s] R6 uzun darbe; TAHMIN
+    wheel_test_short_pulse: 0.5   # [s] R6 kisa darbe; TAHMIN
+    wheel_test_straight: 0.30     # [m] kullanici
+    wheel_test_drive: 1.0         # [s] R6; ~0.15 m ve ~33 derece yay
+
+    # Gecit manevrasi (REASON_GATE_PASS, v4 Faz 21): iki yan engelin (kapi kasasi, duvar) ortasindan
+    # A'dan B'ye duz gecis, pivot yok. Hiz kullanici (2026-11-24); kazanc ve esikler TAHMIN, sahada
+    # ayarlanir. Yan mesafeler yol eksenine gore olculur; tek taraf gorunurse A->B dogrusu izlenir.
+    map_frame: "map"
+    gate_speed: 0.15               # [m/s] kullanici
+    gate_exit_speed: 0.10          # [m/s] TAHMIN; gecit cikis kurtarmasi (REASON_GATE_EXIT), geri gidis dahil
+    gate_accel: 0.5                # [m/s^2] kullanici karari 2026-12-02: daha atak (0.2'de robot cok yavas kaliyordu)
+    gate_max_omega: 0.25           # [rad/s]
+    gate_alpha: 0.8                # [rad/s^2]
+    gate_heading_gain: 1.5         # [1/s]
+    # Monitor komutu sabit yay varsayar; yavasken ayni donme hizi keskin yay olur ve yan kasaya carpacak
+    # gorunur (saha 2026-12-02). Donme hizi <= egrilik x ileri hiz; 0.25 1/m = 4 m yaricap.
+    gate_max_curvature: 0.25       # [1/m] TAHMIN
+    gate_shift_kp: 3.0             # [rad/m] yanal hata -> yon farki
+    gate_shift_kd: 0.5             # [rad/(m/s)]
+    gate_max_heading_offset: 0.3   # [rad] yanal duzeltmenin ekledigi en buyuk aci
+    # [m] 3 cm hatada hiz yariya iner (saha 2026-12-02, onceki 0.07); bu hatada hiz asgariye iner
+    gate_slow_shift: 0.03
+    # Hiz asgari bu oranin altina inmez; gate_speed ile carpimi monitorun pivot_linear_threshold'u
+    # (0.05 m/s) ustunde kalmali: altinda monitor komutu yerinde donus sayar, Hokuyo pivot moduna
+    # gecilmedikce (manager disinda gecit istendiginde gecilmez) cikisi sifirlar (saha 2026-12-02).
+    gate_min_speed_fraction: 0.5
+    gate_window_back: 0.3          # [m] yan duvar penceresi, robotun arkasi
+    gate_window_front: 0.8         # [m] yan duvar penceresi, robotun onu
+    gate_window_side: 1.0          # [m]
+    gate_min_points: 4             # bir taraf icin en az nokta
+    gate_nearest_rank: 3           # tarafin mesafesi: en yakin 3. nokta (tek aykiri nokta bozmaz)
+    gate_blend_time: 0.4           # [s] lidar <-> yol takibi gecisi
+    gate_finish_tolerance: 0.05    # [m]
+    gate_abort_shift: 0.25         # [m] ortalama hatasi bunu asarsa iptal
+    gate_fallback_hold: 2.0        # [s] TAHMIN; sinir disi lidar bu kadar birakilir (hedefte gate_path_fallback_m)
+    gate_abort_heading: 0.6        # [rad] yon hatasi bunu asarsa iptal (pivot yok)
+    gate_stall_time: 4.0           # [s]
+    gate_stall_progress: 0.02      # [m]
+    gate_timeout: 150.0            # [s] saha 2026-12-02: yavas (0.06-0.12 m/s) ve ~2.5 m yolda 40 s yetmedi
+    gate_scan_timeout: 0.5         # [s] tarama bundan yasliysa durur

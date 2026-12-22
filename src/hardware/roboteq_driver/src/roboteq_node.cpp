@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -14,6 +15,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
+#include "std_msgs/msg/float64.hpp"
 #include "std_srvs/srv/trigger.hpp"
 #include "tf2_ros/transform_broadcaster.h"
 
@@ -56,6 +58,8 @@ public:
     ang_accel_ = declare_parameter<double>("angular_accel", 1.0);
     ang_decel_ = declare_parameter<double>("angular_decel", 2.0);
     cmd_timeout_ = declare_parameter<double>("cmd_vel_timeout", 0.25);
+    ramp_override_max_ = declare_parameter<double>("ramp_override_max", 2.0);
+    ramp_override_timeout_ = declare_parameter<double>("ramp_override_timeout", 0.3);
     const double command_rate = declare_parameter<double>("command_rate", 50.0);
 
     odom_frame_ = declare_parameter<std::string>("odom_frame", "odom");
@@ -95,7 +99,7 @@ public:
     odom_.configure(geom_, glitch, twist_window);
 
     // ---- interfaces
-    odom_pub_ = create_publisher<nav_msgs::msg::Odometry>("odom", 20);
+    odom_pub_ = create_publisher<nav_msgs::msg::Odometry>("wheel_odom", 20);
     joint_pub_ = create_publisher<sensor_msgs::msg::JointState>("joint_states", 20);
     battery_pub_ = create_publisher<sensor_msgs::msg::BatteryState>("battery_state", 5);
     diag_pub_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", 5);
@@ -103,6 +107,12 @@ public:
 
     cmd_sub_ = create_subscription<geometry_msgs::msg::Twist>(
       "cmd_vel", 10, std::bind(&RoboteqNode::onCmdVel, this, _1));
+    ramp_sub_ = create_subscription<std_msgs::msg::Float64>(
+      "ramp_override", 1, [this](const std_msgs::msg::Float64::SharedPtr msg) {
+        ramp_request_ = msg->data;
+        ramp_request_time_ = steady::now();
+        have_ramp_request_ = true;
+      });
     reset_srv_ = create_service<std_srvs::srv::Trigger>(
       "~/reset_odometry", std::bind(&RoboteqNode::onResetOdom, this, _1, _2));
     estop_srv_ = create_service<std_srvs::srv::Trigger>(
@@ -164,6 +174,9 @@ private:
     if (lin_accel_ <= 0 || lin_decel_ <= 0 || ang_accel_ <= 0 || ang_decel_ <= 0) {
       bad("accel/decel limits must be positive");
     }
+    if (ramp_override_max_ < 0.0 || ramp_override_timeout_ <= 0.0) {
+      bad("ramp_override_max must be >= 0 and ramp_override_timeout positive");
+    }
     if (get_parameter("twist_window").as_double() < 0.0) {bad("twist_window must be >= 0");}
     if (pose_cov_.size() != 6 || twist_cov_.size() != 6) {
       bad("covariance diagonals need 6 entries");
@@ -224,8 +237,24 @@ private:
       timeout_logged_ = false;
       const double tv = std::max(-max_linear_, std::min(max_linear_, cmd_v_));
       const double tw = std::max(-max_angular_, std::min(max_angular_, cmd_w_));
-      cur_v_ = rd::rampToward(cur_v_, tv, dt, lin_accel_, lin_decel_);
-      cur_w_ = rd::rampToward(cur_w_, tw, dt, ang_accel_, ang_decel_);
+      const double age = have_ramp_request_ ?
+        std::chrono::duration<double>(t - ramp_request_time_).count() :
+        std::numeric_limits<double>::infinity();
+      const double accel = rd::boostedRamp(
+        lin_accel_, ramp_request_, age, ramp_override_timeout_, ramp_override_max_);
+      const double decel = rd::boostedRamp(
+        lin_decel_, ramp_request_, age, ramp_override_timeout_, ramp_override_max_);
+      cur_v_ = rd::rampToward(cur_v_, tv, dt, accel, decel);
+      // The temporary ramp is a wheel acceleration; in rad/s^2 that is 2 / track times as much.
+      const double per_m = 2.0 / geom_.track_width;
+      cur_w_ = rd::rampToward(
+        cur_w_, tw, dt,
+        rd::boostedRamp(
+          ang_accel_, ramp_request_ * per_m, age, ramp_override_timeout_,
+          ramp_override_max_ * per_m),
+        rd::boostedRamp(
+          ang_decel_, ramp_request_ * per_m, age, ramp_override_timeout_,
+          ramp_override_max_ * per_m));
       rd::saturateTwist(cur_v_, cur_w_, geom_, max_wheel_rad_s_);
     }
     if (faulted && !fault_logged_) {
@@ -451,6 +480,7 @@ private:
   double max_linear_{0.5}, max_angular_{1.0};
   double lin_accel_{0.5}, lin_decel_{1.0}, ang_accel_{1.0}, ang_decel_{2.0};
   double cmd_timeout_{0.25};
+  double ramp_override_max_{2.0}, ramp_override_timeout_{0.3};
   std::string odom_frame_, base_frame_, left_joint_, right_joint_;
   bool publish_tf_{true};
   std::vector<double> pose_cov_, twist_cov_;
@@ -458,6 +488,9 @@ private:
   // ---- executor-thread state
   double cmd_v_{0.0}, cmd_w_{0.0}, cur_v_{0.0}, cur_w_{0.0};
   bool have_cmd_{false}, timeout_logged_{false}, fault_logged_{false};
+  double ramp_request_{0.0};
+  bool have_ramp_request_{false};
+  steady::time_point ramp_request_time_;
   steady::time_point last_cmd_, last_tick_, last_diag_{steady::now()};
   std::uint64_t last_pub_seq_{0}, last_diag_samples_{0}, last_diag_nacks_{0};
 
@@ -472,6 +505,7 @@ private:
   rclcpp::Publisher<sensor_msgs::msg::BatteryState>::SharedPtr battery_pub_;
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diag_pub_;
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_sub_;
+  rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr ramp_sub_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr reset_srv_, estop_srv_, clear_srv_;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_;
   rclcpp::TimerBase::SharedPtr control_timer_, diag_timer_;

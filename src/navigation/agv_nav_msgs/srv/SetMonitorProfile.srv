@@ -1,0 +1,7 @@
+# agv_collision_monitor profilini degistirir (/agv_collision_monitor/set_profile). Cagiran: agv_manager.
+uint8 PROFILE_NAV = 0
+uint8 PROFILE_RECOVERY = 1
+uint8 profile
+---
+bool success
+string message

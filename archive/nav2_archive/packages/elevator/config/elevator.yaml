@@ -1,0 +1,24 @@
+# Asansor asamasi parametreleri (docs/COK_KATLI_NAVIGASYON_ANALIZI.md Bolum 8-11).
+# null = OLCULECEK: tahmin yazilmadi, kabin ve kapi olculunce ve saha kaydiyla doldurulur.
+# TODO(yavuz): dugumler yazilinca bu dosya ParameterDescriptor ile belgelenecek (CONVENTIONS Bolum 5).
+maneuver:
+  l_approach_m: null          # lobby_pose'un kapidan geriligi; yanal hata kapiya varmadan sonmeli
+  cabin_speed_mps: null       # kabin ici azami hiz; daima ileri (G9)
+  k_lateral: null             # cizgi takibi yanal hata kazanci
+  k_heading: null             # cizgi takibi yon hatasi kazanci
+  turn_speed_rad_s: null      # yerinde donus hizi, yavas
+  door_margin_m: null         # footprint ile kapi cizgisi arasi pay
+  phase_timeout_s: null       # her alt adimin zaman asimi
+push_recovery:                # G10 (kullanici kurali)
+  max_reverse_s: 1.0          # esikte takilmada en fazla 1 sn geri itme
+  warn_wait_s: 3.0            # geri itmeden once isik + buzzer + 3 sn bekleme
+  d_boost_m: null             # ileri itme mesafesi
+  max_attempts: null
+door:
+  t_stable_s: null            # kanitin kararli kalmasi gereken sure
+  open_width_margin_m: null   # kapi acikligi = footprint eni + pay
+ride:
+  motion_threshold: null      # taban ivmesinden sapma esigi (D455 fabrika IMU kalibrasyonu yok, K15)
+  motion_min_duration_s: null
+contact:
+  vote_window_s: null         # en az iki bagimsiz sinyal (analiz 11)

@@ -135,7 +135,7 @@ def suggest_spin(meta: dict, summary: dict, phys: dict, params: dict) -> dict:
 
 
 def suggest_closure(meta: dict, summary: dict, phys: dict, params: dict) -> dict:
-    """T5/T7: baslangic cercevesinde bitis poz hatasini verir; UMBmark bilerek hesaplanmaz.
+    """T5/T7: baslangic cercevesinde bitis poz hatasi; UMBmark ayri komuttadir (umbmark.py).
 
     Args:
         meta: Kosu bilgisi (yaricap, tur sayisi).
@@ -219,7 +219,7 @@ def suggest(measure: str, meta: dict, summary: dict, phys: dict, params: dict) -
     """Test koduna ve form adina gore uygun oneri fonksiyonunu cagirir.
 
     Args:
-        measure: Olcum formu adi (straight, spin, square, circle ya da bos).
+        measure: Olcum formu adi (straight, spin, square, pens, circle ya da bos).
         meta: Kosu bilgisi.
         summary: Kosu ozeti.
         phys: Operatorun fiziksel olcumleri.
@@ -238,6 +238,6 @@ def suggest(measure: str, meta: dict, summary: dict, phys: dict, params: dict) -
         return suggest_straight(meta, summary, phys, params)
     if measure == 'spin':
         return suggest_spin(meta, summary, phys, params)
-    if measure in ('square', 'circle'):
+    if measure in ('square', 'circle', 'pens'):
         return suggest_closure(meta, summary, phys, params)
     return {}

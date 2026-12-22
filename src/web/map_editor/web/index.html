@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harita Editörü</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2338bdf8' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/main.mjs"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>
+        <span>Harita Editörü</span>
+      </div>
+      <label class="field">
+        <span>Harita</span>
+        <select id="map-select" disabled></select>
+      </label>
+      <label class="field">
+        <span>Revizyon</span>
+        <select id="revision-select" disabled></select>
+      </label>
+      <span id="active-badge" class="badge" hidden>etkin</span>
+      <div id="doc-tabs" class="doc-tabs" role="tablist" aria-label="Açık haritalar" hidden></div>
+      <div class="mode-switch" role="group" aria-label="Düzenleme kipi" title="Kip değiştir (M)">
+        <button type="button" class="mode-btn" data-mode="pixel">
+          <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg>Piksel</button>
+        <button type="button" class="mode-btn" data-mode="zone">
+          <svg viewBox="0 0 24 24"><path d="M12 3l8.5 6.2-3.2 10H6.7L3.5 9.2z" stroke-dasharray="3 2.5"/></svg>Bölgeler</button>
+        <button type="button" class="mode-btn" data-mode="analysis" title="Filtreler ve doğrulama (N)">
+          <svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Analiz</button>
+      </div>
+      <div class="spacer"></div>
+      <button id="profile-btn" class="btn ghost" type="button" title="Robot / Nav2 profili: footprint ve costmap ayarları (analiz bunlara göre çalışır)">Robot profili</button>
+      <button id="new-map-btn" class="btn ghost" type="button" title="Boş harita oluştur">Yeni harita</button>
+      <button id="import-btn" class="btn ghost" type="button" title="Harita klasöründeki eski haritayı kopyalayarak içe aktar">İçe aktar</button>
+      <div class="divider"></div>
+      <button id="undo-btn" class="icon-btn" type="button" title="Geri al (Ctrl+Z)" disabled>
+        <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+      </button>
+      <button id="redo-btn" class="icon-btn" type="button" title="Yinele (Ctrl+Shift+Z)" disabled>
+        <svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+      </button>
+      <button id="save-btn" class="btn primary" type="button" title="Yeni revizyon olarak kaydet (Ctrl+S)" disabled>Kaydet</button>
+      <button id="activate-btn" class="btn" type="button" title="Bu revizyonu navigasyonun kullanacağı harita yap" disabled>Etkinleştir</button>
+    </header>
+
+    <nav class="toolbar" id="toolbar" aria-label="Araçlar"></nav>
+
+    <main class="stage" id="stage">
+      <div id="mode-banner" class="mode-banner" aria-live="polite"></div>
+      <div id="map-layer" class="map-layer" aria-hidden="true"></div>
+      <div id="ref-layer" class="map-layer ref-layer" aria-hidden="true"></div>
+      <div id="analysis-layer" class="map-layer analysis-layer" aria-hidden="true"></div>
+      <canvas id="grid-canvas" class="stage-canvas" aria-hidden="true"></canvas>
+      <canvas id="zones-canvas" class="stage-canvas" aria-hidden="true"></canvas>
+      <canvas id="overlay-canvas" class="stage-canvas" aria-hidden="true"></canvas>
+      <div id="brush-cursor" class="brush-cursor" hidden></div>
+      <div id="map-canvas" class="map-surface"></div>
+      <div class="zoom-controls">
+        <button class="icon-btn" id="rotate-left-btn" type="button" title="Sola döndür (←, Shift: 15°)"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+        <button class="rotation-label" id="rotation-label" type="button" title="Görünüm açısı · tıkla veya 0: sıfırla">0°</button>
+        <button class="icon-btn" id="rotate-right-btn" type="button" title="Sağa döndür (→, Shift: 15°)"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
+        <span class="zoom-sep"></span>
+        <button class="icon-btn" id="zoom-out-btn" type="button" title="Uzaklaş (X)"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+        <span id="zoom-label">100%</span>
+        <button class="icon-btn" id="zoom-in-btn" type="button" title="Yakınlaş (Z)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="icon-btn" id="fit-btn" type="button" title="Sığdır (F)"><svg viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/></svg></button>
+      </div>
+      <div class="empty-state" id="empty-state" hidden>
+        <h2>Henüz düzenlenebilir harita yok</h2>
+        <p>Harita klasöründeki mevcut bir haritayı kopyalayarak içe aktar ya da sıfırdan çizmek için boş bir harita oluştur. Kaynak dosyalara hiçbir zaman dokunulmaz.</p>
+        <div class="row">
+          <button class="btn primary" type="button" data-action="import">İçe aktar</button>
+          <button class="btn" type="button" data-action="new">Boş harita</button>
+        </div>
+        <p class="muted" id="maps-dir-label"></p>
+      </div>
+    </main>
+
+    <div class="panel-resizer" id="panel-resizer" role="separator" aria-orientation="vertical" title="Sürükle: paneli genişlet / daralt · çift tık: sıfırla"></div>
+    <aside class="panel">
+      <header class="panel-head" id="panel-head"></header>
+      <section class="compare-section" id="compare-section" data-modes="compare" hidden></section>
+      <section class="compare-section origin-section" id="origin-section" data-modes="origin" hidden></section>
+      <section class="analysis-section" id="analysis-section" data-modes="analysis"></section>
+      <section class="zones-section" data-modes="zone">
+        <h2>Bölgeler <button class="mini-btn" id="add-layer-btn" type="button" title="Yeni bölge katmanı">+ Katman</button></h2>
+        <ul class="layer-list" id="layer-list"></ul>
+        <p class="muted" id="layers-empty" title="Girilmez, güvenli gibi bir katman aç; sonra P (çokgen) veya R (dikdörtgen) ile çiz.">Katman yok. “+ Katman” ile ekle.</p>
+        <div class="zone-editor" id="zone-editor" hidden>
+          <h3>Seçili bölge</h3>
+          <label class="stack" title="Bölgeye ad ver"><span>Ad</span><input id="zone-name" maxlength="120" placeholder="örn. şarj istasyonu önü"></label>
+          <label class="stack" title="Bölgenin ait olduğu katman"><span>Katman</span><select id="zone-layer"></select></label>
+          <div class="stack" title="Navigasyon tarafının yorumlayacağı serbest özellikler"><span>Özellikler</span><div class="props" id="zone-props"></div>
+            <button class="mini-btn" type="button" id="zone-prop-add" title="Bölgeye özellik ekle">+ Özellik</button></div>
+          <p class="muted" id="zone-area"></p>
+          <button class="btn danger" type="button" id="zone-delete" title="Seçili bölgeyi sil (Delete)">Bölgeyi sil</button>
+        </div>
+      </section>
+      <section class="zones-section" id="waypoints-section" data-modes="zone">
+        <h2 title="Navigasyonun kullanacağı isimli noktalar (W aracı)">Noktalar
+          <span class="wp-type-picker" id="wp-type-picker" title="Yeni eklenecek noktanın türü">
+            <button class="mini-btn" type="button" data-type="goal">Hedef</button><button class="mini-btn" type="button" data-type="via">Ara</button>
+          </span></h2>
+        <ul class="layer-list" id="wp-list"></ul>
+        <p class="muted" id="wp-empty">Nokta yok. W aracıyla haritaya tıkla (basılı sürükle: yön).</p>
+        <div class="zone-editor" id="wp-editor" hidden>
+          <h3>Seçili nokta</h3>
+          <label class="stack" title="Navigasyonun noktaya başvuracağı kimlik: küçük harf, rakam, _"><span>Kimlik</span><input id="wp-id" maxlength="48"></label>
+          <label class="stack" title="Okunabilir ad"><span>Ad</span><input id="wp-name" maxlength="120" placeholder="örn. şarj istasyonu"></label>
+          <label class="stack" title="Hedef: robotun varacağı yer. Ara: yol üzerinde geçilecek nokta"><span>Tür</span>
+            <select id="wp-type"><option value="goal">Hedef</option><option value="via">Ara nokta</option></select></label>
+          <div class="wp-pose">
+            <label class="stack" title="map çerçevesinde x [m]"><span>x [m]</span><input id="wp-x" type="number" step="0.01"></label>
+            <label class="stack" title="map çerçevesinde y [m]"><span>y [m]</span><input id="wp-y" type="number" step="0.01"></label>
+            <label class="stack" title="Yön [°], saat yönünün tersi +"><span>Yön [°]</span><input id="wp-yaw" type="number" step="1"></label>
+          </div>
+          <h3 title="Asansöre biniş için kullanılan noktalar. Görev boş (—) ise nokta asansörle ilgisizdir. Önce Görevi seçin">Asansör (önce Görev seçin)</h3>
+          <div class="wp-elevator">
+            <label class="stack" title="Asansör numarası (1, 2, ...). Bütün katlarda aynı asansör aynı numarayı taşır. Önce Görevi seçin"><span>Asansör no</span><input id="wp-elev" type="number" min="1" step="1" placeholder="1"></label>
+            <label class="stack" title="Noktanın rotadaki görevi"><span>Görev</span>
+              <select id="wp-role"><option value="">—</option><option value="door_out">Oda kapısı dışı</option><option value="door_in">Oda kapısı içi</option><option value="route">Ara rota</option><option value="front">Asansör önü</option><option value="cabin">Kabin ortası</option></select></label>
+            <label class="stack" title="Yalnız Ara rota için: kapıdan asansöre doğru 1, 2, 3, ... Boş bırakırsanız sıradaki boş numara verilir"><span>Sıra</span><input id="wp-order" type="number" min="1" step="1"></label>
+          </div>
+          <button class="btn danger" type="button" id="wp-delete" title="Seçili noktayı sil (Delete)">Noktayı sil</button>
+        </div>
+      </section>
+      <section class="pixel-section selection-section" id="selection-section" data-modes="transform"></section>
+      <section class="pixel-section" data-modes="pixel">
+        <h2 title="Çizimde kullanılacak hücre değeri">Değer</h2>
+        <div class="value-picker" id="value-picker">
+          <button type="button" data-value="0" title="Duvar / engel (1)"><span class="swatch occupied"></span>Dolu<kbd>1</kbd></button>
+          <button type="button" data-value="254" title="Serbest alan (2)"><span class="swatch free"></span>Boş<kbd>2</kbd></button>
+          <button type="button" data-value="205" title="Taranmamış alan (3)"><span class="swatch unknown"></span>Bilinmeyen<kbd>3</kbd></button>
+        </div>
+      </section>
+      <section class="pixel-section" data-modes="pixel analysis">
+        <h2 title="Fırça, silgi ve çizgi kalınlığı [hücre]">Kalınlık <span class="hint-inline"><kbd>↑</kbd> <kbd>↓</kbd></span></h2>
+        <div class="row">
+          <input type="range" id="width-range" min="1" max="60" value="3" title="Kalınlık [hücre] (↑ ↓)">
+          <input type="number" id="width-number" min="1" max="200" value="3" title="Kalınlık [hücre] (↑ ↓)">
+        </div>
+        <p class="muted" id="width-meters"></p>
+      </section>
+      <section class="pixel-section" data-modes="pixel">
+        <h2 title="Dikdörtgen ve çokgen için">Şekil <span class="hint-inline"><kbd>C</kbd></span></h2>
+        <div class="segmented" id="fill-mode">
+          <button type="button" data-filled="true" title="Şeklin içini doldur">Dolu</button>
+          <button type="button" data-filled="false" title="Yalnız kenar çizgisi çiz">Çerçeve</button>
+        </div>
+      </section>
+      <section data-modes="pixel zone analysis">
+        <h2 title="Yüklü revizyonun bilgileri">Revizyon</h2>
+        <dl class="info" id="revision-info"></dl>
+      </section>
+      <section data-modes="pixel zone analysis">
+        <details>
+          <summary>Kısayollar</summary>
+          <table class="shortcuts">
+            <tr><td><kbd>H</kbd> <kbd>B</kbd> <kbd>E</kbd></td><td>El · Fırça · Silgi</td></tr>
+            <tr><td><kbd>L</kbd> <kbd>R</kbd> <kbd>P</kbd> <kbd>G</kbd></td><td>Çizgi · Dikdörtgen · Çokgen · Kova</td></tr>
+            <tr><td><kbd>A</kbd></td><td>Hizala (duvara göre döndür)</td></tr>
+            <tr><td><kbd>J</kbd> <kbd>O</kbd></td><td>Seç ve dönüştür · Ölç (Ctrl+C/X/V pano; seçimde ← → ↑ ↓ taşı, <kbd>Q</kbd> <kbd>W</kbd> döndür)</td></tr>
+            <tr><td><kbd>V</kbd></td><td>Bölge seç / taşı (Bölge kipi: <kbd>R</kbd> <kbd>P</kbd> çizer)</td></tr>
+            <tr><td><kbd>K</kbd> <kbd>T</kbd> <kbd>D</kbd> <kbd>S</kbd> <kbd>Y</kbd></td><td>Analiz: koruma · tohum · dış nokta · sanal duvar · footprint</td></tr>
+            <tr><td><kbd>M</kbd> <kbd>N</kbd></td><td>Piksel ↔ Bölge · Analiz kipi</td></tr>
+            <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Dolu · Boş · Bilinmeyen</td></tr>
+            <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Kalınlık artır / azalt</td></tr>
+            <tr><td><kbd>C</kbd></td><td>Dolu / çerçeve</td></tr>
+            <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Görünümü döndür (Shift: 15°)</td></tr>
+            <tr><td><kbd>0</kbd></td><td>Döndürmeyi sıfırla</td></tr>
+            <tr><td><kbd>Z</kbd> <kbd>X</kbd> <kbd>F</kbd></td><td>Yakınlaş · Uzaklaş · Sığdır</td></tr>
+            <tr><td><kbd>Boşluk</kbd></td><td>Basılıyken sürükle: kaydır</td></tr>
+            <tr><td><kbd>Shift</kbd></td><td>45° / kare kilidi</td></tr>
+            <tr><td><kbd>Delete</kbd></td><td>Seçili bölgeyi sil</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> <kbd>Y</kbd> <kbd>S</kbd></td><td>Geri al · Yinele · Kaydet</td></tr>
+          </table>
+        </details>
+      </section>
+    </aside>
+
+    <footer class="statusbar">
+      <span id="status-world" title="map çerçevesinde imleç konumu">x —  y —</span>
+      <span id="status-cell" class="muted"></span>
+      <span id="status-value"></span>
+      <span class="spacer"></span>
+      <span id="status-map" class="muted"></span>
+      <span id="status-dirty"></span>
+    </footer>
+  </div>
+
+  <dialog id="save-dialog">
+    <form method="dialog">
+      <h2>Yeni revizyon kaydet</h2>
+      <p class="muted" id="save-parent"></p>
+      <p class="warning" id="save-branch-warning" hidden></p>
+      <label class="stack">
+        <span>Not (ne değişti?)</span>
+        <textarea id="save-note" rows="3" maxlength="500" placeholder="örn. koridordaki lidar gürültüsü temizlendi"></textarea>
+      </label>
+      <p class="an-savereport" id="save-report-text"></p>
+      <label class="an-inline" id="save-approve-row" hidden><input type="checkbox" id="save-approve-red"> Kırmızı uyarıları gördüm, yine de kaydet (onay edits.json'a yazılır)</label>
+      <p class="error" data-error></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" data-close>Vazgeç</button>
+        <button class="btn primary" type="submit">Kaydet</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="new-dialog">
+    <form method="dialog">
+      <h2>Boş harita oluştur</h2>
+      <label class="stack"><span>Harita adı</span><input id="new-id" required pattern="[a-z0-9][a-z0-9_\-]{0,63}" placeholder="kat1_cizim"></label>
+      <div class="grid2">
+        <label class="stack"><span>Genişlik [m]</span><input id="new-width" type="number" min="0.1" step="0.1" value="40" required></label>
+        <label class="stack"><span>Yükseklik [m]</span><input id="new-height" type="number" min="0.1" step="0.1" value="30" required></label>
+        <label class="stack"><span>Çözünürlük [m/hücre]</span><input id="new-resolution" type="number" min="0.01" step="0.01" value="0.05" required></label>
+        <label class="stack"><span>Başlangıç değeri</span>
+          <select id="new-fill"><option value="unknown">Bilinmeyen</option><option value="free">Boş</option><option value="occupied">Dolu</option></select>
+        </label>
+      </div>
+      <p class="muted" id="new-summary"></p>
+      <p class="muted">Harita map çerçevesinin orijininde ortalanır. Ad yalnızca küçük harf, rakam, _ ve - içerebilir.</p>
+      <p class="error" data-error></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" data-close>Vazgeç</button>
+        <button class="btn primary" type="submit">Oluştur</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="import-dialog">
+    <form method="dialog">
+      <h2>Haritayı içe aktar</h2>
+      <p class="muted">Harita klasörünün kökündeki YAML + PGM çifti yeni bir harita klasörüne <b>kopyalanır</b>; kaynak dosyalar değişmez.</p>
+      <label class="stack"><span>Kaynak</span><select id="import-source" required></select></label>
+      <label class="stack"><span>Yeni harita adı</span><input id="import-id" required pattern="[a-z0-9][a-z0-9_\-]{0,63}"></label>
+      <p class="error" data-error></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" data-close>Vazgeç</button>
+        <button class="btn primary" type="submit">İçe aktar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="layer-dialog">
+    <form method="dialog">
+      <h2 id="layer-dialog-title">Yeni bölge katmanı</h2>
+      <label class="stack" id="layer-preset-row"><span>Şablon</span><select id="layer-preset"></select></label>
+      <label class="stack"><span>Ad</span><input id="layer-name" required maxlength="120"></label>
+      <div class="grid2">
+        <label class="stack"><span>Renk</span><input id="layer-color" type="color" value="#ef4444"></label>
+        <label class="stack"><span>Maske değeri (0–100)</span><input id="layer-mask-value" type="number" min="0" max="100" step="1" value="100" required></label>
+      </div>
+      <div class="stack"><span>Özellikler (navigasyon tarafı yorumlar)</span><div class="props" id="layer-props"></div>
+        <button class="mini-btn" type="button" id="layer-prop-add">+ Özellik</button></div>
+      <p class="muted" id="layer-id-note"></p>
+      <p class="error" data-error></p>
+      <div class="dialog-actions">
+        <button class="btn danger ghost" type="button" id="layer-delete" hidden>Katmanı sil</button>
+        <span class="spacer"></span>
+        <button class="btn ghost" type="button" data-close>Vazgeç</button>
+        <button class="btn primary" type="submit" id="layer-submit">Oluştur</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-message"></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="button" id="confirm-cancel" data-close>Vazgeç</button>
+        <button class="btn primary" type="submit" id="confirm-ok">Tamam</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="profile-dialog">
+    <form method="dialog">
+      <h2>Robot / Nav2 profili</h2>
+      <div id="profile-body"></div>
+      <div class="dialog-actions"><button class="btn primary" type="submit">Kapat</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="wall-dialog">
+    <form method="dialog">
+      <h2>Sanal duvar nereye yazılsın?</h2>
+      <p id="wall-summary" class="muted"></p>
+      <p id="wall-door" class="an-warning" hidden></p>
+      <p><b>Haritaya çiz:</b> hücreler dolu olur; AMCL de görür. Cam duvar gibi lidarın içinden geçtiği yerlerde AMCL eşleşmesini bozabilir.</p>
+      <p><b>Keepout bölgesi:</b> haritaya dokunulmaz, AMCL etkilenmez; yalnızca robotta Nav2 keepout filtresi kullanılıyorsa anlamlıdır. <i>purpose: keepout</i> katmanı gerekir.</p>
+      <div class="dialog-actions">
+        <button class="btn ghost" type="submit" value="cancel">Vazgeç</button>
+        <button class="btn" type="submit" value="keepout">Keepout bölgesi</button>
+        <button class="btn primary" type="submit" value="map">Haritaya çiz</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+</body>
+</html>

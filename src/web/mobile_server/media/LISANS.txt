@@ -1,0 +1,16 @@
+files/ses/ altindaki konusmalar yapay olarak uretilmistir (tools/make_voices.py). Dinleyenlere
+sesin yapay zeka urunu oldugu belirtilmelidir (iki model de bunu ister).
+
+erkek
+  Model: Supertonic 3, Supertone Inc. Model lisansi: BigScience OpenRAIL-M
+  (https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE). Lisansin kullanim
+  kisitlari uretilen ciktilar icin de gecerlidir.
+
+kadin
+  Model ve ses: seslen-tts, "zeynep" (https://huggingface.co/seslen-tr/seslen-tts).
+  Model agirliklari ve sesler: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+  Model sayfasina gore ses gercek bir kisiden kopyalanmamis, tariften tasarlanmistir; gercek
+  kisileri taklit, dolandiricilik ve dezenformasyon amacli kullanim yasaktir.
+
+files/muzik/ornek_ritim.wav yapay uretilmis bir yer tutucudur. Kendi eklediginiz sarki ve
+muziklerin kullanim hakki size aittir; kaynaklarini buraya not edin.

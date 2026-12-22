@@ -107,3 +107,45 @@ def test_replayed_and_old_packets_are_rejected():
     assert tp.on_packet(0.02, 9, True, False, 1000, 0) is False      # older
     assert tp.command(0.03)[:2] == (0.0, 0.0)
     assert math.isclose(tp.last_rx, 0.0)                              # a replay must not feed the watchdog
+
+
+def armed_teleop(link_hold_s):
+    """A teleop that is armed and driving at t = 10 s."""
+    tp = Teleop(Params(link_hold_s=link_hold_s))
+    tp.on_packet(10.0, 1, True, False, 0, 0)
+    tp.on_packet(10.02, 2, True, False, 600, 0)
+    return tp
+
+
+def test_link_hold_keeps_armed_with_zero_output_and_resumes_at_rest():
+    tp = armed_teleop(-1.0)
+    assert tp.command(10.1)[2] == "DRIVE"
+    assert tp.command(10.5) == (0.0, 0.0, "LINK HOLD")      # silent past the 0.25 s timeout
+    assert tp.command(500.0) == (0.0, 0.0, "LINK HOLD")     # no deadline with -1
+    tp.on_packet(500.1, 3, True, False, 600, 0)             # link back, stick still deflected
+    assert tp.command(500.11) == (0.0, 0.0, "READY")        # armed, but held at zero
+    tp.on_packet(500.12, 4, True, False, 0, 0)              # stick at rest again
+    tp.on_packet(500.14, 5, True, False, 600, 0)
+    assert tp.command(500.15)[2] == "DRIVE"
+
+
+def test_link_hold_needs_no_rearm_after_return():
+    tp = armed_teleop(-1.0)
+    tp.command(11.0)
+    tp.on_packet(12.0, 3, True, False, 0, 0)
+    assert tp.command(12.01)[2] == "READY"                  # still armed, no R1 needed
+
+
+def test_link_hold_explicit_disable_disarms():
+    tp = armed_teleop(-1.0)
+    tp.command(11.0)
+    tp.on_packet(12.0, 3, False, False, 0, 0)               # user pressed R1 / Options
+    assert tp.command(12.01) == (0.0, 0.0, "DISARMED")
+
+
+def test_link_hold_finite_expires_to_link_lost():
+    tp = armed_teleop(5.0)
+    assert tp.command(12.0)[2] == "LINK HOLD"
+    assert tp.command(20.0) == (0.0, 0.0, "LINK LOST")
+    tp.on_packet(21.0, 3, True, False, 0, 0)
+    assert tp.command(21.01) == (0.0, 0.0, "READY")

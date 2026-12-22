@@ -1,0 +1,25 @@
+# odom_fusion/imu_preprocess: D455 jiroskobunu EKF icin hazirlar (base_link yaw hizi, bias, olcek).
+# Her parametre ParameterDescriptor ile kodda da aciklanmistir (odom_fusion/imu_preprocess.py).
+imu_preprocess:
+  ros__parameters:
+    imu_topic: /camera/camera/imu
+    odom_topic: /wheel_odom
+    # 2026-11-08 duragan olcumleri: -0.00250 ile -0.00256 arasi (6 olcum); sabah ilk olcum -0.00274
+    # (kamera isinmadan). Cevrimici izleme bu baslangic degerinden devam eder.
+    gyro_bias_z: -0.00252        # [rad/s]
+    # T4 yerinde donus, 6 kosu: tekerlek / jiroskop = 1.002 +- 0.006 (%95), yani 1'den ayirt edilemez.
+    gyro_scale_z: 1.0
+    # Duragan ornek gurultusu 7.7e-6 (std 0.0028 rad/s); iki kati: olcek belirsizligi ve 200 Hz
+    # orneklerin tam bagimsiz olmamasi icin pay.
+    gyro_variance: 1.5e-5        # [(rad/s)^2]
+    track_bias: true
+    still_linear_mps: 0.001      # tekerlek hizi duragan sayilma esigi; arac durunca surucu tam 0 yazar
+    still_angular_rad_s: 0.001
+    bias_prior_s: 10.0           # baslangic degerine verilen agirlik, duragan sure olarak
+    bias_time_constant_s: 60.0   # bias sicaklikla dakikalar-saatler olceginde kayar
+    bias_hold_s: 1.5             # duruslarda sarsinti ve dingillik bitsin diye bekleme
+    bias_max_deviation: 0.02     # [rad/s] bundan buyuk sapma = arac itildi, guncelleme atlanir
+    # Tekerlek verisi kesilince (e-stop motoru ve surucuyu keser) /odom_offline'a sifir hiz (EKF odom1).
+    offline_after_s: 0.3         # [s] /wheel_odom 50 Hz
+    # Jiroskop 200 Hz, 1.5e-5; 10 Hz'de 1e-7 bilgi olarak ~10 kat baskin: bias yaw'i dondurmez.
+    offline_variance: 1.0e-7

@@ -1,0 +1,25 @@
+# Uzaktan izleme icin dusuk bant genisligi RealSense ayari (realsense.yaml ile ayni bicim).
+# Neden: robotun agi 100 Mb/s; 640x480 nokta bulutu (~4.5 MB/kare) ve ham goruntuler hatti doyurur,
+# lidar ve TF de ayni hattan gecer. Kamera D455'tir; kullanim: realsense_remote.launch.py.
+# IMU, serial_no ve kovaryans degerleri realsense.yaml ile ayni tutulur; orada degisirse burada da degistir.
+camera_namespace: camera          # topic'ler: /camera/camera/...
+device_type: d455
+serial_no: ""                     # SORULACAK: realsense.yaml ile ayni; bos = takili tek kamera
+
+enable_color: true
+enable_depth: true
+# Akis basina yaklasik veri hizi (5 Hz): renk RGB8 424x240x3 B = 1.5 MB/s (12 Mbit/s), derinlik
+# Z16 424x240x2 B = 1.0 MB/s (8 Mbit/s). 15 Hz'te renk 75 Mbit/s olculdu (beklenen 37), goruntu dondu.
+# Uzakta ikisini birden acma, birini ac. Kamera 424x240'ta 90/60/30/15/5 Hz destekler.
+rgb_camera.color_profile: 424,240,5      # genislik,yukseklik,fps
+depth_module.depth_profile: 424,240,5
+align_depth.enable: false         # hizalanmis derinlik ek bir goruntu akisi; uzakta gerekmez
+pointcloud.enable: false          # nokta bulutu kare basina MB'lar tutar, 100 Mb/s hatta tasinamaz
+
+enable_gyro: true                 # EKF acisal hizi (yaw) buradan alir; localization:=true icin acik kalmali
+enable_accel: true
+unite_imu_method: 2               # gyro ve accel tek /camera/camera/imu topic'inde
+angular_velocity_cov: 0.01        # [rad/s]^2; realsense.yaml ile ayni
+linear_accel_cov: 0.01            # [m/s^2]^2; realsense.yaml ile ayni
+
+publish_tf: true

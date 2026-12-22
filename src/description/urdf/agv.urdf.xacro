@@ -1,24 +1,21 @@
 <?xml version="1.0"?>
 <!--
-  AGV robot tanimi (iRob iCarry govdesi). REP 105 duzeni: kok link base_footprint'tir (aks ortasinin
-  zemindeki izdusumu); roboteq_driver (ileride EKF) odom -> base_footprint yayinlar. base_link aks
-  ortasidir ve base_footprint'in wheel_radius yukarisindaki sabit cocugudur; govde ve sensorler
-  base_link'e baglidir. Tum olculer ve sensor pozlari config/robot.yaml'dan okunur; burada sayi yoktur.
-  camera_model: d435 (simdi) | d455 (planli). Kameranin optik cerceveleri realsense2_camera
+  AGV robot tanimi (iRob iCarry govdesi). Kok link base_link'tir (aks ortasi): roboteq_driver
+  odom -> base_link yayinladigi icin base_footprint base_link'in cocugudur (zemin, z = -wheel_radius).
+  Tum olculer ve sensor pozlari config/robot.yaml'dan okunur; burada sayi yoktur.
+  Kamera RealSense D455'tir. Optik cerceveleri ve IMU cercevesi realsense2_camera
   dugumunden gelir (fabrika kalibrasyonu); burada yalnizca montaj noktasi tanimlanir.
   Govde, tampon, kapak, kule ve far mesh'leri meshes/ altindadir; gorsel amaclidir.
 -->
 <robot name="agv" xmlns:xacro="http://www.ros.org/wiki/xacro">
-  <xacro:arg name="camera_model" default="d435"/>
   <xacro:arg name="robot_file" default="$(find description)/config/robot.yaml"/>
 
   <xacro:property name="robot" value="${xacro.load_yaml('$(arg robot_file)')}"/>
   <xacro:property name="geo" value="${robot['geometry']}"/>
   <xacro:property name="lidar" value="${robot['lidar']}"/>
   <xacro:property name="cam" value="${robot['camera']}"/>
-  <xacro:property name="camera_model" value="$(arg camera_model)"/>
 
-  <xacro:include filename="$(find realsense2_description)/urdf/_${camera_model}.urdf.xacro"/>
+  <xacro:include filename="$(find realsense2_description)/urdf/_d455.urdf.xacro"/>
 
   <!-- Olculerden turetilenler (zemine gore degerler base_link'e cevrilir: z - wheel_radius) -->
   <xacro:property name="wheel_radius" value="${geo['wheel_radius']}"/>
@@ -29,17 +26,15 @@
   <xacro:property name="td0" value="${geo['tower_depth_bottom']}"/>
   <xacro:property name="tower_x" value="${body_L - geo['tower_front_offset'] - td0 / 2}"/>
 
-  <material name="body"><color rgba="0.75 0.15 0.12 1.0"/></material>
-  <material name="black"><color rgba="0.05 0.05 0.06 1.0"/></material>
-  <material name="wheel"><color rgba="0.25 0.25 0.27 1.0"/></material>
-  <material name="light"><color rgba="1.0 0.97 0.80 1.0"/></material>
+  <!-- RViz adla verilen materyal referansinda rengi dusurebildigi icin renkler her gorselde satir ici verilir. -->
+  <xacro:property name="rgba" value="${dict(body='0.75 0.15 0.12 1.0', black='0.05 0.05 0.06 1.0', wheel='0.25 0.25 0.27 1.0', light='1.0 0.97 0.80 1.0')}"/>
 
   <!-- Sabit parca: mesh gorseli (istege bagli carpisma) base_link veya baska linke baglanir -->
   <xacro:macro name="mesh_part" params="name parent xyz rpy mesh material collision:=false">
     <link name="${name}">
       <visual>
         <geometry><mesh filename="package://description/meshes/${mesh}.stl"/></geometry>
-        <material name="${material}"/>
+        <material name="${material}"><color rgba="${rgba[material]}"/></material>
       </visual>
       <xacro:if value="${collision}">
         <collision>
@@ -58,7 +53,7 @@
     <link name="${name}">
       <visual>
         <geometry><box size="${size}"/></geometry>
-        <material name="${material}"/>
+        <material name="${material}"><color rgba="${rgba[material]}"/></material>
       </visual>
       <collision>
         <geometry><box size="${size}"/></geometry>
@@ -79,7 +74,7 @@
         <geometry>
           <cylinder radius="${wheel_radius}" length="${geo['wheel_width']}"/>
         </geometry>
-        <material name="wheel"/>
+        <material name="wheel"><color rgba="${rgba['wheel']}"/></material>
       </visual>
       <collision>
         <origin xyz="0 0 0" rpy="${pi / 2} 0 0"/>
@@ -91,18 +86,18 @@
     <joint name="${side}_wheel_joint" type="continuous">
       <parent link="base_link"/>
       <child link="${side}_wheel_link"/>
-      <origin xyz="0 ${y_sign * geo['track_width'] / 2} 0" rpy="0 0 0"/>
+      <origin xyz="0 ${y_sign * geo['track_width_geometric'] / 2} 0" rpy="0 0 0"/>
       <axis xyz="0 1 0"/>
     </joint>
   </xacro:macro>
 
   <!-- ================= ANA CATI ================= -->
-  <link name="base_footprint"/>
   <link name="base_link"/>
-  <joint name="base_link_joint" type="fixed">
-    <parent link="base_footprint"/>
-    <child link="base_link"/>
-    <origin xyz="0 0 ${wheel_radius}" rpy="0 0 0"/>
+  <link name="base_footprint"/>
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="base_footprint"/>
+    <origin xyz="0 0 ${-wheel_radius}" rpy="0 0 0"/>
   </joint>
 
   <!-- ================= GOVDE, TAMPON, KAPAK (ayni sekizgen cevre) ================= -->
@@ -149,7 +144,7 @@
   <link name="estop_link">
     <visual>
       <geometry><sphere radius="${geo['estop_radius']}"/></geometry>
-      <material name="body"/>
+      <material name="body"><color rgba="${rgba['body']}"/></material>
     </visual>
   </link>
   <joint name="estop_link_joint" type="fixed">
@@ -178,9 +173,8 @@
       rpy="${lidar['roll']} ${lidar['pitch']} ${lidar['yaw']}"/>
   </joint>
 
-  <xacro:call macro="sensor_${camera_model}" parent="base_link" name="${cam['name']}"
-    use_nominal_extrinsics="false">
+  <xacro:sensor_d455 parent="base_link" name="${cam['name']}" use_nominal_extrinsics="false">
     <origin xyz="${cam['x']} ${cam['y']} ${cam['z']}"
       rpy="${cam['roll']} ${cam['pitch']} ${cam['yaw']}"/>
-  </xacro:call>
+  </xacro:sensor_d455>
 </robot>

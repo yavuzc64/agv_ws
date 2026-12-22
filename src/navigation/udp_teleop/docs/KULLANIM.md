@@ -22,6 +22,7 @@ Parametreler: [src/bringup/config/udp_teleop.yaml](../../../bringup/config/udp_t
   Sürüş kapatılırsa ya da bağlantı kaybolursa tekrar silahlanması gerekir.
 - **Zaman aşımı:** `timeout` (0.25 sn) içinde geçerli paket gelmezse çıkış anında sıfır.
   Node ölürse sürücünün kendi `cmd_vel` zaman aşımı (0.25 sn) ve controller watchdog'u (1 sn) durdurur.
+- **Bağlantı susarsa (`link_hold_s`):** `0` (kod varsayılanı) silahı hemen düşürür, R1 ile yeniden silahlanmak gerekir. `-1` (bringup yaml'ında) hız sıfırlanır ama silah düşmez, `LINK HOLD` durumunda sıfır `cmd_vel` yayınlanır (yetki kolda bekler); bağlantı dönünce çubuk nötre gelince sürüş devam eder. Pozitif değer, `timeout` üstüne o kadar saniye bekler. Kullanıcı R1/Options ile kapatırsa (`enable` false paketi) silah düşer ve yetki `twist_mux` ile Nav2'ye geçer.
 - Boştayken (silahsız/bağlantı yok) de 50 Hz sıfır `cmd_vel` yayınlar (`publish_idle_zero`). İleride
   Nav2 gibi başka bir `cmd_vel` kaynağı eklendiğinde ikisi arasında `twist_mux` gerekir; o zaman bu
   parametre `false` yapılır.

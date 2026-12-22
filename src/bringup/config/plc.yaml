@@ -1,0 +1,31 @@
+# PLC over Modbus TCP: main light (red/green/blue), buzzer, heartbeat (same coils as the old
+# plc_modbus_test.py). Started by manual_drive.launch.py (plc:=false to skip).
+# Commands:  ros2 topic pub --once /plc/light std_msgs/msg/String "{data: red}"
+#            names: red, green, blue, white (all three), off; combine with '+' (red+green)
+#            quote off on the command line ({data: 'off'}); bare off is read as YAML false
+plc_driver:
+  ros__parameters:
+    host: 192.168.1.20           # PLC address, taken from plc_modbus_test.py
+    port: 502
+    unit_id: 1                   # Modbus unit (slave) id; the old script relied on the library default
+    timeout: 0.5                 # s, connect/reply wait; a write answers in about 1 ms on this network
+    rate: 10.0                   # Hz, outputs are rewritten every cycle (old script: 0.1 s)
+    reconnect_period: 2.0        # s, retry interval while the PLC is unreachable
+    coil_red: 0
+    coil_green: 1
+    coil_blue: 2
+    coil_buzzer: 3
+    coil_heartbeat: 4            # held true every cycle as the "I am alive" signal
+    enable_buzzer: true          # user, 2026-11-27: sounds only before reversing (agv_manager decides)
+    buzzer_on_time: 3.0          # s, sounds this long while requested (user, 2026-11-25) ...
+    buzzer_off_time: 1.0         # s, ... then quiet at least this long; every reverse warning must sound
+    initial_light: green         # light shown from start until the first /plc/light message
+    # Hokuyo alan modu (holding register). Sahada lidar alaniyla dogrulandi (kullanici, 2026-11-25):
+    # 0, 1, 2 lidar alanini secer; 3 ve 4 alani degistirmez, onceki alan kalir.
+    field_mode_register: 0
+    field_mode_value_pivot: 2    # alan kapali; PLC guvenligi yok, yalniz yazilimdaki monitor korur
+    field_mode_value_normal: 0   # yavas surus alani (~30 cm)
+    field_mode_value_wide: 1     # genis alan, hizli duz yol
+    field_mode_readback: true    # yazilan deger 03 ile geri okunur; uymazsa fault
+    field_mode_switch_time: 1.0  # s, Hokuyo gecisi (kullanici)
+    field_mode_pivot_timeout: 5.0  # s, yenilenmeyen pivot istegi normale doner (PLC zaman asimi bilinmiyor)

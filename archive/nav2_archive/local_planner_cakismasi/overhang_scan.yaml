@@ -1,0 +1,19 @@
+# D455 nokta bulutunu base_link'te yukseklik bandina kesip LaserScan'a indirger (pointcloud_to_laserscan).
+# Amac: lidarin (zemine yakin, ~10 cm) goremedigi masa kenari, asili ve yuksek engeller; cikti /scan_overhang,
+# nav2_params.yaml'daki overhang_layer'a girer. Yaz/oku yalniz bu dosya: kamera ve lidar yaw'i 0 (kullanici).
+# DOGRULANACAK: paket kurulu degil (ros-jazzy-pointcloud-to-laserscan); parametre adlari 2.0.2 belgesine gore.
+pointcloud_to_laserscan:
+  ros__parameters:
+    target_frame: base_link         # yukseklikler base_link z'sine gore; zemin z = -0.0993 (wheel_radius)
+    transform_tolerance: 0.1        # [s]
+    min_height: 0.0                 # [m] zeminden ~0.10 m: zemin yansimasi, serit titresimi ve kamera pitch payi
+    max_height: 1.30                # [m] robot yuksekligi 1.4 m (kullanici) - 0.0993 = zemine gore 1.4 m
+    angle_min: -0.75                # [rad] D455 yatay gorus alani yaklasik 87 derece (DOGRULANACAK)
+    angle_max: 0.75
+    angle_increment: 0.0087         # [rad] ~0.5 derece: bir tarama birkac yuz isin; CPU'yu dusuk tutar
+    scan_time: 0.067                # [s] derinlik 15 fps varsayimiyla (realsense profili dusurulunce)
+    range_min: 0.4                  # [m] OLCULECEK: D455 yakin kor bolgesi
+    range_max: 3.5                  # [m] costmap obstacle_max_range (2.5 m) ustunde pay
+    use_inf: true
+    inf_epsilon: 1.0
+    queue_size: 5

@@ -13,3 +13,11 @@ __pycache__/
 # Field test logs (rosbag recordings are large and machine specific)
 test_logs/
 .pytest_cache/
+
+# Post-processing analysis of field test logs (scripts, figures, HTML report)
+analysis/
+
+# Map assets (.pgm/.yaml) are machine specific
+# Editor workspace and legacy maps stay local; only published navigation bundles (maps/nav/) are tracked.
+maps/*
+!maps/nav/

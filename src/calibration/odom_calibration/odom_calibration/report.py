@@ -105,8 +105,11 @@ def format_records(records: List[dict]) -> str:
     for r in records:
         by_test.setdefault(r.get('test'), []).append(r)
     for test in sorted(k for k in by_test if k):
-        rows = by_test[test]
-        out.append(f'== {test}: {len(rows)} kosu')
+        all_rows = by_test[test]
+        stopped = [r for r in all_rows if _is_stopped(r)]
+        rows = [r for r in all_rows if not _is_stopped(r)]
+        note = f' ({len(stopped)} durdurulmus, ortalamaya girmedi)' if stopped else ''
+        out.append(f'== {test}: {len(all_rows)} kosu{note}')
         if test in ('T3', 'T6'):
             out += _straight(rows)
         elif test == 'T4':
@@ -119,8 +122,20 @@ def format_records(records: List[dict]) -> str:
             out += _speed_lines(rows)
         elif test == 'T8':
             out += _stop_lines(rows)
+        out += _stopped_lines(stopped)
         out.append('')
     return '\n'.join(out)
+
+
+def _is_stopped(record: dict) -> bool:
+    """Kosu guvenlik nedeniyle ya da Ctrl+C ile yarida kesildiyse True verir."""
+    return _g(record, 'summary', 'completed') is False
+
+
+def _stopped_lines(rows: List[dict]) -> List[str]:
+    """Durdurulmus kosular icin neden satirlari; bu kosular istatistige girmez."""
+    return [f'  {r["name"]}: DURDURULDU - {_g(r, "summary", "abort_reason") or "neden yok"}'
+            for r in rows]
 
 
 def _straight(rows: List[dict]) -> List[str]:
@@ -183,5 +198,5 @@ def _closure(rows: List[dict]) -> List[str]:
                    f'odom-olculen dx={_fmt(e.get("dx_m"), "+.3f")} '
                    f'dy={_fmt(e.get("dy_m"), "+.3f")} m, |e|={_fmt(e.get("dist_m"), ".3f")} m, '
                    f'dyaw={_fmt(dyaw, "+.2f")} derece')
-    out.append('  Not: UMBmark formulu bilerek hesaplanmadi; ham hatalar yukarida.')
+    out.append('  Not: T5 icin iz genisligi/yaricap onerisi: odom_calibration umbmark.')
     return out

@@ -1,0 +1,18 @@
+version: 1
+map_id: deneme_4_temiz
+floor: '0'
+source:
+  editor_map: deneme_4_temiz
+  revision: raw
+bundle_sha: 6cfc9365bb97841407d76dd2314009d3891bb87ecf3e073019e8fa330da33bd8
+files:
+  addresses.yaml: 3bfc9b2d8bfea8e3ce48388462b05db9cd24d60800773a992bcefef38ed4f18c
+  gates.yaml: 9f64f7c3007c0adabd2f18d2f5bf7853267026a04c3621824e2e1c203ac28dae
+  map.pgm: 4fa28d1a032cdb6d87c54034cf5fa32c135c8de314c0034c26bab7486efbe5b6
+  map.yaml: 897921453a58bc87ac84a542f5436481b3dad22aebba430cf74843c88e7121bf
+  zones.yaml: 7d2bf4ad21c118e1e2f3d38686ca41236f2d752e6e4e4ed470bba5fbb5fb4e08
+roles:
+  keepout: []
+  speed: []
+  fast: []
+  gate: []

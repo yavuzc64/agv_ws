@@ -1,0 +1,51 @@
+# Asansore binis senaryosu (agv_manager/nodes/elevator_scenario.py). Noktalar editorden:
+# maps/map_editor/maps/zemin/waypoints.yaml, revizyon r0010 (2026-12-02). Navigasyon editor
+# calisma alanini okumaz, bu yuzden poz buraya yazildi; nokta editorde oynatilirsa burasi da
+# guncellenir. yaw = 2 * atan2(z, w) (orientation).
+elevator_scenario:
+  ros__parameters:
+    # zemin_asansor_room_door ("Asansor odasi onu"): oda kapisinin onu, kapiya bakar.
+    room_door_pose: [2.549, 2.382, 1.9914]
+    # zemin_asansor_onu ("Zemin asansor onu"): oda icinde, asansor kapisinin onu, kapiya bakar.
+    elevator_front_pose: [1.273, 4.209, -2.6704]
+    # Saha 2026-12-02: kapi araligi ~0.75 m (robot 0.65), robot noktaya 9 cm yanal hatayla (tolerans
+    # 0.15) varinca kapi kasasi monitorun on payina (0.35 m) girdi ve GatePass ilerleyemedi. Hedef kapidan
+    # bu kadar geriye alinir; GatePass oradan baslar, kasaya varmadan yanal hatayi duzeltir.
+    # Donme hizi egrilikle sinirli (gate_max_curvature 0.25): 10 cm yanal hatayi gidermek ~1.5 m yol ister.
+    # scenario:=exit_room (launch argumani): oda icinden cikis. Nokta kapi noktasindan ice exit_inside_m;
+    # gecis kapi noktasinin exit_outside_m disinda biter (girisin baslangici ile ayni).
+    exit_skip_nav: 1.0               # 1: robot elle odaya konur, nav atlanir, GatePass robotun yerinden baslar
+    plc_pivot_enabled: 1.0           # gecit adimlarinda PLC alan modu pivot (1 Hz yenilenir)
+    exit_axis_tol_m: 0.15            # [m] round_trip: ara noktada kapi eksenine azami yanal sapma, asarsa kapiya girilmez
+    pivot_max_rad_s: 0.3             # [rad/s] round_trip: iceride 180 derece donus (navigasyonsuz)
+    pivot_min_rad_s: 0.1
+    pivot_tolerance_rad: 0.08
+    pivot_timeout_s: 40.0
+    exit_inside_m: 1.8               # [m] TAHMIN; girisin gecis bitis noktasi (1.8 m) planlayicinin ulastigi yer
+    exit_outside_m: 1.0              # [m]
+    room_door_back_m: 1.0            # [m] TAHMIN; robotun arkasinda 1 m bos yer olmali
+    elevator_back_m: 0.0             # [m] oda ici bos alan bilinmiyor; ayni sorun olursa artirilir
+    # Saha 2026-12-02: 1.2 m ile robot kapinin hemen otesinde (2.08, 3.43) kaldi, 1.8 m ise gecit 40 s'de bitmedi; planlama footprint (0.70 kare)
+    # kasaya degdigi icin planlayici basladigi hucreden plan bulamadi. Kapi on kenari noktadan ~0.65 m ileride.
+    room_door_pass_m: 1.5            # [m] TAHMIN; noktadan itibaren yol ekseninde
+    room_door_max_attempts: 3        # takilirsa geri cekilip yeniden dener (kullanici: yavas manevralarla kurtar)
+    room_door_retry_speed_mps: 0.12  # [m/s] TAHMIN; 0.12 * gate_min_speed_fraction (0.5) > 0.05 pivot esigi
+    retreat_speed_mps: 0.10          # [m/s] gecit cikis kurtarmasi ile ayni; arka lidar kor, arka bos olmali
+    room_door_speed_mps: 0.12        # [m/s] kullanici karari 2026-12-02: yavas ve tam ortalayarak; x0.5 > 0.05 pivot esigi
+    elevator_max_travel_m: 3.0       # [m] TAHMIN; kabine giriste ust sinir, 40 cm'de iptal edilir
+    # gate_min_speed_fraction (0.5) ile carpimi 0.05 m/s'nin ustunde kalmali (monitor pivot esigi).
+    elevator_speed_mps: 0.15         # [m/s] TAHMIN; 40 cm'de iptal edilir, durma mesafesi birkac cm
+    # PLC onde 30 cm'de gucu keser, monitor recovery profilinde ilerlerken 35 cm'de durdurur
+    # (recovery_drive_margin_front); 40 cm bunlarin 5 cm ustundedir, o yuzden hiz dusuk.
+    stop_clearance_m: 0.40           # [m] kullanici; govdenin on kenari ile duvar arasi
+    start_delay_s: 3.0               # [s] launch'tan ilk hedefe
+    ready_timeout_s: 300.0           # [s] manager IDLE olana kadar
+    goal_retry_s: 2.0                # [s]
+    goal_timeout_s: 600.0            # [s] surus hedefi basina
+    settle_s: 1.5                    # [s] surus hedefi bitince oturma
+    front_half_angle_deg: 15.0       # [derece] TAHMIN; on dilim
+    front_nearest_rank: 3            # tek aykiri nokta olcumu bozmasin (gate_nearest_rank ile ayni)
+    # robot.yaml: govde boyu 0.60 (on kenar base_link'ten 0.30, iCarry modeli, olculmedi), lidar x 0.25.
+    lidar_to_front_edge_m: 0.05      # [m]
+    scan_timeout_s: 0.3              # [s] tarama bayatsa mesafe olculemez
+    control_rate_hz: 20.0

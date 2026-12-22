@@ -1,0 +1,27 @@
+# Navigasyon icin dusuk CPU RealSense ayari (realsense.yaml ile ayni bicim).
+# Neden: realsense.yaml 640x480@30 derinlik + nokta bulutu + hizalama acikken saniyede ~9 milyon nokta
+# uretir; PC'de (Cincoze i5, 8 GB) risk bellek degil CPU'dur (archive/nav2_archive/docs/TEK_KAT_YOL_HARITASI.md S1 madde 2).
+# Bulut yalniz base_link yukseklik bandi icin kullanilir (navigation/config/overhang_scan.yaml);
+# nokta basina CPU maliyeti 424x240@15 + decimation 2 ile yaklasik 0.4 milyon nokta/s'ye iner.
+# Kullanim: ros2 launch realsense_bringup realsense.launch.py config_file:=<bu dosyanin yolu>
+# IMU, serial_no ve kovaryans degerleri realsense.yaml ile ayni tutulur; orada degisirse burada da degistir.
+camera_namespace: camera          # topic'ler: /camera/camera/...
+device_type: d455
+serial_no: "_146222250066"       # realsense.yaml ile ayni (sayisal oldugu icin basina _ konur)
+
+enable_color: true                # DOGRULANACAK: kapatinca bulut dokusuz kalip dusebilir; once acik, sahada CPU'ya gore kapat
+enable_depth: true
+rgb_camera.color_profile: 424,240,15     # genislik,yukseklik,fps; yalniz bulut dokusu icin, dusuk tutulur
+depth_module.depth_profile: 424,240,15   # overhang_scan.yaml scan_time 0.067 s (15 Hz) ile ayni
+align_depth.enable: false         # navigasyon hizalanmis derinlik goruntusu kullanmaz, ek CPU
+pointcloud.enable: true           # overhang_scan icin gerekli; yalniz yerelde, ag ve kayda cikmaz
+decimation_filter.enable: true    # derinligi seyreltir; bulut nokta sayisini magnitude^2 kat azaltir
+decimation_filter.filter_magnitude: 2    # 2 = 212x120 nokta; ~0.5 derece isin icin yeterli (overhang_scan angle_increment)
+
+enable_gyro: true                 # EKF acisal hizi (yaw) buradan alir; navigasyon profilinde de acik kalmali
+enable_accel: true
+unite_imu_method: 2               # gyro ve accel tek /camera/camera/imu topic'inde
+angular_velocity_cov: 0.01        # [rad/s]^2; realsense.yaml ile ayni
+linear_accel_cov: 0.01            # [m/s^2]^2; realsense.yaml ile ayni
+
+publish_tf: true

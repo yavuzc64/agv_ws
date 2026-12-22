@@ -120,8 +120,8 @@ class Segment:
         duration: Sure [s].
         silent: True ise `duration` boyunca hicbir sey yayinlanmaz (cmd_vel zaman asimi testi).
         action: Parcanin basinda bir kez yapilan servis cagrisi: 'estop' ya da 'clear_faults'.
-        tolerant: Guvenlik izleyicisi hata, baglanti kaybi ve eksik /odom'u yok sayar (mesafe
-            ve sure sinirlari acik kalir); tam bunlari tetikleyen testler icin.
+        tolerant: Guvenlik izleyicisi hata, baglanti kaybi ve eksik /wheel_odom'u yok sayar
+            (mesafe ve sure sinirlari acik kalir); tam bunlari tetikleyen testler icin.
         brake: Parcadan sonra duruncaya kadar beklenir.
         max_time: Parca icin durdurma siniri [s]; None ise hedeften turetilir.
     """

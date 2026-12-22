@@ -1,0 +1,14 @@
+# Sahte adres tablosu; bicim: yayinlanmis harita paketinin addresses.yaml dosyasi.
+addresses:
+- {id: depo, name: Depo, room: '', x: 0.0, y: 0.0, yaw: 0.0, map_id: test, floor: '0'}
+- {id: oda_101, name: Oda 101, room: '', x: 0.0, y: 2.0, yaw: 0.0, map_id: test, floor: '0'}
+- {id: oda_102, name: Oda 102, room: '', x: 1.5, y: -2.0, yaw: 0.0, map_id: test, floor: '0'}
+- {id: oda_103, name: Oda 103, room: '', x: 3.0, y: 2.0, yaw: 0.0, map_id: test, floor: '0'}
+- {id: oda_110, name: Oda 110, room: '', x: 4.5, y: -2.0, yaw: 0.0, map_id: test, floor: '0'}
+- {id: oda_201, name: Oda 201, room: '', x: 6.0, y: 2.0, yaw: 0.0, map_id: test, floor: '0'}
+- {id: oda_202, name: Oda 202, room: '', x: 7.5, y: -2.0, yaw: 0.0, map_id: test, floor: '0'}
+- {id: oda_205, name: Oda 205, room: '', x: 9.0, y: 2.0, yaw: 0.0, map_id: test, floor: '0'}
+- {id: oda_210, name: Oda 210, room: '', x: 10.5, y: -2.0, yaw: 0.0, map_id: test, floor: '0'}
+- {id: oda_301, name: Oda 301, room: '', x: 12.0, y: 2.0, yaw: 0.0, map_id: test, floor: '0'}
+- {id: oda_305, name: Oda 305, room: '', x: 13.5, y: -2.0, yaw: 0.0, map_id: test, floor: '0'}
+- {id: sarj_1, name: Şarj istasyonu, room: '', x: 9.0, y: 1.0, yaw: 0.0, map_id: test, floor: '0'}

@@ -44,11 +44,29 @@ Visualization Manager:
       Topic:
         Value: /camera/camera/color/image_raw
         Reliability Policy: Best Effort
+    - Class: rviz_default_plugins/Map
+      Name: Map (slam_toolbox)
+      Enabled: true
+      Topic:
+        Value: /map
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
     - Class: rviz_default_plugins/Odometry
-      Name: Odometry
+      Name: EKF Odometry
+      Enabled: true
+      Topic:
+        Value: /odometry/filtered
+      Keep: 50
+      Shape:
+        Color: 25; 255; 0
+    - Class: rviz_default_plugins/Odometry
+      Name: Wheel Odometry
       Enabled: false
       Topic:
-        Value: /odom
+        Value: /wheel_odom
+      Keep: 50
+      Shape:
+        Color: 255; 170; 0
   Tools:
     - Class: rviz_default_plugins/Interact
     - Class: rviz_default_plugins/MoveCamera
