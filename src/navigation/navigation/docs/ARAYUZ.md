@@ -27,7 +27,7 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 
 | Konu | Tip | Yayınlayan | QoS / not |
 |---|---|---|---|
-| `/agv_manager/state` | agv_nav_msgs/ManagerState | agv_manager | transient_local; mod, görev, gruplar, `message` (neyin beklendiği) |
+| `/agv_manager/state` | agv_nav_msgs/ManagerState | agv_manager | transient_local; mod, görev, gruplar, `message` (neyin beklendiği), teslimat: `mission_stops`, `mission_index`, `mission_waiting_confirm`, `mission_phase` (idle, driving, waiting_confirm, returning), `mission_message` |
 | `/agv_manager/active_path` | nav_msgs/Path | agv_manager | transient_local; controller'a verilen yol, kaynağı ne olursa olsun (global plan, dolaşma); iş bitince boş yol; RViz bunu gösterir |
 | `/agv_manager/field_mode` | agv_nav_msgs/FieldMode | agv_manager | transient_local; istenen ve PLC'nin onayladığı Hokuyo alan modu (normal, geniş, pivot, fault), doğrusal hız tavanı, neden; monitör ve local planner tavanı buradan alır |
 | `/plc/field_mode`, `/plc/field_mode_state` | String | agv_manager → plc_driver; plc_driver → agv_manager | istek: pivot, normal, wide (pivotta 1 s'de bir yenilenir); durum: normal, wide, pivot, switching, fault:<neden> (transient_local) |

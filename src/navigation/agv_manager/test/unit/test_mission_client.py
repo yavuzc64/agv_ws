@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from agv_manager.core.nav_task_fsm import TaskState
 from agv_manager.nodes import mission_client
 from agv_manager.nodes.mission_client import MissionClient
+from agv_nav_msgs.msg import ManagerState
 from agv_nav_msgs.srv import SetMission
 from navigation.core.map_bundle import Address
 
@@ -120,3 +121,27 @@ def test_rejects_second_start_confirm_without_wait_and_unknown_stop() -> None:
     assert _command(client, 'start', ['kat0/a']).accepted
     assert not _command(client, 'start', ['kat0/b']).accepted
     assert _command(client, 'cancel').accepted and not client.mission.is_active
+
+
+def test_state_carries_phase_and_message_through_the_mission() -> None:
+    """Durum mesaji evreyi ve son gecis metnini tasir; terminale donus durakla karismaz."""
+    node = _node()
+    client = MissionClient(node)
+
+    def snapshot() -> ManagerState:
+        state = ManagerState()
+        client.fill_state(state)
+        return state
+
+    assert snapshot().mission_phase == 'idle'
+    _command(client, 'start', ['kat0/a', 'kat0/b'])
+    assert snapshot().mission_phase == 'driving' and snapshot().mission_stops
+    _finish_drive(client, node)
+    waiting = snapshot()
+    assert waiting.mission_phase == 'waiting_confirm' and waiting.mission_waiting_confirm
+    _command(client, 'confirm')
+    _finish_drive(client, node, TaskState.FAILED)
+    returning = snapshot()
+    assert returning.mission_phase == 'returning' and 'ulasilamadi' in returning.mission_message
+    _finish_drive(client, node)
+    assert snapshot().mission_phase == 'idle'

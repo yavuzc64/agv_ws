@@ -200,3 +200,5 @@ class MissionClient:
         state.mission_stops = list(self.mission.stops) if self.mission.is_active else []
         state.mission_index = self.mission.index
         state.mission_waiting_confirm = self.mission.phase is Phase.WAITING_CONFIRM
+        state.mission_phase = self.mission.phase.value
+        state.mission_message = self.mission.message

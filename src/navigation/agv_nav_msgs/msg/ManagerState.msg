@@ -64,3 +64,5 @@ string[] elevator_alternatives  # yedek asansorler, tercih sirasiyla
 string[] mission_stops          # teslimat duraklari <map_id>/<adres>, gidis sirasiyla
 uint32 mission_index            # gidilen ya da onay beklenen durak
 bool mission_waiting_confirm    # durakta teslim onayi bekleniyor
+string mission_phase            # idle, driving, waiting_confirm, returning
+string mission_message          # gorevin son gecisinin kisa aciklamasi (basarisizlik nedeni dahil)
