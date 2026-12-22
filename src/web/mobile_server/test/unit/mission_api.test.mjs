@@ -263,14 +263,29 @@ test('asansore gidis, kapi kontrolu ve acilmayan kapida yeniden onay', async () 
   await call('POST', '/mission/elevator_confirm', { waiting_for: 'door_open' });
   assert.equal(ros.lastState.elevator_waiting_for, '');
   await sleep(120);
-  assert.equal(ros.lastState.elevator_waiting_for, 'door_open');
-  assert.match(ros.lastState.message, /acilmadi/);
+  // Kapi acilmadi: kabine giris asamasi durur, manager devam onayi (resume) bekler.
+  assert.equal(ros.lastState.elevator_waiting_for, 'resume');
+  assert.equal(ros.lastState.elevator_stage, 1);
   // Tekrar dene: kapi bu sefer acilir ve ikinci onay istenmeden girilir.
   assert.equal((await call('POST', '/mission/elevator_retry')).status, 200);
   assert.equal(ros.lastState.elevator_waiting_for, '');
   await sleep(120);
   assert.equal(ros.lastState.elevator_waiting_for, 'floor_ready');
   assert.equal(ros.lastState.elevator_id, 'asansor1');
+  await close();
+});
+
+test('durmus kabine giriste baska asansor gecilir; kabin ici bekleyiste gecilmez', async () => {
+  const { ros, call, close } = await setup({
+    approachMs: 40, doorCheckMs: 40, badElevators: ['asansor1'], alternatives: 1,
+  });
+  await call('POST', '/mission/start', { waypoint_ids: ['kat2/oda_205'] });
+  await sleep(80);
+  await call('POST', '/mission/elevator_confirm', { waiting_for: 'door_open' });
+  await sleep(80);
+  assert.equal(ros.lastState.elevator_waiting_for, 'resume');
+  assert.equal((await call('POST', '/mission/elevator_unavailable')).status, 200);
+  assert.equal(ros.lastState.elevator_id, 'asansor2');
   await close();
 });
 

@@ -310,13 +310,17 @@ class MissionService extends EventEmitter {
   }
 
   /**
-   * Manager kapi onayi beklemiyorsa hata verir (retry ve switch yalniz o sirada gecerlidir).
+   * Manager kapi karari beklemiyorsa hata verir (retry ve switch yalniz kapi onayi ya da durmus
+   * kabine giris beklenirken gecerlidir).
    * @returns {void}
    * @throws {MissionError} ROS bagli degilse ya da kapi onayi beklenmiyorsa.
    */
   requireDoorWait() {
     this.requireRos();
-    if (this.ros.lastState?.elevator_waiting_for !== 'door_open') {
+    const state = this.ros.lastState;
+    const waiting = state?.elevator_waiting_for;
+    // door_open ya da durmus kabine giris (resume, asama 1): manager'daki is_door_decision.
+    if (waiting !== 'door_open' && !(waiting === 'resume' && state?.elevator_stage === 1)) {
       throw new MissionError(409, 'elevator_changed', 'asansor kapisi beklenmiyor');
     }
   }

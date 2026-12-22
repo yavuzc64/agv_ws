@@ -34,7 +34,7 @@ from agv_manager.core.elevator_network import find_routes, nearest_door
 from agv_manager.core.elevator_route import (
     STAGE_ENTER_CABIN, stage_route, STAGE_TO_FRONT)
 from agv_manager.core.elevator_task import (
-    Action, build_program, ElevatorTask, Event, Phase, WAIT_DOOR_OPEN)
+    Action, build_program, ElevatorTask, Event, Phase, WAIT_DOOR_OPEN, WAIT_RESUME)
 from agv_manager.core.elevator_zone import exit_stages, locate, Zone
 from agv_manager.core.nav_task_fsm import Event as NavEvent
 from agv_manager.core.system_fsm import Mode
@@ -272,17 +272,24 @@ class ElevatorClient:
         self._dispatch(Event.CONFIRM)
         return 'onay verildi'
 
-    def _on_retry(self, _: ElevatorCommand.Request) -> str:
+    def _on_retry(self, request: ElevatorCommand.Request) -> str:
         """Kapi beklemesini ayni asansorde bastan baslatir (sure sayaci sifirlanir).
 
+        Kabine giris asamasi durmussa (kapi kapali) asama kaldigi yerden yeniden denenir.
+
         Args:
-            _: Istek (kullanilmaz).
+            request: Istek.
 
         Returns:
             Cevap metni.
         """
-        if not self.task.is_active or self.task.waiting_for != WAIT_DOOR_OPEN:
+        if not self.task.is_active or not self.task.is_door_decision:
             return 'reddedildi: kapi onayi beklenmiyor'
+        if self.task.waiting_for == WAIT_RESUME:
+            message = self._on_confirm(request)
+            if message.startswith('reddedildi'):
+                return message
+            return 'kabine giris yeniden deneniyor'
         self.is_door_timed_out = False
         self._wait_since_s = None
         self.problem_elevators.discard(self.task.elevator_id)
@@ -293,8 +300,8 @@ class ElevatorClient:
     def _on_switch(self, _: ElevatorCommand.Request) -> str:
         """Bu asansoru sorunlu isaretler ve ayni hedef icin siradaki asansore gecer.
 
-        Yalniz kapi onayi beklerken (robot asansor onunde) kabul edilir. Baska yol yoksa
-        hicbir sey degismez ve bekleme surer.
+        Yalniz kapi karari beklerken (robot asansor onunde: kapi onayi ya da durmus kabine giris)
+        kabul edilir. Baska yol yoksa hicbir sey degismez ve bekleme surer.
 
         Args:
             _: Istek (kullanilmaz).
@@ -304,7 +311,7 @@ class ElevatorClient:
         """
         node = self.node
         task = self.task
-        if not task.is_active or task.waiting_for != WAIT_DOOR_OPEN:
+        if not task.is_active or not task.is_door_decision:
             return 'reddedildi: kapi onayi beklenmiyor'
         bad_id = task.elevator_id
         destination = self.trip

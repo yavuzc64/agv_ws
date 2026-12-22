@@ -50,6 +50,9 @@ public class VehicleStatus {
      * (door_open tekrar) kapi acilmadi demektir ve yalniz "tekrar dene" / "baska asansor" kalir.
      */
     public boolean doorConfirmed = false;
+    /** ElevatorRide.STAGE_*: 1 = kabine giris. Giris durup onay (resume) beklerken kapi acilmamistir. */
+    public int elevatorStage = 0;
+    private static final int STAGE_ENTER_CABIN = 1;
     /** Asansor alternatifi var mi (bilgi; "kullanilamiyor" dugmesini manager kendisi reddeder). */
     public boolean elevatorHasAlternatives = false;
     /** Sunucunun bildirdigi suren duragin adi; gorev yoksa bos. */
@@ -145,6 +148,7 @@ public class VehicleStatus {
         taskName = s.optString("task_state", "");
         elevatorTargetFloor = s.optString("elevator_target_floor", "");
         elevatorWaiting = s.optString("elevator_waiting_for", "");
+        elevatorStage = s.optInt("elevator_stage", 0);
         JSONArray alt = s.optJSONArray("elevator_alternatives");
         elevatorHasAlternatives = alt != null && alt.length() > 0;
         mapSwitching = message.contains("harita degisiyor");
@@ -182,7 +186,12 @@ public class VehicleStatus {
 
     /** Kapi onayi verildi ama kapi acilmadi: kapi yeniden bekleniyor. */
     public boolean doorTimedOut() {
-        return doorConfirmed && "door_open".equals(elevatorWaiting);
+        return (doorConfirmed && "door_open".equals(elevatorWaiting)) || isCabinEntryStalled();
+    }
+
+    /** Kabine giris durdu ve devam onayi bekleniyor (manager: kapi kapali ya da yol tikali). */
+    public boolean isCabinEntryStalled() {
+        return "resume".equals(elevatorWaiting) && elevatorStage == STAGE_ENTER_CABIN;
     }
 
     /** Asansor gorevi operator onayi bekliyor mu. */

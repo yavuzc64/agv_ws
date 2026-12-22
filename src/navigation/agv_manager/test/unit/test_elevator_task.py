@@ -125,6 +125,26 @@ def test_stage_failure_waits_for_resume_and_restarts_from_segment() -> None:
     assert task.waiting_for == WAIT_DOOR_OPEN and task.resume_segment == 0
 
 
+def test_door_decision_covers_door_wait_and_stalled_cabin_entry_only() -> None:
+    """Tekrar dene ve baska asansor yalniz kapi onayinda ve durmus kabine girisinde gecerlidir."""
+    task = ElevatorTask()
+    task.start('a1', True)
+    assert not task.is_door_decision
+    task.handle(Event.NAV_OK)
+    task.handle(Event.STAGE_FAILED, reason='gate_failed', segment=1)
+    assert task.waiting_for == WAIT_RESUME and not task.is_door_decision
+    task.handle(Event.CONFIRM)
+    task.handle(Event.STAGE_OK)
+    assert task.waiting_for == WAIT_DOOR_OPEN and task.is_door_decision
+    task.handle(Event.CONFIRM)
+    assert not task.is_door_decision
+    task.handle(Event.STAGE_FAILED, reason='timeout', segment=3)
+    assert task.waiting_for == WAIT_RESUME and task.is_door_decision
+    task.handle(Event.CONFIRM)
+    task.handle(Event.STAGE_OK)
+    assert task.waiting_for == 'floor_ready' and not task.is_door_decision
+
+
 def test_interrupt_cancels_stage_then_waits_for_resume() -> None:
     """Kesinti asamayi iptal ettirir; sonuc gelince devam onayi beklenir."""
     task = ElevatorTask()

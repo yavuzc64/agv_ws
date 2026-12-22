@@ -94,6 +94,7 @@ class MockRos extends EventEmitter {
       map_id: this.lastAddresses.map_id, floor: this.lastAddresses.floor,
       elevator_id: this.elevatorId, elevator_waiting_for: this.pending?.step ?? '',
       elevator_target_floor: this.pending?.floor ?? '', elevator_exit_door: '',
+      elevator_stage: this.pending?.stage ?? 0,
       elevator_alternatives: [], mission,
     };
   }
@@ -280,8 +281,9 @@ class MockRos extends EventEmitter {
       this.setState(this.makeState('ELEVATOR', 7, 'ELEVATOR', 13, `${this.elevatorId}: kapi kontrol ediliyor`));
       return this.later(this.doorCheckMs, () => {
         if (!this.badElevators.has(this.elevatorId)) return ride();
-        return this.waitFor('door_open', target.floor, checkDoor,
-          `${this.elevatorId} kapisi acilmadi: 'Tekrar dene' ya da 'Diger asansore gec' deyin`);
+        // Gercek manager gibi: kabine giris asamasi durur, devam onayi (resume) beklenir.
+        return this.waitFor('resume', target.floor, checkDoor,
+          `asama durdu (timeout); devam icin onay bekleniyor (${this.elevatorId})`, 1);
       });
     };
     const arriveAtElevator = () => this.waitFor('door_open', target.floor, checkDoor,
@@ -299,8 +301,8 @@ class MockRos extends EventEmitter {
    * @param {string} message Durum mesaji.
    * @returns {void}
    */
-  waitFor(step, floor, next, message) {
-    this.pending = { step, floor, next };
+  waitFor(step, floor, next, message, stage = 0) {
+    this.pending = { step, floor, next, stage };
     this.setState(this.makeState('ELEVATOR', 7, 'ELEVATOR_WAIT', 14, message));
   }
 
@@ -339,12 +341,21 @@ class MockRos extends EventEmitter {
   }
 
   /**
+   * Manager'daki is_door_decision: kapi onayi ya da durmus kabine giris beklenirken dogru.
+   * @returns {boolean} Kapi karari bekleniyorsa true.
+   */
+  doorDecision() {
+    const pending = this.pending;
+    return pending?.step === 'door_open' || (pending?.step === 'resume' && pending.stage === 1);
+  }
+
+  /**
    * Kapi beklemesini yeniden baslatir (yalniz kapi onayi beklerken).
    * @returns {Promise<{success:boolean,message:string}>} Cevap.
    */
   async elevatorRetry() {
     this.calls.push(['elevatorRetry']);
-    if (this.pending?.step !== 'door_open') {
+    if (!this.doorDecision()) {
       return { success: false, message: 'reddedildi: kapi onayi beklenmiyor' };
     }
     // Tekrar denemede kapi bu sefer acilir; kapi kontrolu yeniden calisir (onay istenmez).
@@ -359,7 +370,7 @@ class MockRos extends EventEmitter {
    */
   async elevatorSwitch() {
     this.calls.push(['elevatorSwitch']);
-    if (this.pending?.step !== 'door_open') {
+    if (!this.doorDecision()) {
       return { success: false, message: 'reddedildi: kapi onayi beklenmiyor' };
     }
     if (this.alternatives <= 0) {

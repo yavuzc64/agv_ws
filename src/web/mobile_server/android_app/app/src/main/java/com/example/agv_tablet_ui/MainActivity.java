@@ -704,7 +704,7 @@ public class MainActivity extends Activity implements EventStream.Listener {
         // Yardim modunda manager asansor onayini reddeder; once yardim onayi verilir.
         setEnabledLook(btnElevator, connected && !status.needsHelp());
         // Kapi acilmiyorsa kullanici bastan denetebilir ya da baska asansore gecirebilir.
-        elevatorExtra.setVisibility(doorWait ? View.VISIBLE : View.GONE);
+        elevatorExtra.setVisibility(doorWait || doorTimedOut ? View.VISIBLE : View.GONE);
         btnElevatorRetry.setText(Texts.elevatorRetryText());
         btnElevatorUnavailable.setText(Texts.elevatorUnavailableText());
         setEnabledLook(btnElevatorRetry, connected);

@@ -218,6 +218,19 @@ class ElevatorTask:
         return item is not None and item.kind is not ItemKind.NAV
 
     @property
+    def is_door_decision(self) -> bool:
+        """Operator kapi karari bekleniyor mu: kapi onayi ya da kabine giris asamasinin durmasi.
+
+        Kabine giris durup devam onayi beklerken (kapi kapali, yol tikali) ayni asansorde
+        tekrar denenebilir ya da baska asansore gecilebilir; kabin ici asamalarda gecilemez.
+        """
+        if self.waiting_for == WAIT_DOOR_OPEN:
+            return True
+        item = self.item
+        return (self.waiting_for == WAIT_RESUME and item is not None
+                and item.kind is ItemKind.STAGE and item.stage == STAGE_ENTER_CABIN)
+
+    @property
     def current_stage(self) -> int:
         """Gecerli ya da siradaki asama; asama adimi degilse 0."""
         item = self.item

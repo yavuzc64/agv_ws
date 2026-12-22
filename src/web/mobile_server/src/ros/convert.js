@@ -49,6 +49,8 @@ function managerStateToJson(msg) {
     elevator_waiting_for: msg.elevator_waiting_for,
     // Asansorde basilacak kat; manager henuz yayinlamiyorsa bos (tablet o zaman kat satirini gizler).
     elevator_target_floor: msg.elevator_target_floor ?? '',
+    // ElevatorRide.STAGE_*: 1 = kabine giris (durunca resume beklenir; tekrar dene/baska asansor gecerli).
+    elevator_stage: msg.elevator_stage ?? 0,
     elevator_exit_door: msg.elevator_exit_door ?? '',
     elevator_alternatives: Array.from(msg.elevator_alternatives ?? []),
     mission: missionToJson(msg),
