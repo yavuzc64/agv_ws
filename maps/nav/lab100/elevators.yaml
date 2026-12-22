@@ -1,0 +1,22 @@
+elevators:
+- id: asansor3
+  name: asansor3
+  cabin:
+    x: 4.9049
+    y: 0.6279
+    yaw: -1.5707969456925137
+  landings:
+    a:
+      front:
+        x: 4.9011
+        y: 2.4003
+        yaw: -1.5707969456925137
+      door_out:
+        x: 2.883
+        y: 2.44
+        yaw: -0.015708159032887574
+      door_in:
+        x: 4.409
+        y: 2.463
+        yaw: 0.0
+      route: []

@@ -33,16 +33,18 @@ def run_to_stage(task: ElevatorTask, stage: int) -> None:
     while not (task.is_stage_running and task.current_stage == stage):
         if task.is_stage_running:
             task.handle(Event.STAGE_OK)
-        else:
+        elif task.waiting_for:
             task.handle(Event.CONFIRM)
+        else:
+            task.handle(Event.LOC_OK)
 
 
-def test_program_with_room_has_seven_items_in_order() -> None:
-    """Oda varsa program NAV, TO_FRONT, onay, ENTER, onay, EXIT, TO_DOOR sirasindadir."""
+def test_program_with_room_has_eight_items_in_order() -> None:
+    """Oda varsa program NAV, TO_FRONT, onay, ENTER, onay, EXIT, konum, TO_DOOR sirasindadir."""
     program = build_program(True)
     assert [item.kind for item in program] == [
         ItemKind.NAV, ItemKind.STAGE, ItemKind.WAIT, ItemKind.STAGE, ItemKind.WAIT,
-        ItemKind.STAGE, ItemKind.STAGE]
+        ItemKind.STAGE, ItemKind.LOC_CHECK, ItemKind.STAGE]
     assert [item.stage for item in program if item.kind is ItemKind.STAGE] == [
         route.STAGE_TO_FRONT, route.STAGE_ENTER_CABIN, route.STAGE_EXIT_CABIN,
         route.STAGE_TO_DOOR]
@@ -73,7 +75,9 @@ def test_happy_path_walks_every_step_and_finishes() -> None:
     assert task.waiting_for == WAIT_FLOOR_READY
     assert task.handle(Event.CONFIRM) == [
         Command(Action.SEND_STAGE, stage=route.STAGE_EXIT_CABIN)]
-    assert task.handle(Event.STAGE_OK) == [
+    assert task.handle(Event.STAGE_OK) == [Command(Action.LOC_CHECK)]
+    assert task.step_name == 'LOC_CHECK'
+    assert task.handle(Event.LOC_OK) == [
         Command(Action.SEND_STAGE, stage=route.STAGE_TO_DOOR)]
     assert task.handle(Event.STAGE_OK) == [Command(Action.FINISH, success=True)]
     assert not task.is_active and task.last_success is True
@@ -185,3 +189,45 @@ def test_idle_task_ignores_everything() -> None:
     for event in Event:
         assert task.handle(event) == []
     assert task.item is None and task.step_name == '' and task.current_stage == 0
+
+
+def test_start_exit_runs_given_stages_from_given_segment() -> None:
+    """Cikis programi verilen asamalari sirayla calistirip basariyla biter."""
+    task = ElevatorTask()
+    commands = task.start_exit('a1', [(route.STAGE_EXIT_CABIN, 0), (route.STAGE_TO_DOOR, 0)])
+    assert actions(commands) == [Action.SEND_STAGE]
+    assert task.is_stage_running and task.current_stage == route.STAGE_EXIT_CABIN
+    commands = task.handle(Event.STAGE_OK)
+    assert commands[0].stage == route.STAGE_TO_DOOR
+    assert actions(task.handle(Event.STAGE_OK)) == [Action.FINISH]
+    assert task.last_success is True
+
+
+def test_start_exit_resumes_mid_route_and_ignores_empty_list() -> None:
+    """Ilk asama kalinan segmentten baslar; bos liste gorev baslatmaz."""
+    task = ElevatorTask()
+    assert task.start_exit('a1', []) == []
+    commands = task.start_exit('a1', [(route.STAGE_TO_DOOR, 2)])
+    assert commands[0].start_segment == 2
+    assert actions(task.handle(Event.STAGE_OK)) == [Action.FINISH]
+    # Sonraki asama (varsa) segment 0'dan baslar.
+    assert task.start_exit('a1', [(route.STAGE_EXIT_CABIN, 1), (route.STAGE_TO_DOOR, 3)])
+    assert task.handle(Event.STAGE_OK)[0].start_segment == 0
+
+
+def test_elevator_area_covers_room_and_cabin_including_waits() -> None:
+    """On oda ve kabin sureci (onay ve konum adimlari dahil) alan sayilir; Nav2 ve bos degil."""
+    task = ElevatorTask()
+    assert not task.is_in_elevator_area
+    task.start('a1', True)
+    assert not task.is_in_elevator_area
+    task.handle(Event.NAV_OK)
+    while task.is_active:
+        assert task.is_in_elevator_area
+        if task.is_stage_running:
+            task.handle(Event.STAGE_OK)
+        elif task.waiting_for:
+            task.handle(Event.CONFIRM)
+        else:
+            task.handle(Event.LOC_OK)
+    assert not task.is_in_elevator_area

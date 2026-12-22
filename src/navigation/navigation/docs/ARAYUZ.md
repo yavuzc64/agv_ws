@@ -34,6 +34,7 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | `/agv_manager/decisions` | agv_nav_msgs/Decision | agv_manager | transient_local, derinlik 50; mod, görev, grup, alan modu, kurtarma ve harita kararları (neden dahil), yalnız karar anında |
 | `/agv_manager/recovery_history` | agv_nav_msgs/RecoveryHistory | agv_manager | transient_local; son 3 kurtarma (neden, saat, harita, kat, konum); `~/.ros/agv_manager/recovery_history.json`'da kalıcı |
 | `/agv_manager/addresses` | agv_nav_msgs/AddressList | agv_manager | transient_local; etkin haritanın adres tablosu, `reload_map` sonrası yenilenir; okuyanlar `agv_console` ve `mobile_server` (tablet) |
+| `/agv_manager/all_addresses` | agv_nav_msgs/AddressList | agv_manager | transient_local; bütün katların adresleri (`terminal` alanıyla), `map_id`/`floor` etkin harita |
 | `/agv_collision_monitor/state` | agv_nav_msgs/MonitorState | monitör | her döngüde; `pivot_requested`: komut yerinde dönüş istiyor, pivot modu onaylanana kadar çıkış sıfır |
 | `/agv_collision_monitor/debug_polygon` | PolygonStamped | monitör | paylı gövde |
 | `/agv_local_planner/debug` | agv_nav_msgs/PlannerDebug | planlayıcı | durum, hızı belirleyen sınır |
@@ -78,6 +79,7 @@ Kol monitörü atlar: elle sürüşte yalnız operatör ve PLC korur.
 | `/agv_manager/recovery_test_mode` | std_srvs/SetBool | agv_manager | arayüz: açıkken takılma ve köşe kilidinde otomatik manevra yerine görev bekletilir; denemeler `recovery_trial_file`'a yazılır |
 | `/agv_manager/reload_map` | std_srvs/Trigger | agv_manager | operatör: yayınlanmış harita paketini yeniden okur; yalnız IDLE; özet değiştiyse navigasyon ve dolaşma grupları yeniden açılır |
 | `/agv_manager/set_map` | agv_nav_msgs/SetMap | agv_manager | operatör (konsol): başka harita paketine geçer (kat değişimi); görev, asansör görevi, kurtarma eylemi sürerken ve motor gücü kesikken reddedilir; navigasyon ve dolaşma yeniden açılır, kayıtlı poz verilmez, ilk poz `/initialpose` ile beklenir |
+| `/agv_manager/elevator` (`floor_arrival`) | agv_nav_msgs/ElevatorCommand | agv_manager | operatör (konsol): elle kat geçişi; robot kabindeyken (`cabin` noktasına 0,70 m) `target_floor` haritasına geçer, AMCL pozunu kabine göre dönüştürüp ilk poz olarak verir |
 | `/lifecycle_manager_navigation/manage_nodes` | nav2_msgs/ManageLifecycleNodes | lifecycle_manager | agv_manager (AMCL pozu gelince STARTUP, sonra RESUME) |
 | `/lifecycle_manager_*/is_active` | std_srvs/Trigger | lifecycle_manager | agv_manager (grup sağlığı) |
 

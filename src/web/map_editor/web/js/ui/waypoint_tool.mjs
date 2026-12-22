@@ -159,6 +159,9 @@ export class WaypointTool extends Tool {
 
   /** Ipucu. */
   hint() {
+    if (this.controller?.newType === 'elevator') {
+      return 'Asansör: kabin ortasına tıkla, basılı sürükleyerek A kapısından içeri bakan yönü ver. Kapı önü noktaları kendiliğinden kurulur.';
+    }
     return 'Tık: nokta ekle (basılı sürükle: yön). Noktayı sürükle: taşı. Ok ucunu sürükle: döndür (Shift: 15°). Sağ tık / Delete: sil.';
   }
 }

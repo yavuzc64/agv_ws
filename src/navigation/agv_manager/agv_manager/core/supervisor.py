@@ -195,6 +195,23 @@ class Supervisor:
                 group.consecutive_restarts = 0
                 self._start(group, now_s)
 
+    def rearm(self, name: str, now_s: float) -> None:
+        """Calisan grubu surecini kapatmadan yeniden acilis bekleyisine (STARTING) alir.
+
+        Surecin icindeki dugumler bilerek sifirlanirken (harita degisimi) saglik kurali
+        bozulur; STARTING suresince acilis payi (startup_grace_s) gecerlidir ve saglikli
+        olunca grup yeniden RUNNING olur.
+
+        Args:
+            name: Grup adi.
+            now_s: Tekduze saat [s].
+        """
+        group = self._groups[name]
+        if group.state is GroupState.RUNNING:
+            group.state = GroupState.STARTING
+            group.since_s = now_s
+            group.unhealthy_since_s = -1.0
+
     def set_command(self, name: str, command: List[str]) -> None:
         """Grubun komutunu degistirir; sonraki baslatmada gecerli olur.
 

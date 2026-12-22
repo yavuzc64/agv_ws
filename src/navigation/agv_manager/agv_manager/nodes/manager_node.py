@@ -27,7 +27,9 @@ from typing import Dict, List, Optional
 
 from action_msgs.msg import GoalStatus
 from agv_manager.core.background import BackgroundJob
+from agv_manager.core.building import load as load_building_model
 from agv_manager.core.detour import is_detour_acceptable, path_length_m, remaining_length_m
+from agv_manager.core.elevator_frame import plan_arrival
 from agv_manager.core.field_mode import (
     FieldInputs, FieldMode, FieldModeConfig, FieldModeController, is_in_any_polygon,
     PLC_COMMAND_NAMES)
@@ -55,13 +57,15 @@ from agv_manager.core.system_fsm import (
 from agv_manager.nodes.detour_client import DetourClient
 from agv_manager.nodes.elevator_client import ElevatorClient
 from agv_manager.nodes.leftover import find_conflicts
+from agv_manager.nodes.map_switch import MapSwitch
+from agv_manager.nodes.mission_client import MissionClient
 from agv_manager.nodes.operator_api import OperatorApi, REASON_NAMES
 from agv_manager.nodes.process_runner import SubprocessRunner
 from agv_manager.nodes.recovery_flow import RecoveryFlow
 from agv_nav_msgs.action import Recover
 from agv_nav_msgs.msg import (
     Address, AddressList, FieldMode as FieldModeMsg, ManagerState, MonitorState, MotionHealth)
-from agv_nav_msgs.srv import GoToAddress, SetMap, SetMonitorProfile
+from agv_nav_msgs.srv import ElevatorCommand, GoToAddress, SetMap, SetMonitorProfile
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav2_msgs.action import ComputePathToPose, FollowPath, NavigateToPose
@@ -152,6 +156,7 @@ class ManagerNode(Node):
         super().__init__('agv_manager')
         self._declare_parameters()
         self.bundle: Optional[MapBundle] = None
+        self._restore_last_map()
         self._load_bundle()
         self.runner = SubprocessRunner(
             lambda text: self.get_logger().error(text))
@@ -243,6 +248,7 @@ class ManagerNode(Node):
         self._apply_zones()
         # Operator haritayi degistirdi: kayitli poz verilmez, ilk poz arayuzden beklenir.
         self.is_pose_restore_blocked = False
+        self.arrival_pose: Optional[SavedPose] = None   # kat gecisinde verilecek ilk poz
         self.last_field_key: Optional[tuple] = None
         self.last_field_publish_s = float('-inf')
         self.goal: Optional[PoseStamped] = None
@@ -295,6 +301,7 @@ class ManagerNode(Node):
         self.operator = OperatorApi(self)
         self.recovery_flow = RecoveryFlow(self)
         self.elevator = ElevatorClient(self)
+        self.missions = MissionClient(self)
         self.last_mode: Optional[Mode] = None
         self.detour: Optional[DetourClient] = None
         self.detour_sequence = -1
@@ -363,6 +370,8 @@ class ManagerNode(Node):
         self._declare('elevator_controller_id', 'ElevatorApproach', 'Asansor profili')
         self._declare('elevator_goal_checker_id', 'precise_goal_checker',
                       'Asansor hedef denetleyici')
+        self._declare('elevator_nav_goal_checker_id', 'door_goal_checker',
+                      'Asansor gorevinde kapi disi ve asansor onune varis denetleyicisi')
         self._declare('blocked_timeout_s', 30.0, 'Monitor durdururken bekleme [s]')
         self._declare('max_retries', 3, 'Yeniden plan siniri')
         self._declare('retry_delay_s', 2.0, 'Yeniden plandan once bekleme [s]')
@@ -473,7 +482,7 @@ class ManagerNode(Node):
         self._declare('escape_min_distance_m', 0.25,
                       'Takilma noktasindan kurtulmus sayilan uzaklik [m]')
         self._declare('reverse_clearance_m', 0.6, 'Geri gidis icin arkada bos harita [m]')
-        self._declare('reverse_warning_s', 3.0, 'Geri gidisten once buzzer suresi [s]')
+        self._declare('reverse_warning_s', 2.0, 'Geri gidisten once buzzer suresi [s]')
         self._declare('keepout_mask_topic', '/keepout_filter_mask', 'Yasak bolge maskesi')
         self._declare('rock_lookahead_m', 1.0, 'R4 yonu icin yol ileri bakisi [m]')
         self._declare('rock_max_heading_offset', 0.6, 'R4 en buyuk yon duzeltmesi [rad]')
@@ -510,6 +519,10 @@ class ManagerNode(Node):
         self._declare('pose_file', '~/.ros/agv_manager/last_pose.json', 'Son AMCL pozu dosyasi')
         self._declare('pose_save_period_s', 2.0, 'Poz kayit araligi [s]')
         self._declare('map_id', 'deneme_4_temiz', 'Yayinlanmis harita paketinin kimligi')
+        self._declare('map_switch_mode', 'reset',
+                      'Harita degisimi: reset (surecler kalir, Nav2 sifirlanir) ya da restart')
+        self._declare('map_state_file', '~/.ros/agv_manager/last_map',
+                      'Son secilen harita; acilista map_id yerine gecer, bos = kapali')
         self._declare('maps_root', '~/agv_ws/maps/nav', 'Harita paketlerinin koku')
         self._declare('pose_restore_max_age_s', 864000.0, 'Kayitli pozun en fazla yasi [s]')
         self._declare('pose_restore_min_match', 0.2,
@@ -551,12 +564,16 @@ class ManagerNode(Node):
                       'Istege bagli yurutucunun hazir olmasi icin en uzun bekleme [s]')
         self._declare('elevator_linger_s', 5.0,
                       'Gorev bitince istege bagli yurutucu bu kadar sonra kapatilir [s]')
-        self._declare('elevator_settle_s', 1.0,
+        self._declare('elevator_settle_s', 0.3,
                       'Nav2 -> yurutucu devrinde robotun duruyor sayilmasi icin sure [s]')
         self._declare('elevator_still_linear_mps', 0.02, 'Duruyor sayilan dogrusal hiz [m/s]')
         self._declare('elevator_still_angular_rad_s', 0.05, 'Duruyor sayilan donus hizi [rad/s]')
         self._declare('elevator_profile_wait_s', 3.0,
                       'Monitorun RECOVERY profilini bildirmesi icin azami sure [s]')
+        self._declare('elevator_map_wait_s', 90.0,
+                      'Kat degisiminde harita ve ilk poz icin azami sure [s]')
+        self._declare('elevator_loc_settle_s', 1.0,
+                      'Cikistan sonra konum dogrulamadan once bekleme [s]')
         self._declare('elevator_plc_wait_s', 5.0,
                       'PLC pivot modu onayi icin azami sure; asilirsa uyarip devam eder [s]')
         self._declare('field_mode_enabled', True,
@@ -662,6 +679,7 @@ class ManagerNode(Node):
         self.create_service(SetMap, '~/set_map', self.on_set_map)
         self.create_service(GoToAddress, '~/go_to_address', self.on_go_to_address)
         self.address_pub = self.create_publisher(AddressList, '~/addresses', latched)
+        self.all_address_pub = self.create_publisher(AddressList, '~/all_addresses', latched)
         self.active_path_pub = self.create_publisher(Path, '~/active_path', latched)
         self.navigate_server = ActionServer(
             self, NavigateToPose, 'navigate_to_pose', execute_callback=self.execute_navigate,
@@ -671,6 +689,7 @@ class ManagerNode(Node):
         self.create_subscription(OccupancyGrid, self._value('map_topic'), self.on_map, map_qos)
         self.initial_pose_pub = self.create_publisher(
             PoseWithCovarianceStamped, self._value('initial_pose_topic'), 10)
+        self.map_switch = MapSwitch(self)
         self.wheel_odom_topic = self._value('motor_odom_topic')
         self.topic_subscriptions[self.wheel_odom_topic] = self.create_subscription(
             Odometry, self.wheel_odom_topic, self.on_wheel_odom, qos_profile_sensor_data)
@@ -760,6 +779,8 @@ class ManagerNode(Node):
         Args:
             message: AMCL pozu.
         """
+        if self.map_switch.is_busy:
+            return  # eski haritanin parcaciklari
         self.amcl_pose_seen = True
         if self._is_navigation_awake():
             self.is_pose_restore_blocked = False
@@ -861,7 +882,9 @@ class ManagerNode(Node):
             Cevap.
         """
         was_elevator = self.elevator.task.is_active
-        response.success = self.task.is_active or was_elevator
+        response.success = (self.task.is_active or was_elevator
+                            or self.missions.mission.is_active)
+        self.missions.cancel_from_operator()
         if was_elevator:
             self.elevator.cancel()
         elif response.success:
@@ -932,6 +955,9 @@ class ManagerNode(Node):
         """
         if self.elevator.task.is_active and not from_elevator:
             self.get_logger().warning('hedef reddedildi: asansor gorevi suruyor')
+            return False
+        if self.map_switch.is_busy:
+            self.get_logger().warning('hedef reddedildi: harita degisiyor')
             return False
         if self.system.mode in BLOCKING_MODES:
             self.get_logger().warning(f'hedef reddedildi: mod {self.system.mode.name}')
@@ -1596,6 +1622,33 @@ class ManagerNode(Node):
         """
         return {'map_id': self._value('map_id'), 'maps_root': self._value('maps_root')}
 
+    def _restore_last_map(self) -> None:
+        """Son canli gecilen haritayi geri yukler; paket artik yoksa map_id parametresi kalir."""
+        path = os.path.expanduser(self._value('map_state_file'))
+        if not path or not os.path.isfile(path):
+            return
+        try:
+            with open(path, encoding='utf-8') as handle:
+                map_id = handle.read().strip()
+            load_bundle(self._value('maps_root'), map_id)
+        except (BundleError, OSError, KeyError, TypeError, ValueError) as error:
+            self.get_logger().warning(f'son harita yuklenemedi: {error}')
+            return
+        self.set_parameters([Parameter('map_id', value=map_id)])
+        self.get_logger().info(f'son harita: {map_id}')
+
+    def _remember_map(self) -> None:
+        """Etkin harita kimligini sonraki acilis icin yazar."""
+        path = os.path.expanduser(self._value('map_state_file'))
+        if not path:
+            return
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8') as handle:
+                handle.write(self.bundle.map_id + '\n')
+        except OSError as error:
+            self.get_logger().warning(f'son harita yazilamadi: {error}')
+
     def _load_bundle(self) -> None:
         """Yayinlanmis harita paketini yukler; yuklenemezse bos tablolarla surer.
 
@@ -1619,13 +1672,23 @@ class ManagerNode(Node):
         return self.bundle.floor if self.bundle else '0'
 
     def _publish_addresses(self) -> None:
-        """Etkin haritanin adres tablosunu yayinlar."""
+        """Etkin haritanin ve butun katlarin adres tablosunu yayinlar."""
+        # Bina modeli yalniz burada (acilis ve harita degisimi) yeniden kurulur.
+        self.building = load_building_model(self._value('maps_root'))
+        for error in self.building.errors:
+            self.get_logger().error(f'bina ayari: {error}')
         message = AddressList()
         message.header.stamp = self.get_clock().now().to_msg()
         if self.bundle is not None:
             message.map_id, message.floor = self.bundle.map_id, self.bundle.floor
-            message.addresses = [self._address_message(item) for item in self.bundle.addresses]
+            # Terminal isareti building.yaml'dadir; etkin paket yayinli degilse yoktur.
+            known = self.building.floors.get(self.bundle.floor)
+            source = (known if known is not None and known.map_id == self.bundle.map_id
+                      else self.bundle)
+            message.addresses = [self._address_message(item) for item in source.addresses]
         self.address_pub.publish(message)
+        message.addresses = [self._address_message(item) for item in self.building.addresses()]
+        self.all_address_pub.publish(message)
 
     def _address_message(self, item) -> Address:
         """Adres kaydini mesaja cevirir.
@@ -1637,7 +1700,7 @@ class ManagerNode(Node):
             Mesaj.
         """
         message = Address(id=item.address_id, name=item.name, room=item.room,
-                          map_id=item.map_id, floor=item.floor)
+                          map_id=item.map_id, floor=item.floor, terminal=item.terminal)
         message.pose = self._address_pose(item)
         return message
 
@@ -1671,14 +1734,22 @@ class ManagerNode(Node):
         """
         address = find_address(self.bundle.addresses, request.address) if self.bundle else None
         if address is None:
-            response.message = f'adres bulunamadi: {request.address}'
+            other = self.building.find_address(request.address, self.floor)
+            if other is None:
+                response.message = f'adres bulunamadi: {request.address}'
+                return response
+            response.resolved_id = other.global_id
+            response.message = self.elevator.start_trip(other)
+            response.accepted = not response.message.startswith('reddedildi')
             return response
         response.resolved_id = address.global_id
         response.accepted = self.start_goal(
             self._address_pose(address), self._value('controller_id'),
             self._value('goal_checker_id'))
+        reason = ('harita degisiyor' if self.map_switch.is_busy
+                  else f'mod {self.system.mode.name}')
         response.message = ('hedef baslatildi' if response.accepted
-                            else f'hedef reddedildi: mod {self.system.mode.name}')
+                            else f'hedef reddedildi: {reason}')
         return response
 
     def on_reload_map(self, _: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
@@ -1693,10 +1764,11 @@ class ManagerNode(Node):
         Returns:
             Cevap.
         """
-        if self.system.mode is not Mode.IDLE or self.task.is_active:
+        if (self.system.mode is not Mode.IDLE or self.task.is_active
+                or self.map_switch.is_busy):
             response.message = f'harita yuklenemez: mod {self.system.mode.name}'
             return response
-        previous = self.map_key
+        previous, previous_bundle = self.map_key, self.bundle
         self._load_bundle()
         self._apply_zones()
         self._publish_addresses()
@@ -1706,14 +1778,15 @@ class ManagerNode(Node):
         elif self.map_key == previous:
             response.message = f'harita ayni ({self.map_key}); adres tablosu yenilendi'
         else:
-            self._restart_navigation_groups()
-            self.operator.decide('map', f'harita yuklendi: {self.map_key}')
-            response.message = f'harita yuklendi: {self.map_key}; navigasyon yeniden aciliyor'
+            # Robot yerinde duruyor: oturmus pozu yeni icerikte de ilk poz olur.
+            pose = self._amcl_pose() if self.is_localized else None
+            self._switch_bundle(self.bundle, pose, previous_bundle)
+            response.message = f'harita yuklendi: {self.map_key}'
         return response
 
     def on_set_map(self, request: SetMap.Request,
                    response: SetMap.Response) -> SetMap.Response:
-        """Baska bir harita paketine gecer ve navigasyonu onunla yeniden acar (kat degisimi).
+        """Baska bir harita paketine gecer (kat degisimi); ilk poz operatorden beklenir.
 
         Gorev, asansor gorevi ya da kurtarma eylemi surerken ve motor gucu kesikken reddedilir.
         BOOT, MANUAL ve HELP modlarinda kabul edilir: yanlis secilen harita, ilk poz
@@ -1735,20 +1808,106 @@ class ManagerNode(Node):
         except (BundleError, OSError, KeyError, TypeError, ValueError) as error:
             response.message = f'harita degistirilmedi: paket yuklenemedi: {error}'
             return response
-        self.set_parameters([Parameter('map_id', value=request.map_id)])
+        self._switch_bundle(bundle, None, self.bundle)
+        response.success = True
+        response.message = (f'harita {bundle.map_id} (kat {bundle.floor}) yukleniyor; '
+                            'ardindan 2D Pose Estimate ile ilk pozu verin')
+        return response
+
+    def _switch_bundle(self, bundle: MapBundle, pose: Optional[tuple],
+                       previous: Optional[MapBundle]) -> None:
+        """Yuklenmis pakete gecer: Nav2 aciksa sifirlayarak, degilse surecleri yeniden baslatarak.
+
+        Args:
+            bundle: Yeni harita paketi.
+            pose: Yeni haritada verilecek ilk poz (x, y, yaw); None ise operatorden beklenir.
+            previous: Navigasyonun su an yuklu paketi.
+        """
+        is_live = self.map_switch.can_switch(previous, bundle)
+        self.map_switch.cancel()
+        self.set_parameters([Parameter('map_id', value=bundle.map_id)])
         self.bundle = bundle
+        self.arrival_pose = (None if pose is None
+                             else SavedPose(bundle.map_yaml, *pose, time.time()))
         self._forget_map_state()
         self._apply_zones()
         self._publish_addresses()
         for name in self.supervisor.names:
             self.supervisor.set_command(name, expand_command(
                 self._value(f'{name}.command'), self._substitutions()))
-        self._restart_navigation_groups()
+        self._remember_map()
+        if is_live:
+            self.map_switch.start(bundle)
+        else:
+            self._restart_navigation_groups()
         self.operator.decide('map', f'harita degistirildi: {self.map_key}, kat {self.floor}')
-        response.success = True
-        response.message = (f'harita {bundle.map_id} (kat {bundle.floor}) yukleniyor; '
-                            'ardindan 2D Pose Estimate ile ilk pozu verin')
-        return response
+
+    def _amcl_pose(self) -> Optional[tuple]:
+        """Son AMCL pozunu (x, y, yaw) verir; yoksa None."""
+        if self.last_amcl_message is None:
+            return None
+        pose = self.last_amcl_message.pose.pose
+        return pose.position.x, pose.position.y, yaw_of(pose.orientation)
+
+    def on_floor_arrival(self, request: ElevatorCommand.Request) -> str:
+        """Elle kat gecisi: kabindeki robot icin hedef katin haritasina ve ilk pozuna gecer.
+
+        Args:
+            request: Asansor ve varilan kat.
+
+        Returns:
+            Cevap metni; 'reddedildi' ile baslarsa gecis yapilmamistir.
+        """
+        pose = self._amcl_pose()
+        try:
+            map_id, arrival = plan_arrival(self.building, self.floor, request.elevator_id,
+                                           request.target_floor, pose)
+        except ValueError as error:
+            return f'reddedildi: {error}'
+        refusal = self._set_map_refusal(map_id)
+        if refusal:
+            return f'reddedildi: {refusal}'
+        bundle = self.building.floors[request.target_floor]
+        self._switch_bundle(bundle, arrival, self.bundle)
+        return (f'kat {bundle.floor} haritasi yukleniyor; ilk poz hazir olunca verilecek '
+                f'(x={arrival[0]:.2f}, y={arrival[1]:.2f})')
+
+    def switch_floor(self, elevator_id: str, target_floor: str, pose: Optional[tuple]) -> str:
+        """Asansor gorevi icin hedef katin haritasina gecer (gorev suruyorken de calisir).
+
+        Args:
+            elevator_id: Binilen asansor.
+            target_floor: Inilen kat.
+            pose: Robotun kaynak kattaki AMCL pozu (x, y, yaw); None ya da kabindan uzaksa
+                kabin noktasi kullanilir.
+
+        Returns:
+            Hata metni; basariliysa bos.
+        """
+        if self.map_switch.is_busy:
+            return 'onceki harita degisimi suruyor'
+        try:
+            _, arrival = plan_arrival(self.building, self.floor, elevator_id, target_floor, pose)
+        except ValueError as error:
+            return str(error)
+        self._switch_bundle(self.building.floors[target_floor], arrival, self.bundle)
+        return ''
+
+    def measure_match(self) -> Optional[tuple]:
+        """Son taramanin AMCL pozundaki uyumunu verir.
+
+        Returns:
+            (uyum orani, poz haritada durulabilir mi); olculemiyorsa None.
+        """
+        measurement = self._measure_match()
+        if measurement is None:
+            return None
+        ratio, _, estimate = measurement
+        return ratio, self.matcher.can_stand_at(*estimate[:2])
+
+    def loc_min_match(self) -> float:
+        """Konum dogru sayilan en az uyum orani."""
+        return self._loc_min_match()
 
     def _set_map_refusal(self, map_id: str) -> str:
         """Haritanin su an degistirilememe nedenini verir.
@@ -1761,6 +1920,8 @@ class ManagerNode(Node):
         """
         if not map_id or os.path.basename(map_id) != map_id or map_id.startswith('.'):
             return f'gecersiz harita kimligi: {map_id!r}'
+        if self.map_switch.is_busy:
+            return 'onceki harita degisimi suruyor'
         if self.task.is_active or self.elevator.task.is_active or self.operator.is_busy:
             return 'gorev, asansor gorevi ya da kurtarma eylemi suruyor; once bitirin ya da iptal'
         if self.motor.is_lost:
@@ -1834,7 +1995,9 @@ class ManagerNode(Node):
                        or self.supervisor.state(localization_group) is GroupState.RUNNING)
         saved = None
         restorable, note = False, ''
-        if not self.amcl_pose_seen and self.is_pose_restore_blocked:
+        if not self.amcl_pose_seen and self.arrival_pose is not None:
+            saved, restorable = self.arrival_pose, True
+        elif not self.amcl_pose_seen and self.is_pose_restore_blocked:
             note = 'harita degisti: ilk pozu arayuzden verin'
         elif not self.amcl_pose_seen:
             saved = load_pose(self.pose_file, self.floor)
@@ -1859,6 +2022,8 @@ class ManagerNode(Node):
         elif action in (StartupAction.STARTUP, StartupAction.RESUME):
             command = (ManageLifecycleNodes.Request.STARTUP if action is StartupAction.STARTUP
                        else ManageLifecycleNodes.Request.RESUME)
+            # Yeni haritada poz oturdu; kat gecisi pozu bir daha verilmez.
+            self.arrival_pose = None
             self.get_logger().info(f'navigasyon yoneticisi: {action.name}')
             self.manage_client.call_async(ManageLifecycleNodes.Request(command=command)) \
                 .add_done_callback(self._on_manage_result)
@@ -1948,11 +2113,53 @@ class ManagerNode(Node):
         self._publish_initial_pose(saved.x_m, saved.y_m, saved.yaw_rad,
                                    self._value('pose_restore_xy_std'),
                                    self._value('pose_restore_yaw_std'))
+        if saved is self.arrival_pose:
+            self.get_logger().info(
+                f'harita degisimi: ilk poz verildi (x={saved.x_m:.2f}, y={saved.y_m:.2f})')
+            return
         age_s = time.time() - saved.stamp_s
         self.get_logger().warning(
             f'kayitli poz geri yuklendi (x={saved.x_m:.2f}, y={saved.y_m:.2f}, '
             f'yaw={math.degrees(saved.yaw_rad):.0f} derece, {age_s:.0f} s once); '
             "RViz'de dogrulayin")
+
+    def relocalize_near(self, x_m: float, y_m: float, yaw_rad: float) -> Optional[float]:
+        """Beklenen poz cevresinde taramayi haritaya oturtur ve bulunan pozu AMCL'ye verir.
+
+        Kabinden cikista kullanilir: kabinde AMCL bozulur, robotun asansor onunde oldugu
+        bilinir. Robot kabine bakiyor da olabilir (geri cikis), ters yon de aranir; belirgin
+        ustun degilse beklenen yon secilir.
+
+        Args:
+            x_m: Beklenen x [m] (map).
+            y_m: Beklenen y [m] (map).
+            yaw_rad: Beklenen yon [rad] (map).
+
+        Returns:
+            Bulunan pozun uyum orani; harita ya da tarama yoksa None.
+        """
+        if self.matcher is None or self.last_scan is None:
+            return None
+        scan = self.last_scan
+        points = scan_points_in_base(scan.ranges, scan.angle_min, scan.angle_increment,
+                                     scan.range_min, scan.range_max, self.lidar_mount)
+        window = SearchWindow(xy_range_m=0.8, yaw_range_rad=math.radians(40.0))
+        best = search_best_pose(self.matcher, points, x_m, y_m, yaw_rad, window)
+        reverse = search_best_pose(self.matcher, points, x_m, y_m, yaw_rad + math.pi, window)
+        if reverse.ratio > best.ratio + 0.10:
+            best = reverse
+        self.get_logger().info(
+            f'kabin sonrasi poz aramasi: uyum %{best.ratio * 100:.0f} '
+            f'(x={best.x_m:.2f}, y={best.y_m:.2f}, yaw={math.degrees(best.yaw_rad):.0f})')
+        if best.ratio >= self._value('verify_min_match'):
+            self._publish_initial_pose(best.x_m, best.y_m, best.yaw_rad,
+                                       self._value('pose_restore_xy_std'),
+                                       self._value('pose_restore_yaw_std'))
+        else:
+            # Arama tutmazsa AMCL kabindeki bozuk pozda kalmaz: beklenen poz genis payla verilir.
+            self._publish_initial_pose(x_m, y_m, yaw_rad, self._value('pose_restore_xy_std'),
+                                       self._value('pose_restore_yaw_std'))
+        return best.ratio
 
     def _publish_initial_pose(self, x_m: float, y_m: float, yaw_rad: float, xy_std_m: float,
                               yaw_std_rad: float) -> None:
@@ -2222,7 +2429,7 @@ class ManagerNode(Node):
         Python'da 40 Hz tarama cozmek surekli CPU harcar; diger zamanlarda abonelik kapalidir.
         """
         is_needed = (not self.amcl_pose_seen or self.loc_check is not None
-                     or self.recovery_flow.needs_scan)
+                     or self.recovery_flow.needs_scan or self.elevator.needs_scan)
         if is_needed and self.scan_subscription is None:
             self.scan_subscription = self.create_subscription(
                 LaserScan, self._value('scan_topic'), self.on_scan, qos_profile_sensor_data)
@@ -2318,9 +2525,11 @@ class ManagerNode(Node):
         for message in self.supervisor.tick(now_s, health):
             self.get_logger().warning(message)
             self.operator.decide('group', message)
+        self.map_switch.tick(now_s)
         self._step_navigation_startup(now_s)
         self._feed_task_events(now_s)
         self.elevator.step(now_s)
+        self.missions.step(now_s)
         mode = self.system.update(SystemInputs(
             all_groups_running=self.supervisor.all_running,
             any_group_failed=self.supervisor.any_failed,
@@ -2355,7 +2564,8 @@ class ManagerNode(Node):
         decision = self.field.step(now_s, FieldInputs(
             plc_state=self.plc_field_state,
             pivot_requested=self.pivot_requested,
-            force_pivot=self.elevator.force_pivot,
+            force_pivot=(self.elevator.force_pivot
+                         or self.elevator.task.is_in_elevator_area),
             wants_wide=wants_wide,
             linear_speed_mps=abs(self.wheel_twist[0]),
             is_navigating=(mode in (Mode.NAVIGATING, Mode.RECOVERING, Mode.ELEVATOR)
@@ -2615,7 +2825,8 @@ class ManagerNode(Node):
         state.group_names = self.supervisor.names
         state.group_states = [int(self.supervisor.state(name)) for name in self.supervisor.names]
         state.group_restarts = [self.supervisor.restarts(name) for name in self.supervisor.names]
-        state.message = (self.system.help_reason or self.motor.message or self.startup.message
+        state.message = (self.system.help_reason or self.motor.message or self.map_switch.message
+                         or self.startup.message
                          or self.task.message)
         if self.was_stuck:
             state.message += f' [motion_health sinifi {self.stuck_class}]'
@@ -2625,6 +2836,7 @@ class ManagerNode(Node):
         state.task_held = self.task.is_held
         state.recovery_test_mode = self.task.config.hold_on_stuck
         self._fill_elevator_state(state)
+        self.missions.fill_state(state)
         self.state_pub.publish(state)
 
     def _fill_elevator_state(self, state: ManagerState) -> None:
@@ -2640,6 +2852,8 @@ class ManagerNode(Node):
         state.elevator_stage = max(0, task.current_stage)
         state.elevator_step = task.step_name
         state.elevator_waiting_for = task.waiting_for
+        state.elevator_target_floor = self.elevator.target_floor
+        state.elevator_exit_door = self.elevator.exit_door
         state.elevator_clearance_m = float(self.elevator.clearance_m)
         if task.is_elevator_mode:
             state.task_state = (ManagerState.TASK_ELEVATOR_WAIT if task.waiting_for

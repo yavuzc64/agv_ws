@@ -1,35 +1,107 @@
 # Asansor yurutucusu (agv_manager/nodes/elevator_executor.py, DECISION_LOG K27). Nav2'yi, monitor
 # profilini ve PLC alan modunu yonetmez; bunlari agv_manager yapar. Noktalar harita paketinden
 # (elevators.yaml) manager uzerinden gelir, burada poz yoktur.
+# Hizlar 2026-12-15 kullanici karariyla 1.5 kat artirildi (geri cekilme ve donus hizlari ayni).
 # "TAHMIN" degerler olcume dayanmaz, sahada ayarlanir. Hizlar K26 sahasindan (2026-12-02).
 agv_elevator:
   ros__parameters:
-    door_speed_mps: 0.12             # [m/s] kullanici 2026-12-02: yavas ve tam ortalayarak; x0.5 > 0.05 pivot esigi
-    door_retry_speed_mps: 0.12       # [m/s] TAHMIN
-    route_speed_mps: 0.15            # [m/s] TAHMIN; oda ici ara rota
-    cabin_speed_mps: 0.15            # [m/s] TAHMIN; kabinden cikis
-    cabin_enter_speed_mps: 0.30      # [m/s] kullanici 2026-12-02: asansor kapisindan binis 2 kat
+    door_speed_mps: 0.4            # [m/s] kullanici 2026-12-02: yavas ve tam ortalayarak; x0.5 > 0.05 pivot esigi
+    door_retry_speed_mps: 0.3       # [m/s] TAHMIN
+    route_speed_mps: 0.4            # [m/s] TAHMIN; oda ici ara rota
+    cabin_speed_mps: 0.8            # [m/s] TAHMIN; kabinden cikis
+    cabin_enter_speed_mps: 1.0      # [m/s] kullanici 2026-12-02: asansor kapisindan binis 2 kat
     cabin_slow_clearance_m: 0.80     # [m] TAHMIN; onde bundan az kalinca yavaslar (PLC 30 cm'de motor keser); 0 kapatir
-    cabin_slow_speed_mps: 0.15       # [m/s]
-    retreat_speed_mps: 0.10          # [m/s] gecit cikis kurtarmasi ile ayni; arka lidar kor, arka bos olmali
+    cabin_slow_speed_mps: 0.225       # [m/s]
+    retreat_speed_mps: 0.4          # [m/s] gecit cikis kurtarmasi ile ayni; arka lidar kor, arka bos olmali
     door_max_attempts: 3             # oda kapisi gecisi takilirsa geri cekilip yeniden dener (kullanici: yavas manevralarla kurtar)
     gate_auto_retries: 3             # kullanici 2026-12-02: takilinca onay istemeden yeniden dene; kabine giris haric
-    gate_retry_wait_s: 1.0           # [s] TAHMIN
+    gate_retry_wait_s: 0.5           # [s] kullanici 2026-12-22: bekleme olmasin (2.0 idi)
     exit_heading_min_distance_m: 1.0  # [m] kabin cikisinda hedef bundan yakinsa dogrudan hedefe bakilir
     room_fallback_m: 10.0            # [m] oda parcasi (oda kapisi cikisi dahil): sinir disi lidar yerine harita dogrusu
     cabin_exit_fallback_m: 0.8       # [m] TAHMIN; kabinden cikista yalniz hedefe bu kadar kala (asansor kapisi gecildikten sonra)
     axis_tol_m: 0.15                 # [m] eksen kontrolunde azami yanal sapma; kapi payi her yanda ~5 cm (K26)
-    pivot_max_rad_s: 0.3             # [rad/s]
-    pivot_min_rad_s: 0.1             # [rad/s]
-    pivot_tolerance_rad: 0.08        # [rad]
+    pivot_max_rad_s: 0.5             # [rad/s]
+    pivot_min_rad_s: 0.2             # [rad/s]
+    pivot_tolerance_rad: 0.1        # [rad]
     pivot_timeout_s: 40.0            # [s]
+    front_turn_after_arrive_rad: 3.14159  # [rad] asansor onune varinca sirt kabine donulur; 0 kapatir
     # Kabinde donmeden once merkezden bu yaricapta lidar noktasi olmamali. Govde 0.60x0.60 (kullanici),
     # yarim kose uzakligi 0.424 m. Lidar yalniz onu gorur, arka kor.
     pivot_radius_m: 0.35             # [m] kullanici 2026-12-02. UYARI: 0.60x0.60 govde kosesi 0.424 m supurur; bu deger kose temasini onlemez
     lidar_x_m: 0.25                  # [m] description/config/robot.yaml lidar.x ile ayni
     pivot_self_half_m: 0.30          # [m] govde 0.60x0.60; lidar kendi govdesini gorur (saha 2026-12-02: 0.185 m)
     pivot_nearest_rank: 3            # tek aykiri nokta donusu engellemesin
-    start_delay_s: 2.0               # [s] kullanici 2026-12-02: onaydan sonra hareketten once bekleme
+    # Kabinden cikis lidarla (kabin haritada bilinmiyor, AMCL yonu guvenilmez). Hepsi TAHMIN.
+    exit_lidar_enabled: true         # false: eski AMCL yonlu cikis
+    exit_open_range_m: 1.5           # [m] TAHMIN; bu kadar uzak isin kapi acikligi
+    exit_min_open_deg: 15.0          # [derece] TAHMIN; bundan dar aciklik kapi degil
+    exit_max_bearing_deg: 100.0      # [derece] TAHMIN
+    exit_k_bearing: 1.0              # [1/s] TAHMIN
+    exit_k_lateral: 2.0              # [rad/s per m] TAHMIN; yanal PD, P
+    exit_kd_lateral: 4.0             # [rad/s per m/s] TAHMIN; yanal PD, D (0.225 m/s'de sonum ~0.8)
+    exit_side_window_back_m: 0.3      # [m]
+    exit_side_window_front_m: 0.8     # [m]
+    exit_side_max_m: 1.0             # [m]
+    exit_side_rank: 3
+    exit_min_drive_m: 0.3            # [m]
+    exit_drive_max_m: 2.5            # [m] TAHMIN; sonra GatePass
+    exit_clear_hold_s: 0.5           # [s]
+    hold_tries_before_push: 0        # oda icinde engel beklemesi (block_wait_s) bu kadar dolunca onu engel yok sayilip denenir; 0 = hic beklemeden hemen dene (kullanici 2026-12-22)
+    exit_blocked_wait_s: 120.0       # [s] kapinin onu kapaliyken donmeden bekleme
+    exit_drive_timeout_s: 40.0       # [s]
+    stall_time_s: 3.0                # [s]
+    stall_progress_m: 0.03           # [m]
+    # Kabine girmeden once lidarla kapi ortalama. Hepsi TAHMIN.
+    door_align_enabled: false        # 2026-12-16: kabartili zeminde donunce caster takildi
+    door_align_tol_m: 0.03           # [m]
+    door_align_angle_deg: 25.0       # [derece]
+    door_align_speed_mps: 0.10       # [m/s]
+    door_align_min_width_m: 0.66     # [m] govde 0.60
+    door_align_max_shift_m: 0.25     # [m]
+    door_align_front_margin_m: 0.10  # [m]
+    door_align_near_m: 0.4           # [m]
+    door_align_far_m: 1.8            # [m]
+    # Carpma korumasi (lidar, govde seridi; ileri GatePass ve kabin cikisi). Hareket kesilmez,
+    # bosluga gore yavaslanir; guard_stop_m'de durulup engelin kalkmasi beklenir. Hepsi TAHMIN.
+    # Dar gecit (kapi, kasa): yan bosluk azsa butun asansor hareketleri yavaslar; acikta hizlar ayni.
+    narrow_lookahead_m: 0.4          # [m] TAHMIN
+    narrow_side_margin_m: 0.08       # [m] TAHMIN; govde yaninda bundan az bosluk dar sayilir
+    narrow_speed_mps: 0.15           # [m/s] TAHMIN
+    door_axis_max_offset_m: 0.20     # [m] TAHMIN; oda kapisinda hat kapinin gercek ekseni (GatePass abort_shift 0.25 altinda)
+    guard_half_width_m: 0.28         # [m] TAHMIN; govde 0.60, lidar gurultusu payi: 0.30 iken dar kapida kasa
+                                     # kosesi serit kenarinda titredi (saha 2026-12-21); yanlar PD ile ortalanir
+    guard_core_half_width_m: 0.20    # [m] TAHMIN; bu orta seritteki engel durdurur, kenardaki (0.20-0.28)
+                                     # yalniz en dusuk hiza indirir: dar kapida kasa dur-kalk yaptiriyordu
+    exit_wall_stop_m: 0.40           # [m] TAHMIN; cikista karsi duvara bu kadar kalinca asama biter
+    cabin_overshoot_m: 0.30          # [m] TAHMIN; kabin noktasi otesine dip duvar aranarak gidilebilir
+    back_out_min_cabin_m: 0.70       # [m] TAHMIN; kabinden cikista kabin noktasina bundan uzak ve kabine bakan robot
+                                     # kapi hattindadir: icine surulmez, asansor onune duz geri cekilir (0.10 m/s)
+    guard_contact_half_width_m: 0.29 # [m] TAHMIN; govde yarim eni 0.30
+    guard_contact_stop_m: 0.04       # [m] TAHMIN; kose bir seye bu kadar yaklasirsa durulur
+    # Yan temasta kurtulma: duz geri, burnu engelden cevir, ilerle. Arka kor;
+    # geri gidis az once gecilen yoldur.
+    escape_back_m: 0.12              # [m] TAHMIN; gecide henuz girilmediyse (on kose)
+    escape_turn_rad: 0.15            # [rad] TAHMIN
+    escape_inside_back_m: 0.25       # [m] TAHMIN; govde yani surtuyorsa
+    escape_inside_turn_rad: 0.07     # [rad] TAHMIN; iceride cok donulurse arka kose savrulur
+    guard_rub_half_width_m: 0.31     # [m] TAHMIN; govde yaninda bundan yakin sey surtme sayilir
+    escape_speed_mps: 0.08           # [m/s] TAHMIN
+    escape_max_count: 3              # segment basina; sonra durup beklenir
+    guard_stop_m: 0.10               # [m] govde on kenari ile engel arasi
+    guard_speed_gain: 1.0            # [1/s] hiz tavani = kazanc x (bosluk - guard_stop_m)
+    guard_min_speed_mps: 0.05        # [m/s] durmadan onceki en dusuk hiz
+    guard_resume_margin_m: 0.10      # [m] bosluk bu kadar acilinca kendiliginden devam
+    guard_resume_side_margin_m: 0.02 # [m] devam karari icin serit her yana bu kadar genis (kenar titremesi)
+    guard_resume_hold_s: 0.5         # [s] bosluk bu kadar kesintisiz kalinca devam
+    block_wait_s: 15.0               # [s] engel kalkmazsa asama durur (onay bekler)
+    # Kabine giriste on dilimde stop_clearance_m kalinca ondeki yuzey dip duvar mi? Duvarsa
+    # varilir, degilse (insan, esya) beklenir. Saha 2026-12-21 kabin dip duvari: duz 0.59-0.60 m,
+    # aci 3-6 derece, sapma 0.4-0.8 cm; sahte iki bacak 0.37 m / 1.2 cm.
+    wall_min_length_m: 0.45          # [m] TAHMIN; serit 0.60, iki bacak ~0.37
+    wall_max_rms_m: 0.015            # [m] TAHMIN
+    wall_max_angle_deg: 30.0         # [derece] TAHMIN; daha egik yuzey yan duvar sayilir
+    wall_depth_band_m: 0.40          # [m] en yakin noktadan geriye alinan derinlik
+    start_delay_s: 2.0               # [s] kullanici 2026-12-02: onaydan sonra (ENTER/EXIT_CABIN) hareketten once bekleme; onaysiz asamalarda (TO_FRONT, TO_DOOR) yok
     bag_enabled: true                # her asama (yalniz yurutucu surerken) icin ayri ros2 bag
     bag_dir: "~/agv_ws/test_logs/elevator_bags"
     bag_ready_wait_s: 5.0            # [s] kayit acilmadan hareket baslamaz; en fazla bu kadar ek bekleme
@@ -37,12 +109,12 @@ agv_elevator:
     pivot_max_bearing_deg: 118.0     # [derece] otesi govde kenari: hayalet nokta (saha 2026-12-02)
     room_arrive_tol_m: 0.10          # [m] oda ici parca ve kabin cikisi: bu yakinlikta (gecildiyse axis_tol_m) varildi sayilir
     segment_timeout_s: 200.0         # [s] agv_recovery gate_timeout (150 s) ustunde
-    stop_clearance_m: 0.40           # [m] kullanici; govdenin on kenari ile duvar arasi (kabin girisi)
+    stop_clearance_m: 0.25           # [m] kullanici 2026-12-21; govdenin on kenari ile duvar arasi (kabin girisi)
     front_half_angle_deg: 15.0       # [derece] TAHMIN; on dilim
     front_nearest_rank: 3            # tek aykiri nokta olcumu bozmasin (gate_nearest_rank ile ayni)
     # robot.yaml: govde boyu 0.60 (on kenar base_link'ten 0.30, iCarry modeli, olculmedi), lidar x 0.25.
     lidar_to_front_edge_m: 0.05      # [m]
     scan_timeout_s: 0.3              # [s]
     control_rate_hz: 20.0            # [Hz]
-    relay_max_linear_mps: 0.30       # [m/s] twist_mux gate girdisine giden komutun tavani
+    relay_max_linear_mps: 0.45       # [m/s] twist_mux gate girdisine giden komutun tavani
     relay_max_angular_rad_s: 0.30    # [rad/s]

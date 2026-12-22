@@ -128,9 +128,9 @@ agv_recovery:
     # Monitor komutu sabit yay varsayar; yavasken ayni donme hizi keskin yay olur ve yan kasaya carpacak
     # gorunur (saha 2026-12-02). Donme hizi <= egrilik x ileri hiz; 0.25 1/m = 4 m yaricap.
     gate_max_curvature: 0.25       # [1/m] TAHMIN
-    gate_shift_kp: 3.0             # [rad/m] yanal hata -> yon farki
+    gate_shift_kp: 1.5             # [rad/m] yanal hata -> yon farki; 3.0: kapi kapaninca eksenden 12 derece sapti (2026-12-21)
     gate_shift_kd: 0.5             # [rad/(m/s)]
-    gate_max_heading_offset: 0.3   # [rad] yanal duzeltmenin ekledigi en buyuk aci
+    gate_max_heading_offset: 0.1   # [rad] yanal duzeltmenin ekledigi en buyuk aci; 0.3 idi
     # [m] 3 cm hatada hiz yariya iner (saha 2026-12-02, onceki 0.07); bu hatada hiz asgariye iner
     gate_slow_shift: 0.03
     # Hiz asgari bu oranin altina inmez; gate_speed ile carpimi monitorun pivot_linear_threshold'u
@@ -139,7 +139,7 @@ agv_recovery:
     gate_min_speed_fraction: 0.5
     gate_window_back: 0.3          # [m] yan duvar penceresi, robotun arkasi
     gate_window_front: 0.8         # [m] yan duvar penceresi, robotun onu
-    gate_window_side: 1.0          # [m]
+    gate_window_side: 0.8          # [m] 1.0 iken uzak nesne duvar sayilip oda kapisinda iptal ediliyordu (2026-12-21)
     gate_min_points: 4             # bir taraf icin en az nokta
     gate_nearest_rank: 3           # tarafin mesafesi: en yakin 3. nokta (tek aykiri nokta bozmaz)
     gate_blend_time: 0.4           # [s] lidar <-> yol takibi gecisi

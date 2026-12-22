@@ -1,0 +1,9 @@
+# Coklu teslimat gorevi (/agv_manager/mission). Sunucu: agv_manager (grup B5'te baglanir).
+# start: duraklarla gorevi baslatir; confirm: duraktaki teslim onayi; cancel: gorevi birakir;
+# go_terminal: kalan duraklari birakip terminale doner.
+
+string command    # start, confirm, cancel, go_terminal
+string[] stops    # start icin <map_id>/<adres>
+---
+bool accepted
+string message

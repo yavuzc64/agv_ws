@@ -118,7 +118,7 @@ export function hitTestWaypoint(document, project, screenX, screenY, radiusPx) {
   return best;
 }
 
-/** Noktanin asansor bilgisi {elevator, role, order}; asansor noktasi degilse null. */
+/** Noktanin asansor bilgisi {elevator, role, order, door}; asansor noktasi degilse null. */
 export function elevatorInfo(waypoint) {
   const properties = waypoint.properties ?? {};
   if (typeof properties.elevator !== 'string' || properties.elevator === '') {
@@ -129,19 +129,22 @@ export function elevatorInfo(waypoint) {
     elevator: properties.elevator,
     role: properties.role in ELEVATOR_ROLES ? properties.role : '',
     order: Number.isInteger(order) && order > 0 ? order : null,
+    door: properties.door === 'b' && properties.role !== 'cabin' ? 'b' : 'a',
   };
 }
 
 /**
  * Noktanin asansor ozelliklerini yerinde yazar; baska ozelliklere dokunmaz. Asansor kimligi bos
- * ise uc anahtar da silinir; order yalniz route gorevinde tutulur. Asansor noktasi 'via' turundedir
- * (hedef olursa adres listesine karisirdi).
+ * ise asansor anahtarlari silinir; order yalniz route gorevinde, door yalniz B kapisinda ve kabin
+ * disinda tutulur (yoksa A). Asansor noktasi 'via' turundedir (hedef olursa adres listesine
+ * karisirdi).
  */
-export function setElevatorInfo(waypoint, { elevator, role, order }) {
+export function setElevatorInfo(waypoint, { elevator, role, order, door }) {
   const properties = { ...(waypoint.properties ?? {}) };
   delete properties.elevator;
   delete properties.role;
   delete properties.order;
+  delete properties.door;
   const id = (elevator ?? '').trim();
   if (id) {
     properties.elevator = id;
@@ -151,25 +154,44 @@ export function setElevatorInfo(waypoint, { elevator, role, order }) {
     if (role === 'route' && Number.isInteger(order) && order > 0) {
       properties.order = order;
     }
+    if (door === 'b' && role !== 'cabin') {
+      properties.door = 'b';
+    }
     waypoint.type = 'via';
   }
   waypoint.properties = properties;
 }
 
-/** Asansorlerin kimligine gore sirali noktalari: {kimlik: [nokta, ...]} (rota sirasiyla). */
+/**
+ * Asansorlerin sirali noktalari, kapi basina bir zincir: {kimlik veya "kimlik:b": [nokta, ...]}.
+ * Rota sirasiyla; kabin noktasi her kapinin zincirinin sonundadir.
+ */
 export function elevatorChains(document) {
   const rank = { door_out: 0, door_in: 1, route: 2, front: 3, cabin: 4 };
   const chains = {};
+  const cabins = {};
   for (const waypoint of document.waypoints) {
     const info = elevatorInfo(waypoint);
-    if (info && info.role) {
-      (chains[info.elevator] ??= []).push({ waypoint, info });
+    if (!info || !info.role) {
+      continue;
+    }
+    if (info.role === 'cabin') {
+      (cabins[info.elevator] ??= []).push({ waypoint, info });
+    } else {
+      const key = info.door === 'b' ? `${info.elevator}:b` : info.elevator;
+      (chains[key] ??= []).push({ waypoint, info });
     }
   }
-  for (const [id, items] of Object.entries(chains)) {
+  for (const [elevator, items] of Object.entries(cabins)) {
+    const keys = Object.keys(chains).filter((key) => key === elevator || key === `${elevator}:b`);
+    for (const key of keys.length ? keys : [elevator]) {
+      (chains[key] ??= []).push(...items);
+    }
+  }
+  for (const [key, items] of Object.entries(chains)) {
     items.sort((a, b) => rank[a.info.role] - rank[b.info.role]
       || (a.info.order ?? 0) - (b.info.order ?? 0));
-    chains[id] = items.map((item) => item.waypoint);
+    chains[key] = items.map((item) => item.waypoint);
   }
   return chains;
 }

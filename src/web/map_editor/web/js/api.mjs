@@ -82,3 +82,11 @@ export const getAlignments = () => request('GET', '/api/alignments');
 
 /** Hizalama kaydeder: transform [x, y, yaw] b -> a (metre, rad). */
 export const saveAlignment = (payload) => request('POST', '/api/alignments', payload);
+
+/** Haritanin bina katini kaydeder. */
+export const setFloor = (mapId, floor) =>
+  request('POST', `/api/maps/${encodeURIComponent(mapId)}/floor`, { floor });
+
+/** Etkin revizyonu katinin navigasyon paketi olarak yayinlar. */
+export const publishMap = (mapId) =>
+  request('POST', `/api/maps/${encodeURIComponent(mapId)}/publish`, {});

@@ -7,3 +7,4 @@ string room                  # oda numarasi (tablet girisi); yoksa bos
 string map_id                # adresin ait oldugu harita
 string floor                 # adresin ait oldugu kat
 geometry_msgs/PoseStamped pose   # map cercevesinde varis pozu
+bool terminal                # gorev sonunda donulebilecek nokta

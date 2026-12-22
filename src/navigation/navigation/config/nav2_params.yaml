@@ -176,7 +176,7 @@ controller_server:
     min_y_velocity_threshold: 0.5
     min_theta_velocity_threshold: 0.001
     progress_checker_plugins: ["progress_checker"]
-    goal_checker_plugins: ["general_goal_checker", "precise_goal_checker"]
+    goal_checker_plugins: ["general_goal_checker", "precise_goal_checker", "door_goal_checker"]
     # Ayni eklenti sinifi iki profille yuklenir (config/local_planner.yaml). agv_manager FollowPath
     # hedefinde controller_id ve goal_checker_id ile secer: normal surus FollowPath +
     # general_goal_checker, asansore giris ElevatorApproach + precise_goal_checker.
@@ -197,6 +197,13 @@ controller_server:
       stateful: true
       xy_goal_tolerance: 0.05            # [m] TAHMIN; asansor kabinine yerlesme, sahada ayarlanir
       yaw_goal_tolerance: 0.05           # [rad] TAHMIN; tasarim 4.6: pivot tasmasi 0.02 rad'in ustunde
+    # Asansor gorevinde oda kapisi disina (door_out) ya da asansor onune (front) Nav2 ile varis. 0.15
+    # m'lik genel tolerans kapiya ~0.8 m kala yanal hatayi duzeltilemez birakiyordu (saha 2026-12-21).
+    door_goal_checker:
+      plugin: "nav2_controller::SimpleGoalChecker"
+      stateful: true
+      xy_goal_tolerance: 0.08            # [m] TAHMIN
+      yaw_goal_tolerance: 0.2            # [rad] TAHMIN; yurutucu kapi eksenine kendisi doner
 
 # Costmap filtre maske sunuculari: yaml_filename harita paketinden (keepout.yaml, speed.yaml; launch'ta map_id)
 # gelir; maske verilmezse sunucu acilmaz ve filtre costmap'ten cikarilir. Maske haritayla ayni

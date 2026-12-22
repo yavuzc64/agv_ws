@@ -62,3 +62,32 @@ Konum kontrolünde poz duvarın içinde, dibinde (25 cm) ya da haritanın boş a
 Gövde merkezi yasak bölgeye 38 cm'den yakınsa planlayıcı yol üretemez: manager en yakın çıkış noktasına (duvara girmeyen) düz bir parça ekler ve planı oradan alır. Bunu yalnız yasak bölge tetikler; canlı engel denetimi çarpışma izleyicide kalır.
 
 Takılmada beklenmeden kurtarma merdiveni çalışır; kurtulma haritada takılma noktasından uzaklaşınca kabul edilir. Hedefe varışta tarama uyumu %60 altındaysa konum yeniden aranır. Buzzer yalnız geri gidişten önce 3 s çalar. Ayrıntı: `docs/CustomNav/KURTARMA_MERDIVENI.md`.
+
+## Kurtarma testi ve kayıtlar
+Konsolda "Kurtarma" paneli: görevi beklet ya da "takılınca beklet", manevrayı tetikle, "Devam et".
+Ölçümler `~/.ros/agv_manager/recovery_trials.jsonl`; sürüş sırasında hareket sağlığı kaydı
+`~/.ros/agv_manager/health/health_<zaman>.csv`.
+
+```
+Takılma davranışları (manager.yaml; sahada denenmedi, deneme: docs/Faz1Saha.md):
+  pivot_slip_*          yerinde dönüşte teker patinajı algısı
+  turn_strike_*         sert dönüş, konum onayı (uyum eşiği), düz hamle; olmazsa R4
+  goal_check_enabled    duvar dibi ve yasak bölge hedefi reddedilir
+  recovery_reset_distance_m  ilerleyince kurtarma sayaçları sıfırlanır
+```
+
+## Modüller
+
+```
+YAPI (agv_manager/)
+  core/  supervisor (gruplar), nav_task_fsm (görev), system_fsm (mod), motor_power (e-stop),
+         scan_match (tarama uyumu ve yerel arama), nav_startup,
+         health_gate (takılma), recovery_check (takılma noktası, doğrulama, arka boşluk),
+         keepout_exit (yasak bölgeden düz çıkış),
+         background (arka plan araması), pose_store (son poz). ROS'suz.
+         Çok kat (K31; henüz düğüme bağlı değil): building, elevator_network, elevator_frame,
+         elevator_zone, mission.
+  nodes/ manager_node (ROS arayüzleri), recovery_flow (kurtarma ve varış denetimi), process_runner (SIGINT, SIGTERM, SIGKILL),
+         process_guard (manager ölünce kalan süreçleri kapatır),
+         leftover (çakışan süreç varken açılışı reddeder)
+```

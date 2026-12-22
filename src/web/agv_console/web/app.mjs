@@ -82,6 +82,7 @@ async function fetchStatic() {
   const info = await (await fetch('/api/static')).json();
   if (info.error) { toast(info.error); return; }
   state.info = info;
+  if (info.building && info.building.error) toast(`✖ ${info.building.error}`);
   state.layers = {
     map: await loadLayer('map', mapColor),
     keepout: info.layers.keepout ? await loadLayer('keepout', maskColor([255, 123, 114])) : null,
@@ -233,13 +234,49 @@ function pointerWorld(event) {
   return toWorld((event.clientX - box.left) * (canvas.width / box.width), (event.clientY - box.top) * (canvas.height / box.height));
 }
 
+// Dokunmatik: tek parmak kaydirir (ya da secili aracla poz/hedef verir), iki parmak yakinlastirir.
+// Ikinci parmak degince bekleyen poz/hedef isaretlemesi gonderilmeden birakilir.
+const touches = new Map();
+let pinch = null;
+function canvasPoint(x, y) {
+  const box = canvas.getBoundingClientRect();
+  return [(x - box.left) * (canvas.width / box.width), (y - box.top) * (canvas.height / box.height)];
+}
+function pinchFrame() {
+  const [a, b] = [...touches.values()];
+  return { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mid: canvasPoint((a.x + b.x) / 2, (a.y + b.y) / 2) };
+}
+function startPan(x, y) {
+  state.drag = { tool: 'pan', x: 0, y: 0, yaw: 0, px: x, py: y, cx: state.view.cx, cy: state.view.cy };
+}
+
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
   canvas.setPointerCapture(event.pointerId);
+  if (event.pointerType === 'touch') {
+    touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (touches.size >= 2) {
+      const frame = pinchFrame();
+      pinch = { dist: frame.dist, scale: state.view.scale, world: toWorld(...frame.mid) };
+      state.drag = null; state.dirty = true;
+      return;
+    }
+  }
   const [x, y] = pointerWorld(event);
   state.drag = { tool: state.tool, x, y, yaw: 0, px: event.clientX, py: event.clientY, cx: state.view.cx, cy: state.view.cy };
 });
 canvas.addEventListener('pointermove', (event) => {
+  if (touches.has(event.pointerId)) touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (pinch && touches.size >= 2) {
+    const frame = pinchFrame();
+    const scale = Math.min(2000, Math.max(0.5, pinch.scale * frame.dist / pinch.dist));
+    state.view.scale = scale;
+    // Parmaklarin ortasindaki dunya noktasi parmaklarin altinda kalir (iki parmakla kaydirma da olur).
+    state.view.cx = pinch.world[0] - (frame.mid[0] - canvas.width / 2) / scale;
+    state.view.cy = pinch.world[1] - (canvas.height / 2 - frame.mid[1]) / scale;
+    state.dirty = true;
+    return;
+  }
   const [mx, my] = pointerWorld(event);
   $('coords').textContent = `${mx.toFixed(2)}, ${my.toFixed(2)} m`;
   const drag = state.drag;
@@ -252,8 +289,20 @@ canvas.addEventListener('pointermove', (event) => {
   }
   state.dirty = true;
 });
+function endTouch(event) {
+  touches.delete(event.pointerId);
+  if (!pinch) return false;
+  if (touches.size < 2) {
+    pinch = null;
+    const [rest] = [...touches.values()];
+    if (rest) startPan(rest.x, rest.y); else state.drag = null;
+  }
+  return true;
+}
+canvas.addEventListener('pointercancel', (event) => { endTouch(event); state.drag = null; state.dirty = true; });
 canvas.addEventListener('pointerup', async (event) => {
   if (event.button !== 0) return;
+  if (endTouch(event)) return;
   const drag = state.drag;
   state.drag = null; state.dirty = true;
   if (!drag || drag.tool === 'pan') return;
@@ -379,8 +428,22 @@ function toast(text) {
 function fillAddresses() {
   const select = $('address');
   const placeholder = Object.assign(document.createElement('option'), { value: '', textContent: 'Adres seç…' });
-  select.replaceChildren(placeholder, ...state.info.addresses.map((item) =>
-    Object.assign(document.createElement('option'), { value: item.id, textContent: item.room ? `${item.name} (${item.room})` : item.name })));
+  const option = (item, prefix) => Object.assign(document.createElement('option'), {
+    value: prefix + item.id,
+    textContent: `${item.name}${item.room ? ` (${item.room})` : ''}${item.terminal ? ' · terminal' : ''}`,
+  });
+  // Baska kattaki adres de secilebilir; manager asansorle gider (start_trip).
+  const floors = (state.info.building && state.info.building.floors) || [];
+  const here = floors.find((entry) => entry.map_id === state.info.map_id);
+  const groups = floors.length ? floors : [{ floor: state.info.floor, map_id: state.info.map_id, addresses: state.info.addresses }];
+  const shown = here || !floors.length ? groups : [{ floor: state.info.floor, map_id: state.info.map_id, addresses: state.info.addresses }, ...groups];
+  select.replaceChildren(placeholder, ...shown.map((entry) => {
+    const current = entry.map_id === state.info.map_id;
+    const group = document.createElement('optgroup');
+    group.label = `Kat ${entry.floor}${current ? ' (buradasınız)' : ''}`;
+    group.append(...entry.addresses.map((item) => option(item, current ? '' : `${entry.map_id}/`)));
+    return group;
+  }));
 }
 
 function el(tag, className, text) {

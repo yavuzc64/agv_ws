@@ -73,7 +73,10 @@ select, input, textarea {
   min-width: 0;
 }
 select:focus, input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.topbar select { min-width: 150px; max-width: 280px; }
+.topbar select { min-width: 0; width: 11em; max-width: 280px; flex-shrink: 1; }
+.topbar .field { min-width: 0; flex-shrink: 1; }
+.btn-icon { display: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.topbar .btn { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
 .btn {
   font: inherit;
@@ -581,3 +584,43 @@ body[data-panel="transform"] .panel-head { background: var(--accent); color: var
 .compare-group { display: grid; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--border); }
 .compare-group h3 { margin: 0; font-size: 12px; color: var(--text-muted); }
 .compare-group p { margin: 0; font-size: 12px; }
+
+/* Kat alani ve kat dugmeleri */
+.floor-input { width: 4.5em; }
+.floor-bar { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); z-index: 5; display: flex; flex-direction: column-reverse; gap: 6px; }
+.floor-bar[hidden] { display: none; }
+.floor-chip { min-width: 56px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: 600 12px var(--font); cursor: pointer; }
+.floor-chip.published { border-color: var(--success); }
+.floor-chip.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+
+@media (max-width: 1800px) { .topbar .brand span { display: none; } .topbar .field:not(.floor-field) > span { display: none; } .topbar { gap: 8px; } .topbar .btn { padding-left: 10px; padding-right: 10px; } .topbar select { max-width: 9.5em; } .mode-btn { padding-left: 8px; padding-right: 8px; } }
+
+.wp-group-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); background: var(--surface-2); border-radius: 5px; cursor: pointer; list-style: none; }
+.wp-elev-form { display: grid; gap: 4px; padding: 6px 0; }
+.wp-elev-form p { margin: 0 0 4px; font-size: 12px; }
+
+/* Ust bar daralinca: once duzenleme kipi ve ikincil dugmeler, sonra kayit dugmeleri simgeye iner. */
+@media (max-width: 1600px) {
+  .mode-btn .btn-label, .topbar #profile-btn .btn-label, .topbar #new-map-btn .btn-label, .topbar #import-btn .btn-label { display: none; }
+  .topbar #profile-btn .btn-icon, .topbar #new-map-btn .btn-icon, .topbar #import-btn .btn-icon { display: block; }
+  .topbar select { width: 9em; }
+}
+@media (max-width: 1250px) {
+  .topbar .btn .btn-label { display: none; }
+  .topbar .btn .btn-icon { display: block; }
+  .topbar select { width: 7em; }
+  .topbar { gap: 6px; padding: 0 8px; overflow-x: auto; }
+}
+
+/* Bolge kipinde arac neyse yalniz onun bolumu: bolge araclari bolgeleri, nokta araci noktalari gosterir. */
+body[data-zone-tool="points"] #zones-section { display: none; }
+body[data-zone-tool="zones"] #waypoints-section { display: none; }
+.wp-filter { display: grid; grid-template-columns: 1fr auto; gap: 4px; margin: 4px 0; }
+.wp-filter input, .wp-filter select { font-size: 12px; padding: 4px 6px; }
+.layer-row.wp-child { margin-left: 14px; border-left: 1px solid var(--border); border-radius: 0 5px 5px 0; grid-template-columns: 12px 1fr auto; }
+.layer-row.wp-root { grid-template-columns: 12px 1fr auto; }
+.layer-row .wp-tag { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.wp-group-head { grid-template-columns: none; }
+.wp-elev-details summary { cursor: pointer; font-size: 12px; color: var(--text-muted); margin: 6px 0; }
+.wp-elev-details[open] summary { margin-bottom: 4px; }
+.wp-elev-form[hidden], .wp-filter[hidden] { display: none; }

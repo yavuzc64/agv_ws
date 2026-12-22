@@ -8,6 +8,9 @@
  */
 
 import {
+  buildElevatorPoints, DEFAULT_DEPTH_M, DEFAULT_FRONT_DISTANCE_M, ELEVATOR_KINDS, isBuiltElevatorPoint,
+} from '../elevator_build.mjs';
+import {
   cloneWaypoints, createWaypoint, ELEVATOR_ROLES, elevatorChains, elevatorInfo, findWaypoint,
   isValidWaypointId, makeWaypointId, normalizeAngle, setElevatorInfo, setWaypointPose,
   WAYPOINT_TYPES, waypointPose,
@@ -25,6 +28,16 @@ function elevatorNumber(elevatorId) {
 
 /** Kimlikten oge bulur. */
 const $ = (id) => document.getElementById(id);
+
+/** Noktanin grup adi (yoksa asansor noktasi "Asansör N" grubundadir); grupsuz ise ''. */
+function groupOf(waypoint) {
+  const group = waypoint.properties?.group;
+  if (typeof group === 'string' && group !== '') {
+    return group;
+  }
+  const info = elevatorInfo(waypoint);
+  return info ? `Asansör ${elevatorNumber(info.elevator) || info.elevator}` : '';
+}
 
 /** Nokta isaretinin yaricapi [ekran pikseli]. */
 export const MARKER_RADIUS_PX = 8;
@@ -47,6 +60,11 @@ export class WaypointController {
     this.toast = toast;
     this.selectedId = null;
     this.newType = 'goal';
+    this.collapsed = new Set();
+    this.initElevatorForm();
+    for (const id of ['wp-filter', 'wp-filter-type']) {
+      $(id).addEventListener('input', () => this.render());
+    }
     for (const button of document.querySelectorAll('#wp-type-picker button')) {
       button.addEventListener('click', () => {
         this.newType = button.dataset.type;
@@ -54,7 +72,7 @@ export class WaypointController {
       });
     }
     for (const id of ['wp-id', 'wp-name', 'wp-type', 'wp-x', 'wp-y', 'wp-yaw', 'wp-elev', 'wp-role',
-      'wp-order']) {
+      'wp-order', 'wp-door', 'wp-group']) {
       $(id).addEventListener('change', () => this.applyEditor());
     }
     $('wp-delete').addEventListener('click', () => this.remove(this.selectedId));
@@ -110,11 +128,67 @@ export class WaypointController {
 
   /** Yeni nokta ekler ve secer; x, y metre, yaw radyan. */
   add({ x, y, yaw }) {
+    if (this.newType === 'elevator') {
+      this.addElevator({ x, y, yaw });
+      return;
+    }
     const id = makeWaypointId(this.document, this.newType);
     this.change((document) => document.waypoints.push(
       createWaypoint({ id, type: this.newType, x, y, yaw })), { tool: 'waypoint-add', id },
     { oldId: id, id });
     this.select(id);
+  }
+
+
+  /** Asansor formunun secenekleri ve varsayilanlari. */
+  initElevatorForm() {
+    $('el-kind').replaceChildren(...Object.entries(ELEVATOR_KINDS).map(
+      ([value, kind]) => h('option', { value, text: kind.label })));
+    $('el-depth').value = String(DEFAULT_DEPTH_M);
+    $('el-front').value = String(DEFAULT_FRONT_DISTANCE_M);
+    $('el-number').value = '';
+  }
+
+  /** Asansor formundaki degerleri okur; gecersizse uyarir ve null verir. */
+  readElevatorForm() {
+    const number = Number($('el-number').value);
+    const depth = Number($('el-depth').value);
+    const frontDistance = Number($('el-front').value);
+    if ($('el-number').value.trim() === '') {
+      this.toast('Önce asansör numarasını yazın (kendiliğinden numara verilmez).', 'warning');
+      return null;
+    }
+    if (!Number.isInteger(number) || number < 1 || !(depth > 0.5) || !(frontDistance > 0.2)) {
+      this.toast('Asansör no tam sayı, derinlik 0,5 m üstü, ön mesafe 0,2 m üstü olmalı.', 'warning');
+      return null;
+    }
+    return { number, kind: $('el-kind').value, depth, frontDistance };
+  }
+
+  /**
+   * Kabin ortasindan asansorun noktalarini kurar. Ayni numarali asansorun onceki kabin ve on
+   * noktalari degisir (oda noktalari kalir); tek geri alinabilir islemdir.
+   */
+  addElevator(cabin) {
+    const params = this.readElevatorForm();
+    if (!params) {
+      return;
+    }
+    const existing = this.document.waypoints.filter(
+      (waypoint) => isBuiltElevatorPoint(waypoint, params.number));
+    if (existing.length > 0 && !window.confirm(
+      `Asansör ${params.number} için ${existing.length} kabin/ön noktası zaten var; değiştirilsin mi?`)) {
+      return;
+    }
+    const points = buildElevatorPoints({ ...params, cabin });
+    this.change((document) => {
+      document.waypoints = document.waypoints.filter(
+        (waypoint) => !isBuiltElevatorPoint(waypoint, params.number));
+      document.waypoints.push(...points);
+    }, { tool: 'elevator-build', id: points[0].id }, null);
+    $('el-number').value = '';
+    this.select(points[0].id);
+    this.toast(`Asansör ${params.number}: ${points.length} nokta kuruldu.`, 'info');
   }
 
   /** Noktanin konumunu ve yonunu degistirir. */
@@ -166,6 +240,13 @@ export class WaypointController {
       target.type = $('wp-type').value;
       setWaypointPose(target, { x, y, yaw: normalizeAngle((yawDeg * Math.PI) / 180) });
       setElevatorInfo(target, elevator);
+      const group = $('wp-group').value.trim();
+      target.properties = { ...target.properties };
+      if (group) {
+        target.properties.group = group;
+      } else {
+        delete target.properties.group;
+      }
     }, { tool: 'waypoint-edit', id: oldId }, { oldId, id });
     this.selectedId = id;
     this.render();
@@ -179,7 +260,7 @@ export class WaypointController {
   readElevator() {
     const role = $('wp-role').value;
     if (!role) {
-      return { elevator: '', role: '', order: null };
+      return { elevator: '', role: '', order: null, door: 'a' };
     }
     const number = $('wp-elev').value === '' ? (this.lastElevatorNumber ?? 1)
       : Number($('wp-elev').value);
@@ -188,10 +269,12 @@ export class WaypointController {
       return null;
     }
     const elevator = `${ELEVATOR_ID_PREFIX}${number}`;
+    const door = role === 'cabin' ? 'a' : $('wp-door').value;
     const others = this.document.waypoints
       .filter((waypoint) => waypoint.id !== this.selectedId)
       .map((waypoint) => elevatorInfo(waypoint))
-      .filter((info) => info && info.elevator === elevator);
+      .filter((info) => info && info.elevator === elevator
+        && (role === 'cabin' ? info.role === 'cabin' : info.door === door));
     if (role !== 'route' && others.some((info) => info.role === role)) {
       this.toast(`Asansör ${number} için "${ELEVATOR_ROLES[role]}" zaten var; her görevden `
         + 'yalnız bir nokta olabilir (Ara rota hariç).', 'warning');
@@ -212,7 +295,7 @@ export class WaypointController {
       }
     }
     this.lastElevatorNumber = number;
-    return { elevator, role, order };
+    return { elevator, role, order, door };
   }
 
   /** Liste ve secili nokta duzenleyicisini cizer. */
@@ -221,8 +304,10 @@ export class WaypointController {
     for (const button of document.querySelectorAll('#wp-type-picker button')) {
       button.classList.toggle('active', button.dataset.type === this.newType);
     }
-    $('wp-list').replaceChildren(...waypoints.map((waypoint) => this.row(waypoint)));
+    $('el-form').hidden = this.newType !== 'elevator';
+    $('wp-list').replaceChildren(...this.groupedRows(waypoints));
     $('wp-empty').hidden = waypoints.length > 0;
+    $('wp-filter').parentElement.hidden = waypoints.length === 0;
     const selected = this.selected();
     $('wp-editor').hidden = !selected;
     if (!selected) {
@@ -238,46 +323,96 @@ export class WaypointController {
     Object.assign(fields, {
       'wp-elev': info ? elevatorNumber(info.elevator) : '', 'wp-role': info ? info.role : '',
       'wp-order': info && info.order ? String(info.order) : '',
+      'wp-door': info ? info.door : 'a',
+      'wp-group': groupOf(selected),
     });
     for (const [id, value] of Object.entries(fields)) {
       if (document.activeElement !== $(id)) {
         $(id).value = value;
       }
     }
+    if (info) {
+      $('wp-elev-details').open = true;
+    }
     if (info && elevatorNumber(info.elevator) !== '') {
       this.lastElevatorNumber = Number(elevatorNumber(info.elevator));
     }
     $('wp-order').disabled = $('wp-role').value !== 'route';
+    $('wp-door').disabled = ['', 'cabin'].includes($('wp-role').value);
     $('wp-elev').disabled = !$('wp-role').value;
   }
 
-  /** Liste satiri: tur rengi, ad (yoksa kimlik), koordinat; tiklayinca secer ve gorunume getirir. */
-  row(waypoint) {
+  /** Noktanin suzgece uyup uymadigi (ad, kimlik, grup metni ve tur). */
+  matchesFilter(waypoint) {
+    const text = $('wp-filter').value.trim().toLowerCase();
+    const type = $('wp-filter-type').value;
+    if (type === 'elevator' ? !elevatorInfo(waypoint) : (type !== '' && waypoint.type !== type)) {
+      return false;
+    }
+    if (text === '') {
+      return true;
+    }
+    const haystack = `${waypoint.name} ${waypoint.id} ${groupOf(waypoint)}`.toLowerCase();
+    return haystack.includes(text);
+  }
+
+  /**
+   * Liste satirlari, agac olarak: grupsuz noktalar kok satirdir; her grup bir ust satirdir ve
+   * noktalari alt satirlardir (ust satira tiklayinca katlanir). Suzgec varsa uyan noktalar
+   * gosterilir ve gruplar acik tutulur.
+   */
+  groupedRows(waypoints) {
+    const filtering = $('wp-filter').value.trim() !== '' || $('wp-filter-type').value !== '';
+    const groups = new Map();
+    for (const waypoint of waypoints.filter((item) => this.matchesFilter(item))) {
+      const name = groupOf(waypoint);
+      if (!groups.has(name)) {
+        groups.set(name, []);
+      }
+      groups.get(name).push(waypoint);
+    }
+    const rows = (groups.get('') ?? []).map((waypoint) => this.row(waypoint, false));
+    for (const [name, items] of groups) {
+      if (name === '') {
+        continue;
+      }
+      const folded = !filtering && this.collapsed.has(name);
+      rows.push(h('li', {
+        className: 'layer-row wp-group-head', title: 'Grubu aç / kapat',
+        onClick: () => {
+          if (folded) {
+            this.collapsed.delete(name);
+          } else {
+            this.collapsed.add(name);
+          }
+          this.render();
+        },
+      }, h('span', { text: folded ? '▸' : '▾' }), h('span', { className: 'layer-name', text: name }),
+      h('span', { className: 'count', text: String(items.length) })));
+      if (!folded) {
+        rows.push(...items.map((waypoint) => this.row(waypoint, true)));
+      }
+    }
+    return rows;
+  }
+
+  /** Liste satiri: tur rengi, ad (yoksa kimlik) ve gorev etiketi; koordinat gosterilmez. */
+  row(waypoint, child) {
     const pose = waypointPose(waypoint);
     const dot = h('span', { className: 'dot' });
     dot.style.background = WAYPOINT_TYPES[waypoint.type].color;
-    const row = h('li', {
-      className: `layer-row${waypoint.id === this.selectedId ? ' active' : ''}`,
-      title: `${waypoint.id} · ${WAYPOINT_TYPES[waypoint.type].label}`,
+    const info = elevatorInfo(waypoint);
+    const tag = info ? `${ELEVATOR_ROLES[info.role] || ''}${info.door === 'b' ? ' (B)' : ''}`.trim()
+      : WAYPOINT_TYPES[waypoint.type].label;
+    return h('li', {
+      className: `layer-row ${child ? 'wp-child' : 'wp-root'}${waypoint.id === this.selectedId ? ' active' : ''}`,
+      title: `${waypoint.id} · ${WAYPOINT_TYPES[waypoint.type].label} · x ${pose.x.toFixed(2)}, y ${pose.y.toFixed(2)}`,
       onClick: () => {
         this.select(waypoint.id);
         this.editor.centerOnWorld(pose.x, pose.y);
       },
-    }, dot, h('span', { className: 'layer-name', text: this.rowLabel(waypoint) }),
-    h('span', { className: 'count', text: `${pose.x.toFixed(1)}, ${pose.y.toFixed(1)}` }));
-    return row;
-  }
-
-  /** Liste etiketi: ad (yoksa kimlik) ve asansor noktasiysa asansor, gorev, sira. */
-  rowLabel(waypoint) {
-    const label = waypoint.name || waypoint.id;
-    const info = elevatorInfo(waypoint);
-    if (!info) {
-      return label;
-    }
-    const order = info.order ? ` ${info.order}` : '';
-    const number = elevatorNumber(info.elevator) || info.elevator;
-    return `${label} · Asansör ${number}: ${ELEVATOR_ROLES[info.role] || '?'}${order}`;
+    }, dot, h('span', { className: 'layer-name', text: waypoint.name || waypoint.id }),
+    h('span', { className: 'wp-tag', text: tag }));
   }
 
   /** Asansor noktalarini rota sirasiyla ince kesikli cizgiyle birlestirir. */
@@ -337,7 +472,7 @@ export class WaypointController {
         waypoint.name || waypoint.id, waypoint.id === this.selectedId);
     }
     if (override && override.id === null) {
-      this.drawMarker(ctx, this.newType, override.pose, '', true);
+      this.drawMarker(ctx, this.newType === 'elevator' ? 'via' : this.newType, override.pose, '', true);
     }
     return true;
   }

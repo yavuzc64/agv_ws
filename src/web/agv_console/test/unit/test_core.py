@@ -16,12 +16,15 @@
 
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
+from agv_console.core import building_view as building_view_module
 from agv_console.core.state_view import (
     downsample, pose_uncertainty, quaternion_from_yaw, TaskHistory, yaw_from_quaternion)
 from agv_console.core.system_stats import (
     cpu_percent, memory_percent, parse_cpu_times, SystemStats)
 import pytest
+import yaml
 
 STAT = 'cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 1 1 1 1 1 0 0 0 0 0\n'
 MEMINFO = 'MemTotal:        8000000 kB\nMemFree:  100 kB\nMemAvailable:    2000000 kB\n'
@@ -88,3 +91,21 @@ def test_task_history_records_done_failed_and_cancelled() -> None:
     entries = history.entries()
     assert [entry['result'] for entry in entries] == ['CANCELLED', 'FAILED', 'DONE']
     assert entries[2]['goal'] == [2.0, 3.0] and entries[2]['duration_s'] == 10.0
+
+
+def test_building_view_lists_floors_and_elevator_stops(tmp_path, monkeypatch) -> None:
+    """Kat adresleri terminal isaretiyle, asansorler oncelik sirasiyla ve katlariyla verilir."""
+    (tmp_path / 'building.yaml').write_text(yaml.safe_dump({
+        'floors': {'2': {'map_id': 'ust', 'terminals': []},
+                   '-1': {'map_id': 'alt', 'terminals': ['Sarj']}},
+        'elevators': {'b': {'priority': 5}}}))
+    address = SimpleNamespace(address_id='s1', name='Sarj', room='')
+    lifts = [SimpleNamespace(elevator_id=key, landings={'a': None}) for key in ('a', 'b')]
+    monkeypatch.setattr(building_view_module, 'load_bundle', lambda root, map_id: SimpleNamespace(
+        map_id=map_id, addresses=[address], elevators=lifts))
+    view = building_view_module.building_view(str(tmp_path))
+    assert [entry['floor'] for entry in view['floors']] == ['-1', '2']
+    assert view['floors'][0]['addresses'][0]['terminal'] is True
+    assert view['floors'][1]['addresses'][0]['terminal'] is False
+    assert [item['id'] for item in view['elevators']] == ['b', 'a']
+    assert [stop['floor'] for stop in view['elevators'][0]['stops']] == ['-1', '2']

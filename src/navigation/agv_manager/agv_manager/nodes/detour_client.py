@@ -68,6 +68,18 @@ class DetourClient:
         """Planlayici dugumu ayakta mi (lifecycle servisi hazir)."""
         return self._get_state.service_is_ready()
 
+    def reset(self) -> None:
+        """Devre disi planlayiciyi temizler; sonraki istek onu yeni haritayla kurar."""
+        if self.is_busy or not self.is_available:
+            return
+
+        def on_state(future) -> None:
+            if (future.result() is not None
+                    and future.result().current_state.id == State.PRIMARY_STATE_INACTIVE):
+                self._change_state.call_async(ChangeState.Request(
+                    transition=Transition(id=Transition.TRANSITION_CLEANUP)))
+        self._get_state.call_async(GetState.Request()).add_done_callback(on_state)
+
     def request(self, goal, now_s: float) -> bool:
         """Hedefe dolasma yolu istegini baslatir.
 

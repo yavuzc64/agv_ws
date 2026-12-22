@@ -18,8 +18,9 @@ import math
 from pathlib import Path
 
 from navigation.core.map_bundle import (
-    _blocked_point, _corridor_warnings, _Grid, BundleError, find_address, load_bundle, merge_masks,
-    publish_bundle, read_pgm, write_pgm, yaw_from_pose)
+    _blocked_point, _corridor_warnings, _Grid, BundleError, find_address, load_building,
+    load_building_config, load_bundle, load_catalog, merge_masks, publish_bundle, read_pgm,
+    write_pgm, yaw_from_pose)
 import pytest
 import yaml
 
@@ -137,12 +138,14 @@ def test_publish_and_load_full_bundle(tmp_path: Path) -> None:
     assert gate.end_a[:2] == (0.0, 0.0) and gate.end_b[:2] == (1.0, 0.0)
 
 
-def test_bundle_without_mask_roles_has_no_filters(tmp_path: Path) -> None:
-    """Rolu olan maske katmani yoksa keepout ve hiz yollari bos kalir."""
+def test_bundle_without_mask_roles_gets_empty_masks(tmp_path: Path) -> None:
+    """Maske katmani yoksa harita boyutunda bos maskeler yazilir (filtreler hep acik)."""
     editor = make_editor_map(tmp_path, [], [], {})
     publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
     bundle = load_bundle(str(tmp_path / 'nav'), 'kat0')
-    assert bundle.keepout_yaml == '' and bundle.speed_yaml == ''
+    width, height, _ = read_pgm(Path(bundle.directory) / 'map.pgm')
+    for path in (bundle.keepout_yaml, bundle.speed_yaml):
+        assert read_pgm(Path(path).with_suffix('.pgm'))[2] == b'\xff' * width * height
     assert bundle.addresses == [] and bundle.gates == []
 
 
@@ -157,7 +160,8 @@ def test_republish_replaces_bundle_and_changes_sha(tmp_path: Path) -> None:
     assert first.bundle_sha != second.bundle_sha
     addresses = load_bundle(str(tmp_path / 'nav'), 'kat0').addresses
     assert [a.address_id for a in addresses] == ['oda_1']
-    assert sorted(path.name for path in (tmp_path / 'nav').iterdir()) == ['kat0']
+    assert sorted(path.name for path in (tmp_path / 'nav').iterdir()) == [
+        'building.yaml', 'kat0']
 
 
 @pytest.mark.parametrize('waypoints', [
@@ -283,7 +287,8 @@ def test_old_role_property_alone_is_not_published(tmp_path: Path) -> None:
     editor = make_editor_map(tmp_path, layers, [], {})
     result = publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
     assert len(result.warnings) == 1
-    assert load_bundle(str(tmp_path / 'nav'), 'kat0').keepout_yaml == ''
+    bundle = load_bundle(str(tmp_path / 'nav'), 'kat0')
+    assert set(read_pgm(Path(bundle.keepout_yaml).with_suffix('.pgm'))[2]) == {255}
 
 
 def _elevator_points(room: bool = True, **overrides) -> list:
@@ -387,3 +392,121 @@ def test_elevator_corridor_warning(tmp_path: Path) -> None:
     free = _Grid(WIDTH, HEIGHT, bytes([FREE]) * (WIDTH * HEIGHT), 0.05, (0.0, 0.0), 0, 0.65)
     assert _blocked_point(free, (0.0, 0.1, 0.0), (0.2, 0.1, 0.0), 0.35) is None
     assert _corridor_warnings('a1', [(0.0, 0.1, 0.0), (0.2, 0.1, 0.0)], grid)
+
+
+def _through_points(front_b_y: float = 6.4) -> list:
+    """Kabini A (alt) ve B (ust) kapili, on odasiz asansor noktalari."""
+    def point(name, role, y, yaw, **extra):
+        return _waypoint(name, 'via', _pose(1.0, y, yaw), dict(elevator='a2', role=role, **extra))
+
+    up = math.pi / 2
+    return [point('fa', 'front', 4.0, up), point('c', 'cabin', 5.2, up),
+            point('fb', 'front', front_b_y, -up, door='b')]
+
+
+def test_elevator_with_two_doors(tmp_path: Path) -> None:
+    """Iki kapili asansorde her kapi kendi front noktasini tasir, kabin tektir."""
+    editor = make_editor_map(tmp_path, [], _through_points(), {})
+    result = publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
+    elevator = load_bundle(str(tmp_path / 'nav'), 'kat0').elevators[0]
+    assert sorted(elevator.landings) == ['a', 'b'] and elevator.primary_door == 'a'
+    assert elevator.landings['b'].front[:2] == (1.0, 6.4)
+    assert not any('iceri bakmali' in warning for warning in result.warnings)
+
+
+def test_elevator_with_only_door_b(tmp_path: Path) -> None:
+    """Bu katta yalniz B kapisi aciliyorsa birincil kapi b'dir."""
+    points = [point for point in _through_points() if point['id'] != 'fa']
+    editor = make_editor_map(tmp_path, [], points, {})
+    publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
+    elevator = load_bundle(str(tmp_path / 'nav'), 'kat0').elevators[0]
+    assert elevator.primary_door == 'b' and elevator.front[:2] == (1.0, 6.4)
+
+
+def test_unknown_door_raises(tmp_path: Path) -> None:
+    """Kapi yalniz a ya da b olabilir."""
+    points = _through_points()
+    points[0]['properties']['door'] = 'c'
+    editor = make_editor_map(tmp_path, [], points, {})
+    with pytest.raises(BundleError):
+        publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
+
+
+def test_old_elevator_record_loads_as_door_a(tmp_path: Path) -> None:
+    """Tek kapili eski elevators.yaml kaydi kapi a olarak okunur."""
+    editor = make_editor_map(tmp_path, [], _elevator_points(), {})
+    publish_bundle(editor, 'kat0', '0', tmp_path / 'nav')
+    path = tmp_path / 'nav' / 'kat0' / 'elevators.yaml'
+    record = yaml.safe_load(path.read_text())['elevators'][0]
+    old = {'id': 'a1', 'name': 'a1', 'cabin': record['cabin'], **record['landings']['a']}
+    path.write_text(yaml.safe_dump({'elevators': [old]}))
+    elevator = load_bundle(str(tmp_path / 'nav'), 'kat0', verify=False).elevators[0]
+    assert list(elevator.landings) == ['a'] and elevator.door_out[:2] == (3.0, 0.0)
+
+
+def test_building_keeps_one_package_per_floor(tmp_path: Path) -> None:
+    """Yayin katin etkin paketini degistirir; paket baska kata tasinirsa eski kaydi silinir."""
+    editor = make_editor_map(tmp_path, [], [], {})
+    root = tmp_path / 'nav'
+    publish_bundle(editor, 'kat0', '0', root)
+    publish_bundle(editor, 'kat1', '1', root)
+    publish_bundle(editor, 'yeni', '0', root)
+    assert load_building(root) == {'0': 'yeni', '1': 'kat1'}
+    publish_bundle(editor, 'yeni', '2', root)
+    assert load_building(root) == {'1': 'kat1', '2': 'yeni'}
+
+
+def test_publish_keeps_hand_written_settings(tmp_path: Path) -> None:
+    """Yayin elle yazilan ayarlari korur; olmayan terminal adi uyari verir."""
+    editor = make_editor_map(tmp_path, [], [_waypoint('sarj', 'goal', _pose(0, 0, 0))], {})
+    root = tmp_path / 'nav'
+    root.mkdir()
+    (root / 'building.yaml').write_text(yaml.safe_dump({
+        'home_floor': '0', 'floors': {'0': {'map_id': 'eski', 'terminals': ['sarj', 'yok']}},
+        'elevators': {'a': {'priority': 2}}}))
+    result = publish_bundle(editor, 'kat0', '0', root)
+    assert any("terminal 'yok'" in warning for warning in result.warnings)
+    assert not any("terminal 'sarj'" in warning for warning in result.warnings)
+    config = load_building_config(root)
+    assert config['home_floor'] == '0' and config['elevators'] == {'a': {'priority': 2}}
+    assert config['floors']['0'] == {'map_id': 'kat0', 'terminals': ['sarj', 'yok']}
+
+
+def test_elevator_is_compared_across_floors(tmp_path: Path) -> None:
+    """Katlar arasi kapi geometrisi ve katalog eksigi uyari verir."""
+    root = tmp_path / 'nav'
+    root.mkdir()
+    (root / 'building.yaml').write_text(
+        yaml.safe_dump({'elevators': {'a2': {'priority': 3}}}))
+    first = publish_bundle(make_editor_map(tmp_path / 'e0', [], _through_points(), {}),
+                           'kat0', '0', root)
+    assert any('baska hicbir katta' in warning for warning in first.warnings)
+    assert not any('building.yaml icinde yok' in warning for warning in first.warnings)
+    same = publish_bundle(make_editor_map(tmp_path / 'e1', [], _through_points(), {}),
+                          'kat1', '1', root)
+    assert not any('fark' in warning or 'baska hicbir' in warning for warning in same.warnings)
+    shifted = publish_bundle(
+        make_editor_map(tmp_path / 'e2', [], _through_points(front_b_y=6.8), {}),
+        'kat2', '2', root)
+    assert any('kapi b' in warning and 'fark 0.40 m' in warning for warning in shifted.warnings)
+    assert load_catalog(root) == {'a2': {'priority': 3}}
+
+
+@pytest.mark.parametrize('text, expected', [
+    ('floors: [\n', 'okunamadi'),
+    ("floors: {'0': {terminals: Sarj}}\n", 'liste olmali'),
+    ('elevators: {a: {priority: yuksek}}\n', 'tam sayi'),
+    ('elevators: {a: {enabled: 1}}\n', 'true ya da false'),
+])
+def test_broken_building_file_is_explained_and_not_overwritten(
+        tmp_path: Path, text: str, expected: str) -> None:
+    """Yanlis yazilan ayar dosyasi nedeniyle reddedilir; yayin dosyanin ustune yazmaz."""
+    root = tmp_path / 'nav'
+    root.mkdir()
+    (root / 'building.yaml').write_text(text)
+    with pytest.raises(BundleError, match=expected):
+        load_building_config(root)
+    with pytest.raises(BundleError, match=expected):
+        publish_bundle(make_editor_map(tmp_path, [], [], {}), 'kat0', '0', root)
+    assert (root / 'building.yaml').read_text() == text
+    assert not (root / 'kat0').exists()

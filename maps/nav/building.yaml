@@ -1,0 +1,35 @@
+# Binanin ayar dosyasi. Elle duzenlenir; yayin yalniz kat -> map_id kaydini degistirir
+# (o zaman dosya yeniden yazilir ve elle eklenen yorumlar kaybolur).
+#   home_floor: bulunulan katta terminal yoksa donulen kat
+#   floors.<kat>.map_id: etkin navigasyon paketi (editorde "Yayinla" yazar)
+#   floors.<kat>.terminals: gorev sonunda donulebilecek adresler (adi ya da kimligi)
+#   elevators.<kimlik>: priority (buyuk olan once), enabled, door_wait_timeout_s [s]
+# Hangi asansorun hangi kata hangi kapiyla gittigi haritadaki asansor noktalarindan gelir.
+# Su an terminals, home_floor ve elevators ayarlari surusu etkilemez (grup B'de baglanacak).
+# Degisiklikten sonra konsolda "Haritayi yeniden yukle" deyin.
+home_floor: '-1'
+floors:
+  '-1':
+    map_id: zemin
+    terminals:
+    - Şarj istasyonu
+  '100':
+    map_id: lab100
+    terminals:
+    - istasyon
+  '2':
+    map_id: kat2
+    terminals: []
+elevators:
+  asansor1:
+    priority: 20
+    enabled: true
+    door_wait_timeout_s: 120.0
+  asansor2:
+    priority: 10
+    enabled: true
+    door_wait_timeout_s: 60.0
+  asansor3:
+    priority: 5
+    enabled: true
+    door_wait_timeout_s: 120.0

@@ -29,6 +29,8 @@ Yollar:
                                     canvas (istege bagli; kirpma {x0, y0, width, height}),
                                     realign (istege bagli; {origin: [x, y], transform: [...]})}
     POST /api/maps/<id>/active     {revision}
+    POST /api/maps/<id>/floor      {floor}         haritanin bina kati
+    POST /api/maps/<id>/publish    {}              etkin revizyonu katinin paketi yapar (maps/nav)
     GET  /api/profile                              robot profili (elle kayit > Nav2 dosyasi)
     POST /api/profile/parse {yaml_text}            yuklenen Nav2 dosyasindan ham profil
     GET  /api/alignments                           kat hizalamalari (stale: ham harita degismis)
@@ -48,6 +50,7 @@ from map_editor.core.map_files import FREE_VALUE, MapFileError, OCCUPIED_VALUE, 
 from map_editor.core.pgm import GrayImage, PgmError
 from map_editor.core.profile import (
     load_profile, parse_nav2_params, ProfileError, save_profile, validate_raw)
+from map_editor.core.publish import list_maps_with_floor, publish_map, published_floors
 from map_editor.core.store import ConflictError, MapStore, NotFoundError, StoreError
 from map_editor.core.waypoints import WaypointError
 from map_editor.core.zones import ZoneError
@@ -58,6 +61,8 @@ _MAP_ROUTE = re.compile(r'^/api/maps/([^/]+)$')
 _REVISION_ROUTE = re.compile(r'^/api/maps/([^/]+)/revisions/([^/]+)$')
 _REVISIONS_ROUTE = re.compile(r'^/api/maps/([^/]+)/revisions$')
 _ACTIVE_ROUTE = re.compile(r'^/api/maps/([^/]+)/active$')
+_FLOOR_ROUTE = re.compile(r'^/api/maps/([^/]+)/floor$')
+_PUBLISH_ROUTE = re.compile(r'^/api/maps/([^/]+)/publish$')
 
 
 @dataclass
@@ -131,7 +136,8 @@ class EditorApi:
         """
         if path == '/api/maps':
             return {
-                'maps': self.store.list_maps(),
+                'maps': list_maps_with_floor(self.store),
+                'published': published_floors(self.store),
                 'importable': self.store.list_importable(),
                 'maps_dir': str(self.store.maps_dir),
                 'data_dir': str(self.store.data_dir),
@@ -178,6 +184,12 @@ class EditorApi:
         match = _ACTIVE_ROUTE.match(path)
         if match:
             return self.store.set_active(match.group(1), _require(data, 'revision', str))
+        match = _FLOOR_ROUTE.match(path)
+        if match:
+            return {'floor': self.store.set_floor(match.group(1), _require(data, 'floor', str))}
+        match = _PUBLISH_ROUTE.match(path)
+        if match:
+            return publish_map(self.store, match.group(1))
         raise NotFoundError('yol bulunamadi: %s' % path)
 
     def _get_map(self, map_id: str) -> dict:

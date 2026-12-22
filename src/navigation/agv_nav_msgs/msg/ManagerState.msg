@@ -57,3 +57,10 @@ uint8 elevator_stage        # ElevatorRide.STAGE_* (suren ya da siradaki asama)
 string elevator_step        # yurutucunun ic adimi (PIVOT, GATE_PASS, ...); bos olabilir
 string elevator_waiting_for # door_open, floor_ready, resume; onay beklenmiyorsa bos
 float32 elevator_clearance_m  # lidar on mesafesi [m]; NaN = yok
+# Cok kat (K31); grup B'ye kadar bos kalir.
+string elevator_target_floor    # gidilen kat
+string elevator_exit_door       # inilecek kapi: a, b
+string[] elevator_alternatives  # yedek asansorler, tercih sirasiyla
+string[] mission_stops          # teslimat duraklari <map_id>/<adres>, gidis sirasiyla
+uint32 mission_index            # gidilen ya da onay beklenen durak
+bool mission_waiting_confirm    # durakta teslim onayi bekleniyor
