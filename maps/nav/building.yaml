@@ -13,15 +13,23 @@ floors:
     map_id: zemin
     terminals:
     - Şarj istasyonu
+  '100':
+    map_id: lab100
+    terminals:
+    - istasyon
   '2':
     map_id: kat2
     terminals: []
 elevators:
   asansor1:
-    priority: 10
+    priority: 20
     enabled: true
     door_wait_timeout_s: 120.0
   asansor2:
-    priority: 20
+    priority: 10
+    enabled: true
+    door_wait_timeout_s: 60.0
+  asansor3:
+    priority: 5
     enabled: true
     door_wait_timeout_s: 120.0

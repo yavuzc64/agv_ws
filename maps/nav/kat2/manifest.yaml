@@ -3,8 +3,8 @@ map_id: kat2
 floor: '2'
 source:
   editor_map: kat2
-  revision: r0008
-bundle_sha: 93a4e2cbbd47f2f49659b847903abd033f0743b33dfbdb7fd360bc96a8a5524e
+  revision: r0011
+bundle_sha: 7f50d42e806cd925b89433ea31c8efea57e4ef4a31e77e322bdc25c28b650ca0
 files:
   addresses.yaml: 0d5936f44537515263c99202062532bf28155bd1cf14b7e180fcd9e678fc13ba
   elevators.yaml: 4e3da302fce585df17413b0f4a6b9532d76ba4dcbb564f97c7e9a44e4b29734b
@@ -13,7 +13,7 @@ files:
   keepout.yaml: cab4cc7561bb9e9f054f9404d1c8c57f6c601339c547e82bf1ae933daa2e9ad1
   map.pgm: 0170ef50c96841c6434d0600d83b3f70b9bab339774ed752ba31781a5aae1009
   map.yaml: 79a72de9d73563bab32f076a7fa2dcaa3c76b8e62a34fcdeedf68ab0d73adf4a
-  speed.pgm: eddd75ea75b59bd853af5dc1c13c7b51718b9b17eb4fe5d9230055de24c6b7ca
+  speed.pgm: dfcc210860aac074c134656a3cf46aa1a7e13be402f61aeb3233561e81038e00
   speed.yaml: 471d8f0365521e41316ded836f76ce990d4dc86c11b293bcad18dba27961f39a
   zones.yaml: 7d2bf4ad21c118e1e2f3d38686ca41236f2d752e6e4e4ed470bba5fbb5fb4e08
 roles:
