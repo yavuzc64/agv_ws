@@ -101,7 +101,7 @@ LadderStep run(
           std::hypot(robot.pose.x_m - start.x_m, robot.pose.y_m - start.y_m));
       };
     const LadderStep step =
-      ladder.update({robot.pose, robot.yaw_rate, alarm, kDt, {}, {}, lidar});
+      ladder.update({robot.pose, robot.yaw_rate, alarm, kDt, {}, {}, lidar, {}});
     if (step.is_finished) {
       return step;
     }
