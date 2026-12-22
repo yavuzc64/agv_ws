@@ -17,11 +17,14 @@ EN COK KULLANILAN CALISTIRMA KONFIGURASYONU
   Kumanda: sag altta yuzen, kucultulebilir sanal joystick; once 'Kilidi ac', tutarken surer. Tavanlar
   agv_console.yaml joystick_*; /cmd_vel_teleop'a yayinlar (manager MANUAL sayar). udp_teleop ile birlikte kullanma.
   Asansor paneli (gecici): Komutlar'daki 'Asansor paneli' dugmesiyle acilan yuzen, kucultulebilir panel.
+  Ustte durum kutusu (ne suruyor, hangi onay bekleniyor, neden durdu), altinda asansor secimi, adimlar,
+  onay, Iptal ve 'Bolgeden cik'; elle kat gecisi, teslimat ve katalog acilir bolumlerdedir.
   Asansor secilir, 'Asansore git' ile gorev baslar; kapi acik ve kata gelindi onaylari ile 'Devam et'
   buradan verilir (/agv_manager/elevator servisi: start, confirm, cancel). Asansor listesi aktif harita
   paketinin elevators.yaml dosyasindan gelir.
-  Cok kat: adres listesi kata gore gruplanir (baska kat henuz secilemez). Asansor panelinde katalog ve 'Elle kat gecisi'
-  (robot kabindeyken 'Kata vardik': harita degisir, ilk poz verilir). Bina ayari: maps/nav/building.yaml.
+  Cok kat: adres listesi kata gore gruplanir (baska kat henuz secilemez). Asansor panelinde katalog ve acilir 'Elle kat
+  gecisi' (robot kabindeyken 'Kata vardik': harita degisir, poz kabin noktasi uzerinden tasinir). Bina ayari: maps/nav/building.yaml.
+  Haritada dokunmatik: tek parmak kaydirir (secili aracla poz/hedef verir), iki parmak yakinlastirip kaydirir.
   Harita / kat: yayinlanmis paketlerden (maps_root) secilip 'Haritayi degistir' ile yuklenir; adres ve
   asansor listeleri yenilenir, ardindan 2D Pose Estimate verilir. Gorev surerken reddedilir.
   Komutlar robotu SURER (adrese git, hedef, kurtarma donusleri): hiz tavani 0.40 m/s, e-stop elde.
