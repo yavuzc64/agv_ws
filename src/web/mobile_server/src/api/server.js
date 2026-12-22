@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const { pipeline } = require('node:stream');
 const { MissionError } = require('../mission/missionService');
-const { waypointList } = require('../mission/addresses');
+const { waypointList, floorList } = require('../mission/addresses');
 
 const MAX_BODY_BYTES = 4096;
 const API_PREFIX = '/api/v1';
@@ -133,6 +133,20 @@ function dispatchMedia(media, method, route, body) {
 }
 
 /**
+ * Baslat isteginin hedef listesini okur: waypoint_ids (liste) ya da eski tek waypoint_id.
+ * @param {object} body JSON govde.
+ * @returns {string[]} Adres kimlikleri.
+ * @throws {MissionError} Hedef yoksa ya da metin degilse.
+ */
+function startTargets(body) {
+  const list = Array.isArray(body.waypoint_ids) ? body.waypoint_ids : [body.waypoint_id];
+  if (list.length === 0 || !list.every((item) => typeof item === 'string' && item !== '')) {
+    throw new MissionError(400, 'bad_request', 'waypoint_ids (metin listesi) gerekli');
+  }
+  return list;
+}
+
+/**
  * Yol ve yonteme gore istegi isler; hata firlatirsa cagiran yakalar.
  * @param {object} ctx {mission, ros, media?}.
  * @param {string} method HTTP yontemi.
@@ -151,20 +165,24 @@ async function dispatch(ctx, method, route, body) {
   }
   if (method === 'GET' && route === '/maps') {
     const { map } = waypointList(ros.lastAddresses);
-    return { status: 200, body: { active: map, maps: map ? [map] : [] } };
+    const floors = floorList(ros.lastAddresses);
+    return { status: 200, body: { active: map, maps: floors.map((f) => f.map_id), floors } };
   }
   if (method === 'GET' && route === '/waypoints') {
     return { status: 200, body: waypointList(ros.lastAddresses) };
   }
   if (method === 'POST' && route === '/mission/start') {
-    if (typeof body.waypoint_id !== 'string') {
-      throw new MissionError(400, 'bad_request', 'waypoint_id gerekli');
-    }
-    return { status: 202, body: await mission.start(body.waypoint_id) };
+    return { status: 202, body: await mission.start(startTargets(body)) };
   }
   if (method === 'POST' && route === '/mission/stop') return { status: 200, body: await mission.stop() };
   if (method === 'POST' && route === '/mission/pickup') {
-    return { status: 200, body: mission.confirmPickup() };
+    return { status: 200, body: await mission.confirmPickup() };
+  }
+  if (method === 'POST' && route === '/mission/elevator_retry') {
+    return { status: 200, body: await mission.retryElevator() };
+  }
+  if (method === 'POST' && route === '/mission/elevator_unavailable') {
+    return { status: 200, body: await mission.elevatorUnavailable() };
   }
   if (method === 'POST' && route === '/mission/acknowledge') {
     return { status: 200, body: await mission.acknowledge() };
@@ -216,6 +234,7 @@ function createEventStream(ctx) {
   attachRosEvents(ctx, broadcast);
   if (ctx.media) ctx.media.on('event', broadcast);
   ctx.mission.on('pickup', (data) => broadcast('pickup', data));
+  ctx.mission.on('mission', (data) => broadcast('mission', data));
   // Wi-Fi kopmasinda istemci kopmayi fark edebilsin diye periyodik yorum satiri yollanir.
   setInterval(() => clients.forEach((res) => res.write(': ping\n\n')), HEARTBEAT_MS).unref();
   return (req, res) => {

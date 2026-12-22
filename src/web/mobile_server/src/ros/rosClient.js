@@ -32,6 +32,7 @@ async function callService(client, request, waitMs) {
 /**
  * rclnodejs ile ROS 2 DDS'e katilan istemci; gelistirici arayuzunun (agv_console) kullanici
  * islemleriyle ayni agv_manager servislerini cagirir. Yeni mesaj tipi tanimlamaz.
+ * Adresler butun katlarin tablosudur (/agv_manager/all_addresses).
  * Olaylar: 'state', 'pose', 'battery', 'addresses'.
  */
 class RosClient extends EventEmitter {
@@ -71,10 +72,10 @@ class RosClient extends EventEmitter {
   createClients() {
     const client = (type, name) => this.node.createClient(type, name);
     this.clients = {
-      goToAddress: client('agv_nav_msgs/srv/GoToAddress', this.cfg.go_to_address_service),
       cancel: client('std_srvs/srv/Trigger', this.cfg.cancel_service),
       acknowledge: client('std_srvs/srv/Trigger', this.cfg.acknowledge_service),
       elevator: client('agv_nav_msgs/srv/ElevatorCommand', this.cfg.elevator_service),
+      mission: client('agv_nav_msgs/srv/SetMission', this.cfg.mission_service),
     };
   }
 
@@ -91,7 +92,7 @@ class RosClient extends EventEmitter {
     latched.depth = 1;
     this.node.createSubscription('agv_nav_msgs/msg/ManagerState', this.cfg.state_topic,
       { qos: latched }, (msg) => this.publish('state', managerStateToJson(msg)));
-    this.node.createSubscription('agv_nav_msgs/msg/AddressList', this.cfg.addresses_topic,
+    this.node.createSubscription('agv_nav_msgs/msg/AddressList', this.cfg.all_addresses_topic,
       { qos: latched }, (msg) => this.publish('addresses', addressListToJson(msg)));
     this.node.createSubscription('geometry_msgs/msg/PoseWithCovarianceStamped',
       this.cfg.pose_topic, (msg) => this.publish('pose', poseToJson(msg)));
@@ -132,12 +133,13 @@ class RosClient extends EventEmitter {
   }
 
   /**
-   * Adrese gitme istegi yollar (/agv_manager/go_to_address).
-   * @param {string} address Adres kimligi.
+   * Teslimat gorevi komutu yollar (/agv_manager/mission).
+   * @param {string} command start, confirm, cancel ya da go_terminal.
+   * @param {string[]} [stops] start icin duraklar (<map_id>/<adres>).
    * @returns {Promise<{accepted:boolean,message:string}>} Manager cevabi.
    */
-  async goToAddress(address) {
-    const { accepted, message } = await this.call('goToAddress', { address });
+  async missionCommand(command, stops = []) {
+    const { accepted, message } = await this.call('mission', { command, stops });
     return { accepted, message };
   }
 
@@ -164,8 +166,33 @@ class RosClient extends EventEmitter {
    * @returns {Promise<{success:boolean,message:string}>} Servis cevabi.
    */
   async elevatorConfirm() {
-    const request = { command: 'confirm', elevator_id: '', target_floor: '' };
-    const { accepted, message } = await this.call('elevator', request);
+    return this.elevatorCommand('confirm');
+  }
+
+  /**
+   * Kapi beklemesini ayni asansorde yeniden baslatir.
+   * @returns {Promise<{success:boolean,message:string}>} Servis cevabi.
+   */
+  async elevatorRetry() {
+    return this.elevatorCommand('retry');
+  }
+
+  /**
+   * Asansoru kullanilamaz isaretler; manager siradaki asansore gecer.
+   * @returns {Promise<{success:boolean,message:string}>} Servis cevabi.
+   */
+  async elevatorSwitch() {
+    return this.elevatorCommand('switch');
+  }
+
+  /**
+   * Asansor komutu yollar (/agv_manager/elevator); asansoru manager secer, kimlik bos gider.
+   * @param {string} command confirm, retry ya da switch.
+   * @returns {Promise<{success:boolean,message:string}>} Servis cevabi.
+   */
+  async elevatorCommand(command) {
+    const { accepted, message } = await this.call(
+      'elevator', { command, elevator_id: '', target_floor: '' });
     return { success: accepted, message };
   }
 

@@ -10,12 +10,14 @@ const { createServer } = require('../../src/api/server');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Mock ROS ile sunucuyu bos portta acar ve istek yardimcisi dondurur. */
-async function setup({ travelMs = 20, confirmPickup = false, ui } = {}) {
-  const ros = new MockRos({ travelMs });
+async function setup({ travelMs = 20, ui, ...rosOpts } = {}) {
+  const ros = new MockRos({ travelMs, ...rosOpts });
   await ros.start();
-  const mission = new MissionService({ ros, confirmPickup });
+  const mission = new MissionService({ ros });
   const results = [];
-  mission.on('result', (r) => results.push(r.status));
+  const pickups = [];
+  mission.on('result', (r) => results.push(`${r.status}:${r.waypoint_id}`));
+  mission.on('pickup', (p) => pickups.push(p.pending));
   const server = createServer({ ros, mission, ui });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}/api/v1`;
@@ -31,110 +33,191 @@ async function setup({ travelMs = 20, confirmPickup = false, ui } = {}) {
     server.close();
     await ros.stop();
   };
-  return { ros, mission, results, call, close };
+  return { ros, mission, results, pickups, call, close };
 }
 
-/** Manager durumunu test icin elle kurar. */
-function state(ros, mode, modeCode, task, goal) {
-  ros.goal = goal;
-  ros.setState(ros.makeState(mode, modeCode, task, 0, ''));
-}
-
-test('noktalar manager adres listesinden gelir, oda numarasi adda gorunur', async () => {
+test('noktalar butun katlari kat sirasiyla verir; id genel kimliktir', async () => {
   const { call, close } = await setup();
   const res = await call('GET', '/waypoints');
   assert.equal(res.status, 200);
-  assert.equal(res.json.map, 'mock');
-  assert.deepEqual(res.json.waypoints.map((w) => [w.id, w.name, w.type]),
-    [['sarj_1', 'Sarj istasyonu', 'goal'], ['oda_205', 'Oda 205 (205)', 'goal']]);
-  assert.deepEqual((await call('GET', '/maps')).json, { active: 'mock', maps: ['mock'] });
+  assert.deepEqual([res.json.map, res.json.floor], ['zemin', '-1']);
+  assert.deepEqual(res.json.waypoints.map((w) => [w.id, w.name, w.floor, w.current]), [
+    ['zemin/sarj_1', 'Sarj istasyonu', '-1', true], ['zemin/oda_101', 'Oda 101 (101)', '-1', true],
+    ['kat2/oda_205', 'Oda 205 (205)', '2', false], ['kat2/oda_206', 'Oda 206 (206)', '2', false]]);
+  assert.equal(res.json.waypoints[0].terminal, true);
+  const maps = (await call('GET', '/maps')).json;
+  assert.deepEqual(maps.maps, ['zemin', 'kat2']);
+  assert.deepEqual(maps.floors.map((f) => [f.floor, f.map_id, f.active]),
+    [['-1', 'zemin', true], ['2', 'kat2', false]]);
   await close();
 });
 
-test('start go_to_address cagirir; oda numarasi kimlige cevrilir', async () => {
+test('start gecersiz girdiyi reddeder; oda numarasi ve genel kimlik cozulur', async () => {
   const { ros, call, close } = await setup();
-  assert.equal((await call('POST', '/mission/start', { waypoint_id: 'yok' })).status, 404);
+  assert.equal((await call('POST', '/mission/start', { waypoint_ids: ['yok'] })).status, 404);
   assert.equal((await call('POST', '/mission/start', {})).status, 400);
-  const ok = await call('POST', '/mission/start', { waypoint_id: '205' });
+  assert.equal((await call('POST', '/mission/start', { waypoint_ids: [] })).status, 400);
+  assert.equal((await call('POST', '/mission/start', { waypoint_ids: [3] })).status, 400);
+  const ok = await call('POST', '/mission/start', { waypoint_id: '101' });
   assert.equal(ok.status, 202);
-  assert.equal(ok.json.waypoint_id, 'oda_205');
-  assert.deepEqual(ros.calls, [['goToAddress', 'oda_205']]);
+  assert.deepEqual(ok.json.waypoint_ids, ['zemin/oda_101']);
+  assert.deepEqual(ros.calls, [['mission', 'start', ['zemin/oda_101']]]);
+  await close();
+});
+
+test('coklu hedef tek gorev olarak gider; tekrar eden durak bir kez gonderilir', async () => {
+  const { ros, call, close } = await setup();
+  const res = await call('POST', '/mission/start',
+    { waypoint_ids: ['kat2/oda_206', 'zemin/oda_101', 'kat2/oda_206'] });
+  assert.equal(res.status, 202);
+  assert.deepEqual(ros.calls[0], ['mission', 'start', ['kat2/oda_206', 'zemin/oda_101']]);
+  // Manager sirayi kata gore degistirir: once bulunulan kat.
+  assert.deepEqual(ros.lastState.mission.stops, ['zemin/oda_101', 'kat2/oda_206']);
   await close();
 });
 
 test('adres listesi gelmeden start 503 verir', async () => {
   const { ros, call, close } = await setup();
   ros.lastAddresses = null;
-  assert.deepEqual((await call('GET', '/waypoints')).json, { map: null, waypoints: [] });
-  const res = await call('POST', '/mission/start', { waypoint_id: 'sarj_1' });
+  assert.deepEqual((await call('GET', '/waypoints')).json, { map: null, floor: null, waypoints: [] });
+  const res = await call('POST', '/mission/start', { waypoint_ids: ['zemin/sarj_1'] });
   assert.equal(res.status, 503);
   assert.equal(res.json.error.code, 'no_addresses');
   await close();
 });
 
 test('manager reddederse start 409 ve manager mesaji doner', async () => {
-  const { ros, mission, call, close } = await setup();
-  ros.goToAddress = async () => ({ accepted: false, message: 'hedef reddedildi: mod IDLE' });
-  const res = await call('POST', '/mission/start', { waypoint_id: 'sarj_1' });
+  const { ros, call, close } = await setup();
+  ros.missionCommand = async () => ({ accepted: false, message: 'reddedildi: mod HELP' });
+  const res = await call('POST', '/mission/start', { waypoint_ids: ['zemin/sarj_1'] });
   assert.equal(res.status, 409);
-  assert.deepEqual(res.json.error, { code: 'goal_rejected', message: 'hedef reddedildi: mod IDLE' });
-  assert.equal(mission.targetId(), null);
+  assert.deepEqual(res.json.error, { code: 'goal_rejected', message: 'reddedildi: mod HELP' });
   await close();
 });
 
-test('robot IDLE degilse start 409 verir, stop gorevi birakir ve CANCELED bildirir', async () => {
-  const { results, call, close } = await setup({ travelMs: 5000 });
-  await call('POST', '/mission/start', { waypoint_id: 'sarj_1' });
-  const busy = await call('POST', '/mission/start', { waypoint_id: 'sarj_1' });
-  assert.equal(busy.status, 409);
-  assert.equal(busy.json.error.code, 'not_idle');
+test('gorev sururken ya da harita degisirken ya da robot hazir degilken start 409 verir', async () => {
+  const { ros, call, close } = await setup({ travelMs: 5000 });
+  assert.equal((await call('POST', '/mission/start', { waypoint_ids: ['zemin/sarj_1'] })).status, 202);
+  const busy = await call('POST', '/mission/start', { waypoint_ids: ['zemin/oda_101'] });
+  assert.equal(busy.json.error.code, 'mission_active');
+  await call('POST', '/mission/stop');
+  ros.setState({ ...ros.lastState, message: 'harita degisiyor' });
+  assert.equal((await call('POST', '/mission/start', { waypoint_ids: ['zemin/sarj_1'] }))
+    .json.error.code, 'map_switching');
+  ros.setState({ ...ros.makeState('HELP', 5, 'STUCK', 5, '') });
+  assert.equal((await call('POST', '/mission/start', { waypoint_ids: ['zemin/sarj_1'] }))
+    .json.error.code, 'not_idle');
+  await close();
+});
+
+test('durak varisi SUCCEEDED, teslim onayi manager onayidir, son onaydan sonra terminale donulur', async () => {
+  const { ros, mission, results, pickups, call, close } = await setup();
+  await call('POST', '/mission/start', { waypoint_ids: ['zemin/oda_101'] });
+  await sleep(60);
+  assert.deepEqual(results, ['SUCCEEDED:zemin/oda_101']);
+  assert.equal(mission.pickupState().pending, true);
+  assert.equal((await call('GET', '/status')).json.pickup.name, 'Oda 101');
+  assert.equal(mission.awaitingPickup(), true);
+  const none = await call('POST', '/mission/start', { waypoint_ids: ['zemin/sarj_1'] });
+  assert.equal(none.json.error.code, 'mission_active');
+  assert.deepEqual((await call('POST', '/mission/pickup')).json, { pending: false });
+  assert.deepEqual(ros.calls.at(-1), ['mission', 'confirm', []]);
+  assert.equal(ros.lastState.mission.phase, 'returning');
+  await sleep(60);
+  assert.equal(ros.lastState.mission.phase, 'idle');
+  assert.deepEqual(pickups, [true, false]);
+  assert.equal(mission.awaitingPickup(), false);
+  await close();
+});
+
+test('onay beklenmiyorsa pickup zararsizdir ve manager cagrilmaz', async () => {
+  const { ros, call, close } = await setup();
+  assert.deepEqual((await call('POST', '/mission/pickup')).json, { pending: false });
+  assert.deepEqual(ros.calls, []);
+  await close();
+});
+
+test('onay cevabi gelince eski (hala onay bekleyen) durum gelse bile onay tekrar istenmez', async () => {
+  const { ros, mission, pickups, close } = await setup();
+  await mission.start(['zemin/oda_101']);
+  await sleep(60);
+  const waiting = ros.lastState;
+  ros.missionCommand = async () => ({ accepted: true, message: 'teslim onaylandi' });
+  await mission.confirmPickup();
+  ros.setState(waiting);
+  assert.deepEqual(pickups, [true, false]);
+  ros.setState({ ...waiting, mission: { ...waiting.mission, phase: 'returning', waiting_confirm: false } });
+  assert.deepEqual(pickups, [true, false]);
+  await close();
+});
+
+test('iki duraklik gorev: ilk onaydan sonra ikinci duraga gider', async () => {
+  const { ros, mission, results, call, close } = await setup();
+  await call('POST', '/mission/start', { waypoint_ids: ['zemin/oda_101', 'zemin/sarj_1'] });
+  await sleep(60);
+  await call('POST', '/mission/pickup');
+  assert.equal(ros.lastState.mission.index, 1);
+  assert.equal(ros.lastState.mission.phase, 'driving');
+  await sleep(60);
+  assert.deepEqual(results, ['SUCCEEDED:zemin/oda_101', 'SUCCEEDED:zemin/sarj_1']);
+  assert.equal(mission.snapshot().mission.total, 2);
+  assert.equal(mission.snapshot().mission.stops[1].name, 'Sarj istasyonu');
+  await close();
+});
+
+test('stop gorevi birakir ve CANCELED bildirir; bekleyen onay da kalkar', async () => {
+  const { results, pickups, call, close } = await setup({ travelMs: 5000 });
+  await call('POST', '/mission/start', { waypoint_ids: ['zemin/sarj_1'] });
   assert.equal((await call('POST', '/mission/stop')).status, 200);
   assert.equal((await call('GET', '/status')).json.state.mode, 'IDLE');
-  assert.deepEqual(results, ['CANCELED']);
+  assert.deepEqual(results, ['CANCELED:zemin/sarj_1']);
+  await close();
+  const waiting = await setup();
+  await waiting.call('POST', '/mission/start', { waypoint_ids: ['zemin/oda_101'] });
+  await sleep(60);
+  await waiting.call('POST', '/mission/stop');
+  assert.equal(waiting.mission.pickupState().pending, false);
+  assert.deepEqual(waiting.pickups, [true, false]);
+  await waiting.close();
+  assert.deepEqual(pickups, []);
+});
+
+test('durak basarisizsa ABORTED bildirilir; manager terminale doner, durak hedefi biter', async () => {
+  const { ros, mission, results, call, close } = await setup({ travelMs: 5000 });
+  await call('POST', '/mission/start', { waypoint_ids: ['zemin/oda_101'] });
+  assert.equal(mission.targetId(), 'oda_101');
+  ros.mission = { ...ros.mission, phase: 'returning', message: 'duraga ulasilamadi; terminale donuluyor' };
+  ros.setState(ros.makeState('NAVIGATING', 3, 'FOLLOW', 2, ''));
+  assert.deepEqual(results, ['ABORTED:zemin/oda_101']);
+  assert.equal(mission.targetId(), null);
+  assert.equal(mission.snapshot().mission.message, 'duraga ulasilamadi; terminale donuluyor');
   await close();
 });
 
-test('task_state DONE varistir ve ayni adrese ikinci gorev de sonuclanir', async () => {
-  const { results, call, close } = await setup();
-  await call('POST', '/mission/start', { waypoint_id: 'sarj_1' });
-  await sleep(50);
-  await call('POST', '/mission/start', { waypoint_id: 'sarj_1' });
-  await sleep(50);
-  assert.deepEqual(results, ['SUCCEEDED', 'SUCCEEDED']);
+test('konsoldan baslatilan gorev de izlenir (sonuc evre gecisinden gelir)', async () => {
+  const { ros, mission, results, close } = await setup({ travelMs: 5000 });
+  ros.startMission(['zemin/oda_101']);
+  ros.mission = { ...ros.mission, phase: 'returning' };
+  ros.setState(ros.makeState('NAVIGATING', 3, 'FOLLOW', 2, ''));
+  assert.deepEqual(results, ['ABORTED:zemin/oda_101']);
   await close();
 });
 
-test('onceki gorevden kalan DONE varis sayilmaz; FAILED ABORTED olur', async () => {
-  const { ros, mission, results, close } = await setup();
-  const goal = { x: 1.2, y: -3.0, yaw: 0.8 };
-  state(ros, 'IDLE', 1, 'DONE', goal);
-  ros.goToAddress = async () => ({ accepted: true, message: '' });
-  await mission.start('sarj_1');
-  state(ros, 'IDLE', 1, 'DONE', goal);
-  assert.deepEqual(results, []);
-  state(ros, 'NAVIGATING', 3, 'FOLLOW', goal);
-  state(ros, 'HELP', 5, 'FAILED', goal);
-  assert.deepEqual(results, ['ABORTED']);
-  await close();
-});
-
-test('cevaptan once biten gorev de sonuclanir', async () => {
-  const { ros, mission, results, close } = await setup();
-  ros.goToAddress = async () => {
-    state(ros, 'IDLE', 1, 'DONE', { x: 1.2, y: -3.0, yaw: 0.8 });
-    return { accepted: true, message: '' };
-  };
-  await mission.start('sarj_1');
-  assert.deepEqual(results, ['SUCCEEDED']);
-  await close();
-});
-
-test('baska hedefle biten gorev varis sayilmaz, teslim onayi istemez', async () => {
-  const { ros, mission, results, close } = await setup({ travelMs: 5000, confirmPickup: true });
-  await mission.start('sarj_1');
-  state(ros, 'IDLE', 1, 'DONE', { x: 9, y: 9, yaw: 0 });
-  assert.deepEqual(results, ['CANCELED']);
-  assert.equal(mission.pickupState().pending, false);
+test('baska kat durakta asansor: kapi acik ve kata gelindi onaylari, harita degisir', async () => {
+  const { ros, call, close } = await setup({ travelMs: 20, rideMs: 20 });
+  await call('POST', '/mission/start', { waypoint_ids: ['kat2/oda_205'] });
+  assert.equal(ros.lastState.elevator_waiting_for, 'door_open');
+  const none = await call('POST', '/mission/elevator_confirm', { waiting_for: 'floor_ready' });
+  assert.equal(none.json.error.code, 'elevator_changed');
+  assert.equal((await call('POST', '/mission/elevator_confirm', { waiting_for: 'door_open' })).status, 200);
+  await sleep(60);
+  assert.equal(ros.lastState.elevator_waiting_for, 'floor_ready');
+  assert.equal(ros.lastState.elevator_target_floor, '2');
+  assert.equal((await call('POST', '/mission/elevator_confirm')).status, 200);
+  await sleep(60);
+  assert.equal(ros.lastState.mission.phase, 'waiting_confirm');
+  assert.deepEqual((await call('GET', '/maps')).json.floors.map((f) => f.active), [false, true]);
+  assert.equal((await call('GET', '/waypoints')).json.waypoints.find((w) => w.id === 'kat2/oda_205').current, true);
   await close();
 });
 
@@ -143,18 +226,56 @@ test('asansor onayi yalniz manager beklerken kabul edilir', async () => {
   const none = await call('POST', '/mission/elevator_confirm');
   assert.equal(none.status, 409);
   assert.equal(none.json.error.code, 'elevator_rejected');
-  ros.lastState = { ...ros.lastState, elevator_waiting_for: 'door_open' };
+  await call('POST', '/mission/start', { waypoint_ids: ['kat2/oda_205'] });
   assert.equal((await call('GET', '/status')).json.state.elevator_waiting_for, 'door_open');
-  const stale = await call('POST', '/mission/elevator_confirm', { waiting_for: 'floor_ready' });
-  assert.equal(stale.json.error.code, 'elevator_changed');
-  assert.equal((await call('POST', '/mission/elevator_confirm', { waiting_for: 'door_open' })).status,
-    200);
+  assert.equal((await call('POST', '/mission/elevator_confirm', { waiting_for: 'door_open' })).status, 200);
   assert.deepEqual(ros.calls.at(-1), ['elevatorConfirm']);
   await close();
 });
 
-test('SSE adres listesi degisince waypoints olayi yollar', async () => {
-  const ros = new MockRos();
+test('tekrar dene ve kullanilamiyor yalniz kapi onayi beklenirken calisir', async () => {
+  const { ros, call, close } = await setup({ alternatives: 1 });
+  assert.equal((await call('POST', '/mission/elevator_retry')).json.error.code, 'elevator_changed');
+  assert.equal((await call('POST', '/mission/elevator_unavailable')).status, 409);
+  await call('POST', '/mission/start', { waypoint_ids: ['kat2/oda_205'] });
+  const swapped = await call('POST', '/mission/elevator_unavailable');
+  assert.equal(swapped.status, 200);
+  assert.equal(ros.lastState.elevator_id, 'asansor2');
+  const second = await call('POST', '/mission/elevator_unavailable');
+  assert.equal(second.status, 409);
+  assert.equal(second.json.error.code, 'elevator_switch_rejected');
+  assert.match(second.json.error.message, /asansor yok/);
+  assert.equal(ros.lastState.elevator_waiting_for, 'door_open');
+  assert.equal((await call('POST', '/mission/elevator_retry')).status, 200);
+  assert.ok(ros.calls.some((c) => c[0] === 'elevatorRetry'));
+  assert.deepEqual(ros.calls.at(-1), ['elevatorConfirm']);
+  await close();
+});
+
+test('asansore gidis, kapi kontrolu ve acilmayan kapida yeniden onay', async () => {
+  const { ros, call, close } = await setup({
+    approachMs: 80, doorCheckMs: 60, badElevators: ['asansor1'], alternatives: 1,
+  });
+  await call('POST', '/mission/start', { waypoint_ids: ['kat2/oda_205'] });
+  assert.equal(ros.lastState.elevator_waiting_for, '');
+  await sleep(120);
+  assert.equal(ros.lastState.elevator_waiting_for, 'door_open');
+  await call('POST', '/mission/elevator_confirm', { waiting_for: 'door_open' });
+  assert.equal(ros.lastState.elevator_waiting_for, '');
+  await sleep(120);
+  assert.equal(ros.lastState.elevator_waiting_for, 'door_open');
+  assert.match(ros.lastState.message, /acilmadi/);
+  // Tekrar dene: kapi bu sefer acilir ve ikinci onay istenmeden girilir.
+  assert.equal((await call('POST', '/mission/elevator_retry')).status, 200);
+  assert.equal(ros.lastState.elevator_waiting_for, '');
+  await sleep(120);
+  assert.equal(ros.lastState.elevator_waiting_for, 'floor_ready');
+  assert.equal(ros.lastState.elevator_id, 'asansor1');
+  await close();
+});
+
+test('SSE adres listesi degisince waypoints, gorev degisince mission olayi yollar', async () => {
+  const ros = new MockRos({ travelMs: 5000 });
   await ros.start();
   const server = createServer({ ros, mission: new MissionService({ ros }) });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -168,7 +289,12 @@ test('SSE adres listesi degisince waypoints olayi yollar', async () => {
   };
   await until('event: snapshot');
   ros.emit('addresses', { map_id: 'kat1', floor: '1', addresses: [] });
-  await until('event: waypoints\ndata: {"map":"kat1","waypoints":[]}');
+  await until('event: waypoints\ndata: {"map":"kat1","floor":"1","waypoints":[]}');
+  ros.lastAddresses = { map_id: 'zemin', floor: '-1',
+    addresses: [{ id: 'a', name: 'A', room: '', map_id: 'zemin', floor: '-1', global_id: 'zemin/a',
+      terminal: false, x: 0, y: 0, yaw: 0 }] };
+  await ros.missionCommand('start', ['zemin/a']);
+  await until('event: mission\ndata: {"phase":"driving"');
   abort.abort();
   server.closeAllConnections();
   server.close();

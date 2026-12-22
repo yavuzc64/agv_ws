@@ -24,7 +24,7 @@ async function main() {
   const useMock = process.env.MOBILE_SERVER_MOCK === '1';
   const ros = useMock ? createMock(cfg.mock) : new (require('./ros/rosClient').RosClient)(cfg.ros);
   await ros.start();
-  const mission = new MissionService({ ros, confirmPickup: cfg.mission.confirm_pickup });
+  const mission = new MissionService({ ros });
   const media = new MediaService({ cfg: cfg.media, ros, mission });
   media.start();
   const server = createServer({

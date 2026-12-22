@@ -1,6 +1,7 @@
 'use strict';
-// ROS'suz deneme sunucusu: oda_102 hedefinde uzun, cok durumlu bir yolculuk, oda_301 hedefinde
-// asansor yardimi (iki onay: kapi acik, kata gelindi) oynatir; digerleri 15 sn.
+// ROS'suz deneme sunucusu: oda_102 durakta uzun, cok durumlu yolculuk; baska kattaki durakta
+// asansor akisi (asansore gidis 10 sn, kapi onayi, 6 sn kapi kontrolu; asansor1 kapisi hic acilmaz,
+// asansor2 acilir); digerleri 15 sn. Teslim onayi manager gibi mock'tan gelir.
 // Kullanim (paket kokunden): npm run start:scenario   Ses secimi: MOBILE_SERVER_VOICE=kadin
 const path = require('node:path');
 process.env.MOBILE_SERVER_CONFIG ||= path.join(__dirname, '..', 'config', 'mobile_server.dev.yaml');
@@ -16,112 +17,34 @@ const S = { follow: ['NAVIGATING', 3, 'FOLLOW', 2], blocked: ['NAVIGATING', 3, '
   recover: ['RECOVERING', 4, 'RECOVER', 6], help: ['HELP', 5, 'STUCK', 5] };
 
 class ScenarioRos extends MockRos {
-  constructor(table) { super({ table }); this.timers = []; this.resume = null; }
-  clear() { this.timers.forEach(clearTimeout); this.timers = []; clearInterval(this.feed); this.resume = null; }
-  at(sec, job) { this.timers.push(setTimeout(job, sec * 1000)); }
-  go(name, message = '') {
-    const state = this.makeState(...S[name], message);
-    log(`durum: ${state.mode}/${state.task_state}`);
-    this.setState(state);
-  }
-  drive(from, seconds) {
-    let left = from;
-    clearInterval(this.feed);
-    this.feed = setInterval(() => {
-      left = Math.max(0.3, left - from / seconds);
-      if (this.lastState.task_state === 'FOLLOW') this.emit('goal_feedback', { distance_remaining: Math.round(left * 10) / 10 });
-    }, 1000);
-  }
-  elevator(message, waitingFor = '') {
-    const state = this.makeState('ELEVATOR', 7, waitingFor ? 'ELEVATOR_WAIT' : 'ELEVATOR',
-      waitingFor ? 14 : 13, message);
-    log(`durum: ${state.mode}/${state.task_state} ${waitingFor}`);
-    this.setState({ ...state, elevator_id: 'a1', elevator_waiting_for: waitingFor,
-      elevator_target_floor: '3' });
-  }
-  waitFor(waitingFor, message, next) {
-    this.clear();
-    this.resume = next;
-    this.elevator(message, waitingFor);
-  }
-  ride(message, seconds, next) {
-    this.clear();
-    this.elevator(message);
-    this.at(seconds, next);
-  }
-  elevatorTrip() {
-    // Iki onay: binmek icin kapi acik, cikmak icin hedef katta kapi acik. Ikincisinden sonra cikis
-    // ve yeni haritada ilerleme kendiliginden surer.
-    const leave = () => this.ride('kabinden ve odadan cikiliyor', 10, () => this.finalLeg());
-    const cabin = () => this.waitFor('floor_ready', 'hedef kata gelindi, kapi onayi bekleniyor', leave);
-    const enter = () => this.ride('kabine giriliyor', 8, cabin);
-    this.at(8, () => this.waitFor('door_open', 'asansor kapisi onayi bekleniyor', enter));
-  }
-  async elevatorConfirm() {
-    const next = this.resume;
-    if (!this.lastState.elevator_waiting_for || !next) {
-      return { success: false, message: 'reddedildi: onay beklenmiyor' };
+  constructor(table) { super({ table, travelMs: 15000, rideMs: 8000, approachMs: 10000, doorCheckMs: 6000,
+      badElevators: ['asansor1'] }); }
+  /** oda_102 durak: uzun, cok durumlu yolculuk; digerleri 15 sn. */
+  travel(address, done) {
+    if (address.id !== 'oda_102') {
+      log(`durak ${address.global_id}: kisa, 15 sn`);
+      return super.travel(address, done);
     }
-    log('asansor onayi');
-    this.resume = null;
-    next();
-    return { success: true, message: 'onay verildi' };
+    log('durak oda_102: uzun senaryo');
+    const set = (name, message = '') => this.setState(this.makeState(...S[name], message));
+    this.later(25000, () => set('blocked', 'önde engel var'));
+    this.later(42000, () => set('follow'));
+    this.later(55000, () => set('recover', 'kurtarma manevrası'));
+    this.later(70000, () => set('help', 'yardım bekleniyor (onay vermezseniz 30 sn sonra devam eder)'));
+    this.later(100000, () => { set('follow', 'son bölüm'); this.later(8000, done); });
+    return undefined;
   }
-  arrive() {
-    this.clear();
-    log('vardi');
-    this.setState(this.makeState('IDLE', 1, 'DONE', 8, ''));
+  async acknowledge() {
+    log('yardim onayi');
+    return super.acknowledge();
   }
-  finalLeg() {
-    this.clear();
-    this.go('follow', 'son bölüm');
-    this.drive(8, 20);
-    this.at(20, () => this.arrive());
-  }
-  async goToAddress(address) {
-    const found = this.lastAddresses.addresses.find((a) => a.id === address);
-    if (!found) return { accepted: false, message: `adres bulunamadi: ${address}` };
-    this.clear();
-    this.goal = { x: found.x, y: found.y, yaw: found.yaw };
-    const long = address === 'oda_102';
-    const lift = address === 'oda_301';
-    log(`hedef alindi (${long ? 'uzun senaryo' : lift ? 'asansor senaryosu' : 'kisa, 15 sn'})`);
-    this.go('follow');
-    if (lift) {
-      this.elevatorTrip();
-      return { accepted: true, message: 'tamam' };
-    }
-    if (!long) {
-      this.drive(10, 15);
-      this.at(15, () => this.arrive());
-      return { accepted: true, message: 'tamam' };
-    }
-    this.drive(30, 80);
-    this.at(25, () => this.go('blocked', 'önde engel var'));
-    this.at(42, () => this.go('follow'));
-    this.at(55, () => this.go('recover', 'kurtarma manevrası'));
-    this.at(70, () => {
-      this.go('help', 'yardım bekleniyor (onay vermezseniz 30 sn sonra devam eder)');
-      this.resume = () => this.finalLeg();
-      this.at(30, () => this.finalLeg());
-    });
-    return { accepted: true, message: 'tamam' };
-  }
-  async acknowledge() { log('yardim onayi'); if (this.resume && this.lastState.mode === 'HELP') this.resume(); return { success: true, message: 'tamam' }; }
-  async cancel() {
-    this.clear();
-    log('iptal');
-    this.setState(this.makeState('IDLE', 1, 'NONE', 0, ''));
-    return { success: true, message: 'iptal' };
-  }
-  async stop() { this.clear(); this.connected = false; }
 }
 
 (async () => {
   const cfg = loadConfig();
   const ros = new ScenarioRos(readAddressFile(cfg.mock.addresses_file));
   await ros.start();
-  const mission = new MissionService({ ros, confirmPickup: cfg.mission.confirm_pickup });
+  const mission = new MissionService({ ros });
   mission.on('pickup', (p) => log(`teslim onayi ${p.pending ? 'bekleniyor' : 'alindi'}`));
   const media = new MediaService({ cfg: cfg.media, ros, mission });
   media.start();

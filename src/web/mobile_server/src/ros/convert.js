@@ -49,6 +49,25 @@ function managerStateToJson(msg) {
     elevator_waiting_for: msg.elevator_waiting_for,
     // Asansorde basilacak kat; manager henuz yayinlamiyorsa bos (tablet o zaman kat satirini gizler).
     elevator_target_floor: msg.elevator_target_floor ?? '',
+    elevator_exit_door: msg.elevator_exit_door ?? '',
+    elevator_alternatives: Array.from(msg.elevator_alternatives ?? []),
+    mission: missionToJson(msg),
+  };
+}
+
+/**
+ * ManagerState'in teslimat alanlarini JSON'a cevirir; alanlar yoksa bos gorev doner.
+ * @param {object} msg agv_nav_msgs/ManagerState nesnesi.
+ * @returns {{stops:string[],index:number,waiting_confirm:boolean,phase:string,message:string}}
+ *   Duraklar genel kimliktir (<map_id>/<adres>); phase idle, driving, waiting_confirm, returning.
+ */
+function missionToJson(msg) {
+  return {
+    stops: Array.from(msg.mission_stops ?? []),
+    index: msg.mission_index ?? 0,
+    waiting_confirm: Boolean(msg.mission_waiting_confirm),
+    phase: msg.mission_phase || 'idle',
+    message: msg.mission_message ?? '',
   };
 }
 
@@ -75,7 +94,8 @@ function batteryToJson(msg) {
 /**
  * AddressList mesajini duz adres tablosuna cevirir.
  * @param {object} msg agv_nav_msgs/AddressList nesnesi.
- * @returns {{map_id:string,floor:string,addresses:object[]}} Etkin haritanin adresleri.
+ * @returns {{map_id:string,floor:string,addresses:object[]}} Butun katlarin adresleri; map_id ve
+ *   floor etkin haritadir, global_id <map_id>/<kimlik>.
  */
 function addressListToJson(msg) {
   return {
@@ -83,6 +103,7 @@ function addressListToJson(msg) {
     floor: msg.floor,
     addresses: Array.from(msg.addresses, (item) => ({
       id: item.id, name: item.name, room: item.room, map_id: item.map_id, floor: item.floor,
+      terminal: Boolean(item.terminal), global_id: `${item.map_id}/${item.id}`,
       ...poseToJson(item),
     })),
   };
@@ -90,5 +111,5 @@ function addressListToJson(msg) {
 
 module.exports = {
   MODE_NAMES, MODE_IDLE, TASK_NAMES, nameOf, yawOf,
-  managerStateToJson, poseToJson, batteryToJson, addressListToJson,
+  managerStateToJson, missionToJson, poseToJson, batteryToJson, addressListToJson,
 };

@@ -55,10 +55,10 @@ function makeDir(files = {}, rules = RULES) {
 const mediaCfg = (dir, over = {}) => ({ ...DEFAULTS.media, dir, ...over });
 
 /** Mock ROS + gorev + medya servisi kurar; yayilan olaylari toplar. */
-async function setup(over = {}, { confirmPickup = false, rules } = {}) {
+async function setup(over = {}, { rules } = {}) {
   const ros = new MockRos({ travelMs: 30, table: readAddressFile(rooms) });
   await ros.start();
-  const mission = new MissionService({ ros, confirmPickup });
+  const mission = new MissionService({ ros });
   const media = new MediaService({ cfg: mediaCfg(makeDir({}, rules), over), ros, mission, log: quiet() });
   const events = [];
   media.on('event', (name, data) => events.push({ name, data }));
@@ -172,7 +172,7 @@ test('prefetch simdiki ve komsu durumlari, hedefe ozel konusmayi icerir', async 
   const { mission, media, events, stop } = await setup();
   const idle = media.prefetchList();
   assert.deepEqual(idle.map((i) => [i.id, i.priority]), [['bip', 1]]);
-  await mission.start('oda_205');
+  await mission.start(['oda_205']);
   const last = events.filter((e) => e.name === 'prefetch').at(-1).data.items;
   const ids = Object.fromEntries(last.map((i) => [i.id, i.priority]));
   assert.deepEqual(ids, { bip: 0, resim: 1, 'varis/oda_205': 1, yardim: 1 });
@@ -181,7 +181,7 @@ test('prefetch simdiki ve komsu durumlari, hedefe ozel konusmayi icerir', async 
 
 test('prefetch onbellek butcesini asmaz', async () => {
   const { media, mission, stop } = await setup({ cache_limit_mb: 550 / (1024 * 1024) });
-  await mission.start('oda_205');
+  await mission.start(['oda_205']);
   const used = [...media.catalog.pinned, ...media.prefetchList()].reduce((s, a) => s + a.size, 0);
   assert.ok(used <= 550);
   assert.ok(media.prefetchList().some((i) => i.id === 'bip'));
@@ -190,7 +190,7 @@ test('prefetch onbellek butcesini asmaz', async () => {
 
 test('gorev akisinda cue sirasi; varis konusmasi hedefe ozel', async () => {
   const { mission, events, stop } = await setup();
-  await mission.start('oda_205');
+  await mission.start(['oda_205']);
   await sleep(80);
   const cues = events.filter((e) => e.name === 'cue').map((e) => e.data);
   assert.deepEqual(cues.map((c) => c.id), ['cikis', 'vardi']);
@@ -202,7 +202,7 @@ test('gorev akisinda cue sirasi; varis konusmasi hedefe ozel', async () => {
 
 test('iptal edilen hedef sonraki durum konusmalarinda kullanilmaz', async () => {
   const { mission, stop } = await setup();
-  await mission.start('oda_205');
+  await mission.start(['oda_205']);
   assert.equal(mission.targetId(), 'oda_205');
   await mission.stop();
   assert.equal(mission.targetId(), null);
@@ -217,38 +217,39 @@ rules:
   - { id: hatirlat, when: { mode: PICKUP, for_s: 0.03 }, speech: ["varis/{waypoint_id}"] }
   - { id: vardi, when: { result: SUCCEEDED }, speech: varis/genel }
 `;
-  const { ros, mission, events, media, stop } = await setup({}, { confirmPickup: true, rules });
+  const { ros, mission, events, media, stop } = await setup({}, { rules });
   const server = createServer({ ros, mission, media });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}/api/v1`;
   const post = (route, body) => fetch(base + route, { method: 'POST', body: JSON.stringify(body) });
   const cues = () => events.filter((e) => e.name === 'cue').map((e) => e.data);
 
-  await mission.start('oda_205');
+  await mission.start(['oda_205']);
   await sleep(150);
   assert.deepEqual(cues().map((c) => c.id), ['vardi', 'hatirlat']);
   assert.equal(cues()[1].speech.id, 'varis/oda_205');
   assert.equal(mission.snapshot().pickup.pending, true);
   assert.equal(mission.snapshot().pickup.name, 'Oda 205');
-  const blocked = await post('/mission/start', { waypoint_id: 'oda_101' });
+  const blocked = await post('/mission/start', { waypoint_ids: ['oda_101'] });
   assert.equal(blocked.status, 409);
-  assert.equal((await blocked.json()).error.code, 'pickup_pending');
+  assert.equal((await blocked.json()).error.code, 'mission_active');
 
   assert.deepEqual(await (await post('/mission/pickup')).json(), { pending: false });
-  await sleep(80);
+  // Son onaydan sonra robot terminale doner; IDLE icerigi varista calar.
+  await sleep(200);
   assert.equal(cues().at(-1).id, 'selam');
-  assert.equal((await post('/mission/start', { waypoint_id: 'oda_101' })).status, 202);
+  assert.equal((await post('/mission/start', { waypoint_ids: ['oda_101'] })).status, 202);
   server.closeAllConnections();
   server.close();
   await stop();
 });
 
 test('iptalde teslim onayi istenmez, durdurma bekleyen onayi kaldirir', async () => {
-  const { mission, stop } = await setup({}, { confirmPickup: true });
-  await mission.start('oda_205');
+  const { mission, stop } = await setup();
+  await mission.start(['oda_205']);
   await mission.stop();
   assert.equal(mission.pickupState().pending, false);
-  await mission.start('oda_205');
+  await mission.start(['oda_205']);
   await sleep(60);
   assert.equal(mission.pickupState().pending, true);
   await mission.stop();
@@ -259,7 +260,7 @@ test('iptalde teslim onayi istenmez, durdurma bekleyen onayi kaldirir', async ()
 test('medya kapaliyken icerik yollanmaz, acilip kapatilabilir', async () => {
   const { mission, media, events, stop } = await setup({ enabled: false });
   assert.deepEqual(media.initialEvents(), [['media_config', { enabled: false, purge_cache: false }]]);
-  await mission.start('oda_205');
+  await mission.start(['oda_205']);
   await sleep(60);
   assert.deepEqual(events, []);
   media.setEnabled(true);
@@ -274,7 +275,7 @@ test('medya isleyicisindeki hata gorevi bozmaz', async () => {
   media.prefetchList = () => {
     throw new Error('kasitli');
   };
-  assert.equal((await mission.start('oda_205')).accepted, true);
+  assert.equal((await mission.start(['oda_205'])).accepted, true);
   assert.deepEqual(media.initialEvents().map(([name]) => name), ['media_config']);
   media.onCue = () => {
     throw new Error('kasitli');
@@ -358,7 +359,7 @@ test('HTTP: ayar, dosya, aralik, kapatma, onizleme ve SSE', async () => {
   await until('{"enabled":false');
   assert.equal((await fetch(base + asset.url)).status, 404);
   assert.equal((await post('/media/preview', { rule_id: 'vardi' })).status, 409);
-  assert.equal((await post('/mission/start', { waypoint_id: 'oda_205' })).status, 202);
+  assert.equal((await post('/mission/start', { waypoint_ids: ['oda_205'] })).status, 202);
 
   abort.abort();
   server.closeAllConnections();
@@ -407,7 +408,7 @@ local:
   await new Promise((r) => setTimeout(r, preview.data.display.duration_s * 1000 + 100));
   assert.deepEqual(events.at(-1), { name: 'scene', data: { key: null } });
 
-  await mission.start('oda_205');
+  await mission.start(['oda_205']);
   const scene = events.filter((e) => e.name === 'scene').at(-1).data;
   assert.equal(scene.id, 'yolda');
   assert.equal(scene.music.id, 'bip');

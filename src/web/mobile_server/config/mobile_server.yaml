@@ -4,9 +4,6 @@ server:
   port: 8095                # HTTP portu; map_editor 8080, agv_console 8090 kullanir
   status_push_hz: 2.0       # SSE poz/batarya yayin sikligi [Hz]; tablet icin fazlasi gereksiz
 
-mission:
-  confirm_pickup: true      # Varista tabletten "KARGOYU ALDIM" onayi beklenir; onaysiz yeni gorev yok
-
 ui:                         # Tablet ekran metinleri; bos birakilirsa uygulamadaki yerlesik metinler gecerli
   texts: {}                 # Ornek: "btn.cancel": "GOREVI IPTAL ET", "elevator.floor": "Asansorde {floor}. kata basin"
                             # {floor} asansor hedef kati, {target} secili hedef adi. Anahtarlar: docs/API.md
@@ -30,15 +27,15 @@ media:                      # Tablete ses/konusma/gorsel katmani; kapaliyken uyg
 ros:
   domain_id: 42             # Gercek robot kimligi (ARAYUZ.md); kabukta ROS_DOMAIN_ID varsa o gecerli
   # Kullanici islemleri agv_console ile ayni agv_manager arayuzlerini kullanir.
-  go_to_address_service: "/agv_manager/go_to_address"   # agv_nav_msgs/GoToAddress
+  mission_service: "/agv_manager/mission"      # agv_nav_msgs/SetMission (start, confirm; tek hedef de tek duraklik gorev)
   cancel_service: "/agv_manager/cancel"        # std_srvs/Trigger
   acknowledge_service: "/agv_manager/acknowledge"   # std_srvs/Trigger
-  elevator_service: "/agv_manager/elevator"    # agv_nav_msgs/ElevatorCommand (yalniz confirm)
+  elevator_service: "/agv_manager/elevator"    # agv_nav_msgs/ElevatorCommand (confirm, retry, switch)
   state_topic: "/agv_manager/state"            # agv_nav_msgs/ManagerState (transient_local)
-  addresses_topic: "/agv_manager/addresses"    # agv_nav_msgs/AddressList (transient_local)
+  all_addresses_topic: "/agv_manager/all_addresses"   # agv_nav_msgs/AddressList, butun katlar (transient_local)
   pose_topic: "/amcl_pose"                     # PoseWithCovarianceStamped
   battery_topic: "/battery_state"              # sensor_msgs/BatteryState
   server_wait_s: 3.0        # manager servisini bekleme suresi [s]; asilirsa istek 503 alir
 
 mock:
-  addresses_file: ""        # Yalniz mock:=1: addresses.yaml bicimi; bos ise iki ornek adres
+  addresses_file: ""        # Yalniz mock:=1: addresses.yaml bicimi; bos ise iki katli ornek adresler

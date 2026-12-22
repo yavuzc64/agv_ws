@@ -1,6 +1,4 @@
 # Gelistirme: sahte adres listesi.
 # Kullanim: MOBILE_SERVER_MOCK=1 MOBILE_SERVER_CONFIG=config/mobile_server.dev.yaml npm start
-mission:
-  confirm_pickup: true
 mock:
   addresses_file: "test/fixtures/addresses.yaml"   # paket kokune gore

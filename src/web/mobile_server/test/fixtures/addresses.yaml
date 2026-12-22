@@ -1,4 +1,5 @@
-# Sahte adres tablosu; bicim: yayinlanmis harita paketinin addresses.yaml dosyasi.
+# Sahte adres tablosu; bicim: yayinlanmis harita paketinin addresses.yaml dosyasi. Ilk adresin
+# haritasi etkin haritadir; ikinci kat (test2) baska katta durak ve asansor denemesi icindir.
 addresses:
 - {id: depo, name: Depo, room: '', x: 0.0, y: 0.0, yaw: 0.0, map_id: test, floor: '0'}
 - {id: oda_101, name: Oda 101, room: '', x: 0.0, y: 2.0, yaw: 0.0, map_id: test, floor: '0'}
@@ -11,4 +12,7 @@ addresses:
 - {id: oda_210, name: Oda 210, room: '', x: 10.5, y: -2.0, yaw: 0.0, map_id: test, floor: '0'}
 - {id: oda_301, name: Oda 301, room: '', x: 12.0, y: 2.0, yaw: 0.0, map_id: test, floor: '0'}
 - {id: oda_305, name: Oda 305, room: '', x: 13.5, y: -2.0, yaw: 0.0, map_id: test, floor: '0'}
-- {id: sarj_1, name: Şarj istasyonu, room: '', x: 9.0, y: 1.0, yaw: 0.0, map_id: test, floor: '0'}
+- {id: sarj_1, name: Şarj istasyonu, room: '', x: 9.0, y: 1.0, yaw: 0.0, map_id: test, floor: '0', terminal: true}
+- {id: oda_401, name: Oda 401, room: '', x: 2.0, y: 1.0, yaw: 0.0, map_id: test2, floor: '1'}
+- {id: oda_402, name: Oda 402, room: '', x: 4.0, y: -1.0, yaw: 0.0, map_id: test2, floor: '1'}
+- {id: arsiv, name: Arşiv, room: '402', x: 6.0, y: 1.0, yaw: 0.0, map_id: test2, floor: '1'}
