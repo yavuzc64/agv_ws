@@ -370,6 +370,8 @@ class ManagerNode(Node):
         self._declare('elevator_controller_id', 'ElevatorApproach', 'Asansor profili')
         self._declare('elevator_goal_checker_id', 'precise_goal_checker',
                       'Asansor hedef denetleyici')
+        self._declare('elevator_nav_goal_checker_id', 'door_goal_checker',
+                      'Asansor gorevinde kapi disi ve asansor onune varis denetleyicisi')
         self._declare('blocked_timeout_s', 30.0, 'Monitor durdururken bekleme [s]')
         self._declare('max_retries', 3, 'Yeniden plan siniri')
         self._declare('retry_delay_s', 2.0, 'Yeniden plandan once bekleme [s]')
@@ -480,7 +482,7 @@ class ManagerNode(Node):
         self._declare('escape_min_distance_m', 0.25,
                       'Takilma noktasindan kurtulmus sayilan uzaklik [m]')
         self._declare('reverse_clearance_m', 0.6, 'Geri gidis icin arkada bos harita [m]')
-        self._declare('reverse_warning_s', 3.0, 'Geri gidisten once buzzer suresi [s]')
+        self._declare('reverse_warning_s', 2.0, 'Geri gidisten once buzzer suresi [s]')
         self._declare('keepout_mask_topic', '/keepout_filter_mask', 'Yasak bolge maskesi')
         self._declare('rock_lookahead_m', 1.0, 'R4 yonu icin yol ileri bakisi [m]')
         self._declare('rock_max_heading_offset', 0.6, 'R4 en buyuk yon duzeltmesi [rad]')
@@ -562,7 +564,7 @@ class ManagerNode(Node):
                       'Istege bagli yurutucunun hazir olmasi icin en uzun bekleme [s]')
         self._declare('elevator_linger_s', 5.0,
                       'Gorev bitince istege bagli yurutucu bu kadar sonra kapatilir [s]')
-        self._declare('elevator_settle_s', 1.0,
+        self._declare('elevator_settle_s', 0.3,
                       'Nav2 -> yurutucu devrinde robotun duruyor sayilmasi icin sure [s]')
         self._declare('elevator_still_linear_mps', 0.02, 'Duruyor sayilan dogrusal hiz [m/s]')
         self._declare('elevator_still_angular_rad_s', 0.05, 'Duruyor sayilan donus hizi [rad/s]')
@@ -570,7 +572,7 @@ class ManagerNode(Node):
                       'Monitorun RECOVERY profilini bildirmesi icin azami sure [s]')
         self._declare('elevator_map_wait_s', 90.0,
                       'Kat degisiminde harita ve ilk poz icin azami sure [s]')
-        self._declare('elevator_loc_settle_s', 1.5,
+        self._declare('elevator_loc_settle_s', 1.0,
                       'Cikistan sonra konum dogrulamadan once bekleme [s]')
         self._declare('elevator_plc_wait_s', 5.0,
                       'PLC pivot modu onayi icin azami sure; asilirsa uyarip devam eder [s]')
@@ -1857,8 +1859,6 @@ class ManagerNode(Node):
             Cevap metni; 'reddedildi' ile baslarsa gecis yapilmamistir.
         """
         pose = self._amcl_pose()
-        if pose is None:
-            return 'reddedildi: konum yok (once bu katta 2D Pose Estimate verin)'
         try:
             map_id, arrival = plan_arrival(self.building, self.floor, request.elevator_id,
                                            request.target_floor, pose)
@@ -1872,13 +1872,14 @@ class ManagerNode(Node):
         return (f'kat {bundle.floor} haritasi yukleniyor; ilk poz hazir olunca verilecek '
                 f'(x={arrival[0]:.2f}, y={arrival[1]:.2f})')
 
-    def switch_floor(self, elevator_id: str, target_floor: str, pose: tuple) -> str:
+    def switch_floor(self, elevator_id: str, target_floor: str, pose: Optional[tuple]) -> str:
         """Asansor gorevi icin hedef katin haritasina gecer (gorev suruyorken de calisir).
 
         Args:
             elevator_id: Binilen asansor.
             target_floor: Inilen kat.
-            pose: Robotun kaynak kattaki AMCL pozu (x, y, yaw).
+            pose: Robotun kaynak kattaki AMCL pozu (x, y, yaw); None ya da kabindan uzaksa
+                kabin noktasi kullanilir.
 
         Returns:
             Hata metni; basariliysa bos.
@@ -2121,6 +2122,44 @@ class ManagerNode(Node):
             f'kayitli poz geri yuklendi (x={saved.x_m:.2f}, y={saved.y_m:.2f}, '
             f'yaw={math.degrees(saved.yaw_rad):.0f} derece, {age_s:.0f} s once); '
             "RViz'de dogrulayin")
+
+    def relocalize_near(self, x_m: float, y_m: float, yaw_rad: float) -> Optional[float]:
+        """Beklenen poz cevresinde taramayi haritaya oturtur ve bulunan pozu AMCL'ye verir.
+
+        Kabinden cikista kullanilir: kabinde AMCL bozulur, robotun asansor onunde oldugu
+        bilinir. Robot kabine bakiyor da olabilir (geri cikis), ters yon de aranir; belirgin
+        ustun degilse beklenen yon secilir.
+
+        Args:
+            x_m: Beklenen x [m] (map).
+            y_m: Beklenen y [m] (map).
+            yaw_rad: Beklenen yon [rad] (map).
+
+        Returns:
+            Bulunan pozun uyum orani; harita ya da tarama yoksa None.
+        """
+        if self.matcher is None or self.last_scan is None:
+            return None
+        scan = self.last_scan
+        points = scan_points_in_base(scan.ranges, scan.angle_min, scan.angle_increment,
+                                     scan.range_min, scan.range_max, self.lidar_mount)
+        window = SearchWindow(xy_range_m=0.8, yaw_range_rad=math.radians(40.0))
+        best = search_best_pose(self.matcher, points, x_m, y_m, yaw_rad, window)
+        reverse = search_best_pose(self.matcher, points, x_m, y_m, yaw_rad + math.pi, window)
+        if reverse.ratio > best.ratio + 0.10:
+            best = reverse
+        self.get_logger().info(
+            f'kabin sonrasi poz aramasi: uyum %{best.ratio * 100:.0f} '
+            f'(x={best.x_m:.2f}, y={best.y_m:.2f}, yaw={math.degrees(best.yaw_rad):.0f})')
+        if best.ratio >= self._value('verify_min_match'):
+            self._publish_initial_pose(best.x_m, best.y_m, best.yaw_rad,
+                                       self._value('pose_restore_xy_std'),
+                                       self._value('pose_restore_yaw_std'))
+        else:
+            # Arama tutmazsa AMCL kabindeki bozuk pozda kalmaz: beklenen poz genis payla verilir.
+            self._publish_initial_pose(x_m, y_m, yaw_rad, self._value('pose_restore_xy_std'),
+                                       self._value('pose_restore_yaw_std'))
+        return best.ratio
 
     def _publish_initial_pose(self, x_m: float, y_m: float, yaw_rad: float, xy_std_m: float,
                               yaw_std_rad: float) -> None:
@@ -2390,7 +2429,7 @@ class ManagerNode(Node):
         Python'da 40 Hz tarama cozmek surekli CPU harcar; diger zamanlarda abonelik kapalidir.
         """
         is_needed = (not self.amcl_pose_seen or self.loc_check is not None
-                     or self.recovery_flow.needs_scan)
+                     or self.recovery_flow.needs_scan or self.elevator.needs_scan)
         if is_needed and self.scan_subscription is None:
             self.scan_subscription = self.create_subscription(
                 LaserScan, self._value('scan_topic'), self.on_scan, qos_profile_sensor_data)
@@ -2525,7 +2564,8 @@ class ManagerNode(Node):
         decision = self.field.step(now_s, FieldInputs(
             plc_state=self.plc_field_state,
             pivot_requested=self.pivot_requested,
-            force_pivot=self.elevator.force_pivot,
+            force_pivot=(self.elevator.force_pivot
+                         or self.elevator.task.is_in_elevator_area),
             wants_wide=wants_wide,
             linear_speed_mps=abs(self.wheel_twist[0]),
             is_navigating=(mode in (Mode.NAVIGATING, Mode.RECOVERING, Mode.ELEVATOR)

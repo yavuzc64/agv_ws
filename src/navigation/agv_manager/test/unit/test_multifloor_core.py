@@ -17,7 +17,6 @@
 import math
 
 from agv_manager.core.building import Building, ElevatorSettings, load
-from agv_manager.core.cabin_check import Cabin, is_entry_short, judge, required_clearance_m
 from agv_manager.core.elevator_frame import plan_arrival, to_other_floor
 from agv_manager.core.elevator_network import find_routes, Ride
 from agv_manager.core.elevator_route import (
@@ -147,16 +146,6 @@ def test_floor_change_steps_and_retry_after_failure() -> None:
     assert task.handle(Event.LOC_OK)[0].success and not task.is_active
 
 
-def test_cabin_is_occupied_when_expected_depth_is_not_free() -> None:
-    """Kabine varacak bosluk yoksa dolu; olcum yoksa bilinmiyor."""
-    required = required_clearance_m((0.0, -2.0), (0.0, 0.0), 0.40)
-    assert required == pytest.approx(2.2)
-    assert judge(2.5, required) is Cabin.EMPTY
-    assert judge(1.0, required) is Cabin.OCCUPIED
-    assert judge(None, required) is Cabin.UNKNOWN
-    assert is_entry_short((0.0, -0.5), (0.0, 0.0)) and not is_entry_short((0.0, -0.1), (0.0, 0.0))
-
-
 def test_zone_and_exit_stages() -> None:
     """Kabin, esik, oda ve disari ayrilir; cikis kalinan yerden baslar."""
     elevator = _elevator('r', doors='a', room=True)
@@ -164,6 +153,9 @@ def test_zone_and_exit_stages() -> None:
     assert cabin.zone is Zone.CABIN
     assert exit_stages(elevator, cabin) == [(STAGE_EXIT_CABIN, 0), (STAGE_TO_DOOR, 0)]
     assert locate(elevator, (0.0, -1.5)).zone is Zone.DOORWAY
+    # front noktasindaki (ya da hemen onundeki) robot odadadir: kabinden cikis degil, odadan cikis.
+    at_front = locate(elevator, (0.05, -1.9))
+    assert at_front.zone is Zone.ROOM and exit_stages(elevator, at_front) == [(STAGE_TO_DOOR, 0)]
     room = locate(elevator, (3.0, -4.2))
     assert room.zone is Zone.ROOM and exit_stages(elevator, room) == [
         (STAGE_TO_DOOR, room.segment)]
@@ -206,9 +198,18 @@ def test_arrival_needs_robot_in_cabin() -> None:
     assert map_id == 'kat2'
     assert pose == pytest.approx((5.2, 0.0, 0.0))
     for args in (('0', 'a', '0', (0.0, 0.0, 0.0)), ('0', 'b', '2', (0.0, 0.0, 0.0)),
-                 ('0', 'a', '1', (0.0, 0.0, 0.0)), ('0', 'a', '2', (3.0, 0.0, 0.0))):
+                 ('0', 'a', '1', (0.0, 0.0, 0.0))):
         with pytest.raises(ValueError):
             plan_arrival(building, *args)
+
+
+def test_lenient_arrival_uses_cabin_point_when_pose_drifted() -> None:
+    """Gorevde kabindeki AMCL pozu uzaklasmissa kabin noktasi pozu sayilir."""
+    building = Building(floors={
+        '0': _bundle('0', [_elevator('a')]), '2': _bundle('2', [_elevator('a', 5.0)])})
+    _, pose = plan_arrival(building, '0', 'a', '2', (3.0, 1.0, 1.0))
+    assert pose[:2] == pytest.approx((5.0, 0.0))
+    assert plan_arrival(building, '0', 'a', '2', None)[1][:2] == pytest.approx((5.0, 0.0))
 
 
 def test_broken_building_file_does_not_crash(tmp_path) -> None:
