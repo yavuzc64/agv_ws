@@ -18,14 +18,21 @@ public class Waypoint {
     public final double x;
     public final double y;
     public final double yaw;
+    /** Kat metni ("-1", "2"); eski sunucuda bos. */
+    public final String floor;
+    /** Etkin (robotun bulundugu) katin noktasi mi. */
+    public final boolean current;
 
-    public Waypoint(String id, String name, String type, double x, double y, double yaw) {
+    public Waypoint(String id, String name, String type, double x, double y, double yaw,
+                    String floor, boolean current) {
         this.id = id;
         this.name = name;
         this.type = type;
         this.x = x;
         this.y = y;
         this.yaw = yaw;
+        this.floor = floor;
+        this.current = current;
     }
 
     /** Hedef olarak secilebilir mi (type == "goal"). */
@@ -45,7 +52,9 @@ public class Waypoint {
                     o.optString("type", "goal"),
                     o.optDouble("x", 0),
                     o.optDouble("y", 0),
-                    o.optDouble("yaw", 0)));
+                    o.optDouble("yaw", 0),
+                    o.optString("floor", ""),
+                    o.optBoolean("current", false)));
         }
         return out;
     }
@@ -89,14 +98,31 @@ public class Waypoint {
         return out;
     }
 
-    /** Dogal siralama: "Oda 2" < "Oda 10". */
+    /** Siralama: once kat (artan), kat icinde dogal sira: "Oda 2" < "Oda 10". */
     public static void sortNatural(List<Waypoint> list) {
         Collections.sort(list, new Comparator<Waypoint>() {
             @Override
             public int compare(Waypoint a, Waypoint b) {
-                return naturalCompare(fold(a.name), fold(b.name));
+                int c = compareFloors(a.floor, b.floor);
+                return c != 0 ? c : naturalCompare(fold(a.name), fold(b.name));
             }
         });
+    }
+
+    /** Kat metinlerini sayiya gore karsilastirir; sayi olmayan kat sona gider. */
+    static int compareFloors(String a, String b) {
+        double x = floorNumber(a);
+        double y = floorNumber(b);
+        if (x != y) return x < y ? -1 : 1;
+        return a.compareTo(b);
+    }
+
+    private static double floorNumber(String floor) {
+        try {
+            return Double.parseDouble(floor);
+        } catch (NumberFormatException e) {
+            return Double.MAX_VALUE;
+        }
     }
 
     static int naturalCompare(String a, String b) {

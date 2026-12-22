@@ -30,12 +30,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Kargocu ekrani: oda ara ve sec, gorevi baslat, gorev boyunca durumu izle, iptal et. */
+/**
+ * Kargocu ekrani: butun katlarda oda ara, bir ya da birden cok oda sec, gorevi baslat, gorev boyunca
+ * durumu izle, her durakta teslimi onayla, iptal et.
+ */
 public class MainActivity extends Activity implements EventStream.Listener {
 
     private static final int PENDING_TIMEOUT_MS = 8000;
     private static final int RESULT_BANNER_MS = 8000;
     private static final int RECENT_CANCEL_MS = 15000;
+    /** Sunucudaki MAX_STOPS ile ayni. */
+    private static final int MAX_TARGETS = 30;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final VehicleStatus status = new VehicleStatus();
@@ -47,8 +52,13 @@ public class MainActivity extends Activity implements EventStream.Listener {
 
     private List<Waypoint> goals = new ArrayList<>();
     private final List<Waypoint> shown = new ArrayList<>();
+    /** Listede cizilen satirlar: kat basligi (String) ya da nokta (Waypoint). */
+    private final List<Object> rows = new ArrayList<>();
     private WaypointAdapter adapter;
-    private String selectedId = null;
+    /** Secilen noktalarin kimlikleri, secim sirasiyla. */
+    private final List<String> selectedIds = new ArrayList<>();
+    /** Gorevde bir durak basarisiz olduysa secim gorev bitince de korunur (tekrar denemek icin). */
+    private boolean keepSelection = false;
     private String emptyMessage = "Nokta bulunamadı\n(Yenilemek için dokunun)";
 
     private boolean connected = false;
@@ -70,6 +80,7 @@ public class MainActivity extends Activity implements EventStream.Listener {
     private ListView lvWaypoints;
     private TextView tvEmpty;
     private TextView tvSelected;
+    private TextView tvClear;
     private TextView tvHint;
     private Button btnStart;
     private TextView tvTaskTarget;
@@ -82,6 +93,9 @@ public class MainActivity extends Activity implements EventStream.Listener {
     private Button btnCancel;
     private Button btnPickup;
     private Button btnElevator;
+    private View elevatorExtra;
+    private Button btnElevatorRetry;
+    private Button btnElevatorUnavailable;
     /** Acik onay pencereleri; sorduklari durum degisince kapatilir. */
     private AlertDialog elevatorDialog;
     private String elevatorDialogFor = "";
@@ -128,11 +142,11 @@ public class MainActivity extends Activity implements EventStream.Listener {
         adapter = new WaypointAdapter();
         lvWaypoints.setAdapter(adapter);
         lvWaypoints.setOnItemClickListener((parent, view, position, id) -> {
-            selectedId = shown.get(position).id;
-            adapter.notifyDataSetChanged();
+            Object row = rows.get(position);
+            if (row instanceof Waypoint) toggleSelection((Waypoint) row);
             hideKeyboard();
-            render();
         });
+        tvClear.setOnClickListener(v -> clearSelection());
         etSearch.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
@@ -153,6 +167,8 @@ public class MainActivity extends Activity implements EventStream.Listener {
         btnAck.setOnClickListener(v -> confirmAcknowledge());
         btnPickup.setOnClickListener(v -> confirmPickup());
         btnElevator.setOnClickListener(v -> confirmElevator());
+        btnElevatorRetry.setOnClickListener(v -> retryElevator());
+        btnElevatorUnavailable.setOnClickListener(v -> confirmElevatorUnavailable());
         findViewById(R.id.btnDev).setOnClickListener(v -> openDev(false));
         render();
     }
@@ -168,6 +184,7 @@ public class MainActivity extends Activity implements EventStream.Listener {
         lvWaypoints = findViewById(R.id.lvWaypoints);
         tvEmpty = findViewById(R.id.tvEmpty);
         tvSelected = findViewById(R.id.tvSelected);
+        tvClear = findViewById(R.id.tvClear);
         tvHint = findViewById(R.id.tvHint);
         btnStart = findViewById(R.id.btnStart);
         tvTaskTarget = findViewById(R.id.tvTaskTarget);
@@ -180,6 +197,9 @@ public class MainActivity extends Activity implements EventStream.Listener {
         btnCancel = findViewById(R.id.btnCancel);
         btnPickup = findViewById(R.id.btnPickup);
         btnElevator = findViewById(R.id.btnElevator);
+        elevatorExtra = findViewById(R.id.elevatorExtra);
+        btnElevatorRetry = findViewById(R.id.btnElevatorRetry);
+        btnElevatorUnavailable = findViewById(R.id.btnElevatorUnavailable);
         topBar = findViewById(R.id.topBar);
         btnMedia = findViewById(R.id.btnMedia);
         mediaOverlay = findViewById(R.id.mediaOverlay);
@@ -254,31 +274,37 @@ public class MainActivity extends Activity implements EventStream.Listener {
             return;
         }
         if ("mission_result".equals(name)) {
-            onMissionResult(data.optString("status", ""));
+            onMissionResult(data.optString("status", ""), data.optString("name", ""));
             return;
         }
+        boolean missionWasActive = status.isMissionActive();
         status.applyEvent(name, data);
-        if (("state".equals(name) || "snapshot".equals(name)) && status.isTaskActive()) {
+        if (("state".equals(name) || "snapshot".equals(name) || "mission".equals(name))
+                && status.isTaskActive()) {
             startPending = false;
             handler.removeCallbacks(pendingTimeout);
         }
+        if (missionWasActive && !status.isMissionActive()) onMissionEnded();
         render();
     }
 
-    private void onMissionResult(String resultStatus) {
+    /** Gorev bitti (son teslim sonrasi terminale varildi ya da iptal edildi): secim temizlenir. */
+    private void onMissionEnded() {
+        activeTargetName = null;
+        status.resetDistance();
+        if (!keepSelection) clearSelection();
+    }
+
+    /** Her durak icin bir sonuc gelir: SUCCEEDED (varildi), ABORTED (ulasilamadi), CANCELED. */
+    private void onMissionResult(String resultStatus, String stopName) {
         startPending = false;
         handler.removeCallbacks(pendingTimeout);
         boolean userCancelled = System.currentTimeMillis() - userCancelAtMs < RECENT_CANCEL_MS;
         boolean success = "SUCCEEDED".equals(resultStatus);
-        resultBanner = Texts.resultText(resultStatus, userCancelled);
+        String text = Texts.resultText(resultStatus, userCancelled);
+        resultBanner = stopName.isEmpty() ? text : text + ": " + stopName;
         resultColor = success ? Texts.GREEN : (userCancelled ? Texts.ORANGE : Texts.RED);
-        if (success || userCancelled) {
-            selectedId = null;
-            etSearch.setText("");
-            adapter.notifyDataSetChanged();
-        }
-        activeTargetName = null;
-        status.missionName = "";
+        if ("ABORTED".equals(resultStatus) && !userCancelled) keepSelection = true;
         status.resetDistance();
         handler.removeCallbacks(clearResultBanner);
         handler.postDelayed(clearResultBanner, RESULT_BANNER_MS);
@@ -287,34 +313,81 @@ public class MainActivity extends Activity implements EventStream.Listener {
 
     // ---- Komutlar ----
 
-    private Waypoint selectedWaypoint() {
-        if (selectedId == null) return null;
+    private Waypoint findGoal(String id) {
         for (Waypoint w : goals) {
-            if (w.id.equals(selectedId)) return w;
+            if (w.id.equals(id)) return w;
         }
         return null;
     }
 
+    /** Secili noktalar, secim sirasiyla. */
+    private List<Waypoint> selectedWaypoints() {
+        List<Waypoint> out = new ArrayList<>();
+        for (String id : selectedIds) {
+            Waypoint w = findGoal(id);
+            if (w != null) out.add(w);
+        }
+        return out;
+    }
+
+    private void toggleSelection(Waypoint w) {
+        if (!selectedIds.remove(w.id)) {
+            if (selectedIds.size() >= MAX_TARGETS) {
+                toast("En çok " + MAX_TARGETS + " hedef seçilebilir");
+                return;
+            }
+            selectedIds.add(w.id);
+        }
+        adapter.notifyDataSetChanged();
+        render();
+    }
+
+    private void clearSelection() {
+        selectedIds.clear();
+        keepSelection = false;
+        if (etSearch.getText().length() > 0) etSearch.setText("");
+        adapter.notifyDataSetChanged();
+        render();
+    }
+
+    private static String labelWithFloor(Waypoint w) {
+        return w.floor.isEmpty() ? w.name : w.name + " (Kat " + w.floor + ")";
+    }
+
     private void confirmStart() {
-        final Waypoint w = selectedWaypoint();
-        if (w == null) return;
+        final List<Waypoint> picked = selectedWaypoints();
+        if (picked.isEmpty()) return;
+        StringBuilder sb = new StringBuilder();
+        if (picked.size() == 1) {
+            sb.append(picked.get(0).name).append(" için araç hareket edecek.");
+        } else {
+            sb.append("Araç şu duraklara gidecek:\n");
+            for (int i = 0; i < picked.size(); i++) {
+                sb.append(i + 1).append(". ").append(labelWithFloor(picked.get(i))).append('\n');
+            }
+            sb.append("\nAraç durakları kata ve yakınlığa göre sıralayabilir. Her durakta kargoyu alıp onaylarsınız.");
+        }
+        sb.append("\nSon teslimden sonra araç terminale döner.\n\nKargo araca yerleştirildi mi?");
         new AlertDialog.Builder(this)
-                .setTitle("Aracı hedefe gönder")
-                .setMessage(w.name + " için araç hareket edecek.\n\nKargo araca yerleştirildi mi?")
-                .setPositiveButton("Evet, gönder", (d, which) -> startMission(w))
+                .setTitle(picked.size() == 1 ? "Aracı hedefe gönder" : "Aracı " + picked.size() + " hedefe gönder")
+                .setMessage(sb.toString())
+                .setPositiveButton("Evet, gönder", (d, which) -> startMission(picked))
                 .setNegativeButton("Hayır, vazgeç", null)
                 .show();
     }
 
-    private void startMission(final Waypoint w) {
+    private void startMission(final List<Waypoint> picked) {
         startPending = true;
-        activeTargetName = w.name;
+        keepSelection = false;
+        activeTargetName = picked.get(0).name;
         resultBanner = null;
         status.resetDistance();
         handler.removeCallbacks(pendingTimeout);
         handler.postDelayed(pendingTimeout, PENDING_TIMEOUT_MS);
         render();
-        api.startMission(w.id, new ApiClient.Callback() {
+        List<String> ids = new ArrayList<>();
+        for (Waypoint w : picked) ids.add(w.id);
+        api.startMission(ids, new ApiClient.Callback() {
             @Override
             public void onSuccess(JSONObject body) {
                 // Durum akisi gorev durumunu getirecek; burada beklemek yeterli.
@@ -404,11 +477,54 @@ public class MainActivity extends Activity implements EventStream.Listener {
                 .show();
     }
 
+    /** "Tekrar dene": kapi beklemesi ayni asansorde bastan baslar. */
+    private void retryElevator() {
+        api.elevatorRetry(new ApiClient.Callback() {
+            @Override
+            public void onSuccess(JSONObject body) {
+                // Onay zaten verildi; sunucu kapi kontrolunu ikinci onay istemeden surdurur.
+                toast("Kapı yeniden kontrol ediliyor");
+                render();
+            }
+
+            @Override
+            public void onError(String code, String message) {
+                toast(message);
+            }
+        });
+    }
+
+    /** "Bu asansor kullanilamiyor": manager baska asansor secer, yoksa reddeder. */
+    private void confirmElevatorUnavailable() {
+        elevatorDialogFor = "door_open";
+        elevatorDialog = new AlertDialog.Builder(this)
+                .setTitle("Bu asansör kullanılamıyor")
+                .setMessage("Araç başka bir asansöre yönelecek. Başka asansör yoksa sistem bunu bildirir.")
+                .setPositiveButton("Evet, başka asansör denensin", (d, which) -> api.elevatorUnavailable(
+                        new ApiClient.Callback() {
+                            @Override
+                            public void onSuccess(JSONObject body) {
+                                status.doorConfirmed = false;
+                                toast("Başka asansör deneniyor");
+                                render();
+                            }
+
+                            @Override
+                            public void onError(String code, String message) {
+                                toast(message);
+                            }
+                        }))
+                .setNegativeButton("Vazgeç", null)
+                .show();
+    }
+
     private void sendElevatorConfirm(String waitingFor) {
         api.confirmElevator(waitingFor, new ApiClient.Callback() {
             @Override
             public void onSuccess(JSONObject body) {
+                if ("door_open".equals(waitingFor)) status.doorConfirmed = true;
                 toast("Onaylandı");
+                render();
             }
 
             @Override
@@ -456,6 +572,10 @@ public class MainActivity extends Activity implements EventStream.Listener {
                 try {
                     goals = Waypoint.onlyGoals(Waypoint.listFromJson(body));
                     Waypoint.sortNatural(goals);
+                    // Harita paketinden kalkan noktalar secimden de kalkar.
+                    for (int i = selectedIds.size() - 1; i >= 0; i--) {
+                        if (findGoal(selectedIds.get(i)) == null) selectedIds.remove(i);
+                    }
                 } catch (JSONException e) {
                     toast("Nokta listesi okunamadı");
                 }
@@ -473,9 +593,28 @@ public class MainActivity extends Activity implements EventStream.Listener {
     private void applyFilter() {
         shown.clear();
         shown.addAll(Waypoint.filter(goals, etSearch.getText().toString()));
+        rebuildRows();
         adapter.notifyDataSetChanged();
+        render();
         tvEmpty.setText(goals.isEmpty() ? emptyMessage : "Eşleşen oda yok");
         tvEmpty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    /** Eslesen noktalari kata gore ince basliklarla ayirir; yalniz satiri olan katin basligi yazilir. */
+    private void rebuildRows() {
+        rows.clear();
+        String lastFloor = null;
+        boolean showHeaders = false;
+        for (Waypoint w : shown) {
+            if (!w.floor.isEmpty()) showHeaders = true;
+        }
+        for (Waypoint w : shown) {
+            if (showHeaders && !w.floor.equals(lastFloor)) {
+                rows.add(Texts.floorName(w.floor, w.current));
+                lastFloor = w.floor;
+            }
+            rows.add(w);
+        }
     }
 
     // ---- Cizim ----
@@ -510,6 +649,8 @@ public class MainActivity extends Activity implements EventStream.Listener {
             showBanner(Texts.pick("banner.offline", "Sunucuya bağlanılamıyor"), Texts.RED);
         } else if (resultBanner != null) {
             showBanner(resultBanner, resultColor);
+        } else if (status.mapSwitching) {
+            showBanner(Texts.mapSwitchingText(), Texts.ORANGE);
         } else {
             tvBanner.setVisibility(View.GONE);
         }
@@ -522,26 +663,58 @@ public class MainActivity extends Activity implements EventStream.Listener {
     }
 
     private void renderPick() {
-        Waypoint selected = selectedWaypoint();
-        tvSelected.setText("Hedef: " + (selected != null ? selected.name : "—"));
-        String reason = Texts.startBlockReason(connected, status, selected != null);
+        List<Waypoint> picked = selectedWaypoints();
+        if (picked.isEmpty()) {
+            tvSelected.setText("Hedef: —");
+        } else if (picked.size() == 1) {
+            tvSelected.setText("Hedef: " + picked.get(0).name);
+        } else {
+            StringBuilder sb = new StringBuilder(picked.size() + " hedef: ");
+            for (int i = 0; i < picked.size(); i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(picked.get(i).name);
+            }
+            tvSelected.setText(sb.toString());
+        }
+        tvClear.setVisibility(picked.isEmpty() ? View.GONE : View.VISIBLE);
+        tvClear.setText(Texts.pick("btn.clear", "Seçimi temizle"));
+        String reason = Texts.startBlockReason(connected, status, !picked.isEmpty());
         tvHint.setText(reason == null ? "" : reason);
         setEnabledLook(btnStart, reason == null);
-        btnStart.setText(selected != null
-                ? Texts.pick("btn.start", "ARACI GÖNDER:\n{target}", selected.name, "")
-                : Texts.pick("btn.start_none", "ARACI GÖNDER\n(önce listeden hedef seçin)"));
+        if (picked.isEmpty()) {
+            btnStart.setText(Texts.pick("btn.start_none", "ARACI GÖNDER\n(önce listeden hedef seçin)"));
+        } else if (picked.size() == 1) {
+            btnStart.setText(Texts.pick("btn.start", "ARACI GÖNDER:\n{target}", picked.get(0).name, ""));
+        } else {
+            btnStart.setText(Texts.pick("btn.start_multi", "ARACI GÖNDER:\n{target}",
+                    picked.size() + " HEDEF", ""));
+        }
     }
 
     private void renderTask() {
-        // Teslim onayi: yalniz hedef ve onay dugmesi; onaylanmadan oda secimine donulmez.
-        boolean pickup = status.pickupPending && !startPending && !status.isTaskActive() && !status.needsHelp();
-        btnElevator.setVisibility(status.awaitsElevator() ? View.VISIBLE : View.GONE);
+        // Teslim onayi: yalniz durak ve onay dugmesi; onaylanmadan oda secimine donulmez.
+        boolean pickup = status.pickupPending && !startPending && !status.needsHelp()
+                && !status.awaitsElevator();
+        boolean doorWait = "door_open".equals(status.elevatorWaiting) && !status.needsHelp();
+        boolean doorTimedOut = status.doorTimedOut();
+        // Kapi onayindan sonra kapi acilmadiysa onay dugmesi kalkar; yalniz tekrar dene ve baska asansor kalir.
+        btnElevator.setVisibility(status.awaitsElevator() && !doorTimedOut ? View.VISIBLE : View.GONE);
+        btnElevatorRetry.setVisibility(doorTimedOut ? View.VISIBLE : View.GONE);
         btnElevator.setText(Texts.elevatorConfirmText(status.elevatorWaiting, status.elevatorTargetFloor));
         // Yardim modunda manager asansor onayini reddeder; once yardim onayi verilir.
         setEnabledLook(btnElevator, connected && !status.needsHelp());
+        // Kapi acilmiyorsa kullanici bastan denetebilir ya da baska asansore gecirebilir.
+        elevatorExtra.setVisibility(doorWait ? View.VISIBLE : View.GONE);
+        btnElevatorRetry.setText(Texts.elevatorRetryText());
+        btnElevatorUnavailable.setText(Texts.elevatorUnavailableText());
+        setEnabledLook(btnElevatorRetry, connected);
+        setEnabledLook(btnElevatorUnavailable, connected);
         btnPickup.setVisibility(pickup ? View.VISIBLE : View.GONE);
         btnCancel.setVisibility(pickup ? View.GONE : View.VISIBLE);
-        btnPickup.setText(Texts.pick("btn.pickup", "KARGOYU ALDIM\nYeni görev verebilirsiniz"));
+        int total = status.stopNames.size();
+        boolean lastStop = status.missionIndex + 1 >= total;
+        String afterPickup = lastStop ? "Araç terminale döner" : "Araç sonraki durağa gider";
+        btnPickup.setText(Texts.pick("btn.pickup", "KARGOYU ALDIM\n{target}", afterPickup, ""));
         btnCancel.setText(Texts.pick("btn.cancel", "GÖREVİ İPTAL ET\nAraç bulunduğu yerde durur"));
         btnAck.setText(Texts.pick("btn.ack", "ARACI KONTROL ETTİM\nYeniden denemeye başlasın"));
         // Asansorde basilacak kat sunucudan gelir; asansor gorevi surerken ya da onay beklerken gorunur.
@@ -550,11 +723,18 @@ public class MainActivity extends Activity implements EventStream.Listener {
                 && (status.awaitsElevator() || status.modeCode == VehicleStatus.MODE_ELEVATOR);
         tvTaskFloor.setText(floorLine);
         tvTaskFloor.setVisibility(showFloor ? View.VISIBLE : View.GONE);
+        String stopLine = currentStopLine();
         if (pickup) {
-            tvTaskTarget.setText("Hedef: " + (status.pickupName.isEmpty() ? "—" : status.pickupName));
+            tvTaskTarget.setText(stopLine != null ? stopLine
+                    : "Hedef: " + (status.pickupName.isEmpty() ? "—" : status.pickupName));
             tvTaskState.setText(Texts.pick("pickup.help", "Varıldı. Kargoyu alıp onaylayın."));
             tvTaskState.setTextColor(Texts.GREEN);
-            tvTaskMessage.setVisibility(View.GONE);
+            if (lastStop) {
+                tvTaskMessage.setText("Son teslim: onaydan sonra araç terminale döner.");
+            } else {
+                tvTaskMessage.setText("Sonraki durak: " + nextStopLabel());
+            }
+            tvTaskMessage.setVisibility(View.VISIBLE);
             tvTaskDistance.setVisibility(View.GONE);
             tvTaskPose.setVisibility(View.GONE);
             btnAck.setVisibility(View.GONE);
@@ -562,17 +742,29 @@ public class MainActivity extends Activity implements EventStream.Listener {
             return;
         }
         String target = targetName();
-        tvTaskTarget.setText("Hedef: " + (target == null || target.isEmpty() ? "—" : target));
+        boolean returning = VehicleStatus.PHASE_RETURNING.equals(status.missionPhase);
+        if (stopLine != null) tvTaskTarget.setText(stopLine);
+        else if (returning) tvTaskTarget.setText(Texts.phaseText(VehicleStatus.PHASE_RETURNING));
+        else tvTaskTarget.setText("Hedef: " + (target == null || target.isEmpty() ? "—" : target));
         boolean waitingForState = startPending && !status.isTaskActive();
         if (status.awaitsElevator() && !status.needsHelp()) {
-            tvTaskState.setText(Texts.elevatorHelpText(status.elevatorWaiting, status.elevatorTargetFloor));
+            tvTaskState.setText(Texts.elevatorHelpText(doorTimedOut ? "door_timeout" : status.elevatorWaiting,
+                    status.elevatorTargetFloor));
             tvTaskState.setTextColor(Texts.ORANGE);
+        } else if (returning) {
+            tvTaskState.setText(Texts.phaseText(VehicleStatus.PHASE_RETURNING));
+            tvTaskState.setTextColor(Texts.BLUE);
         } else {
             tvTaskState.setText(waitingForState ? "Başlatılıyor..." : Texts.taskText(status.taskCode, status.taskName));
             tvTaskState.setTextColor(Texts.modeColor(status.modeCode));
         }
-        tvTaskMessage.setText(status.message);
-        tvTaskMessage.setVisibility(status.message.isEmpty() ? View.GONE : View.VISIBLE);
+        // Manager mesaji (asansor kapi suresi, terminale donus nedeni gibi) oldugu gibi gosterilir.
+        String message = status.message;
+        if (returning && !status.missionMessage.isEmpty() && !status.missionMessage.equals(message)) {
+            message = status.missionMessage + (message.isEmpty() ? "" : "\n" + message);
+        }
+        tvTaskMessage.setText(message);
+        tvTaskMessage.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
         if (status.distanceRemaining >= 0) {
             tvTaskDistance.setText("Kalan mesafe: " + String.format(Locale.getDefault(), "%.1f m", status.distanceRemaining));
             tvTaskDistance.setVisibility(View.VISIBLE);
@@ -587,6 +779,24 @@ public class MainActivity extends Activity implements EventStream.Listener {
         }
         btnAck.setVisibility(status.needsHelp() ? View.VISIBLE : View.GONE);
         setEnabledLook(btnCancel, connected);
+    }
+
+    /** "Durak 2/3: Oda 401 (Kat 2)"; gorev duraklari yoksa ya da terminale donulurken null. */
+    private String currentStopLine() {
+        int total = status.stopNames.size();
+        if (!status.isMissionActive() || VehicleStatus.PHASE_RETURNING.equals(status.missionPhase)
+                || status.missionIndex >= total) {
+            return null;
+        }
+        int i = status.missionIndex;
+        return Texts.stopLine(i, total, status.stopNames.get(i), status.stopFloors.get(i));
+    }
+
+    private String nextStopLabel() {
+        int next = status.missionIndex + 1;
+        if (next >= status.stopNames.size()) return "—";
+        String floor = status.stopFloors.get(next);
+        return status.stopNames.get(next) + (floor.isEmpty() ? "" : " (Kat " + floor + ")");
     }
 
     /** Gosterilecek hedef adi; gelistirici arayuzunden verilen adres de taninir. */
@@ -629,7 +839,8 @@ public class MainActivity extends Activity implements EventStream.Listener {
         @Override
         public int bottomInset() {
             View first = !taskLayout.isShown() ? tvSelected : btnPickup.isShown() ? btnPickup
-                    : btnAck.isShown() ? btnAck : btnElevator.isShown() ? btnElevator : btnCancel;
+                    : btnAck.isShown() ? btnAck : btnElevator.isShown() ? btnElevator
+                    : elevatorExtra.isShown() ? elevatorExtra : btnCancel;
             if (!first.isShown()) return 0;
             return Math.max(0, mediaOverlay.getHeight() - boundsInOverlay(first).top);
         }
@@ -650,16 +861,19 @@ public class MainActivity extends Activity implements EventStream.Listener {
         }
     }
 
-    /** Oda listesi satirlari; secili satir acik mavi gosterilir. */
+    /** Oda listesi: ince kat basliklari (tiklanamaz) ve nokta satirlari; secili satir acik mavi, sira numarali. */
     private class WaypointAdapter extends BaseAdapter {
+        private static final int TYPE_HEADER = 0;
+        private static final int TYPE_ROW = 1;
+
         @Override
         public int getCount() {
-            return shown.size();
+            return rows.size();
         }
 
         @Override
         public Object getItem(int position) {
-            return shown.get(position);
+            return rows.get(position);
         }
 
         @Override
@@ -668,15 +882,40 @@ public class MainActivity extends Activity implements EventStream.Listener {
         }
 
         @Override
+        public int getViewTypeCount() {
+            return 2;
+        }
+
+        @Override
+        public int getItemViewType(int position) {
+            return rows.get(position) instanceof Waypoint ? TYPE_ROW : TYPE_HEADER;
+        }
+
+        @Override
+        public boolean isEnabled(int position) {
+            return rows.get(position) instanceof Waypoint;
+        }
+
+        @Override
         public View getView(int position, View convertView, ViewGroup parent) {
             TextView tv = convertView instanceof TextView
                     ? (TextView) convertView : new TextView(MainActivity.this);
+            Object row = rows.get(position);
+            if (!(row instanceof Waypoint)) {
+                tv.setPadding(dp(16), dp(6), dp(16), dp(6));
+                tv.setTextSize(14);
+                tv.setTextColor(0xFF616161);
+                tv.setBackgroundColor(0xFFEEEEEE);
+                tv.setText(String.valueOf(row));
+                return tv;
+            }
+            Waypoint w = (Waypoint) row;
+            int order = selectedIds.indexOf(w.id);
             tv.setPadding(dp(16), dp(16), dp(16), dp(16));
             tv.setTextSize(22);
             tv.setTextColor(0xFF212121);
-            Waypoint w = shown.get(position);
-            tv.setText(w.name);
-            tv.setBackgroundColor(w.id.equals(selectedId) ? 0xFFBBDEFB : 0x00000000);
+            tv.setText(order >= 0 ? (order + 1) + "  ·  " + w.name : w.name);
+            tv.setBackgroundColor(order >= 0 ? 0xFFBBDEFB : 0x00000000);
             return tv;
         }
     }

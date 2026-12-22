@@ -13,8 +13,10 @@ import java.util.Map;
  * (secili hedef adi) yer tutucu olabilir; deger bossa o sunucu metni yerine yerlesik metin gelir.
  *
  * Anahtarlar: mode.&lt;MOD&gt;, task.&lt;GOREV&gt;, btn.start, btn.start_none, btn.cancel, btn.ack,
- * btn.pickup, pickup.help, elevator.confirm.&lt;adim&gt;, elevator.help.&lt;adim&gt;, elevator.floor,
- * result.succeeded, result.canceled, result.failed, banner.offline, error.&lt;kod&gt;.
+ * btn.pickup, btn.start_multi, btn.clear, pickup.help, elevator.confirm.&lt;adim&gt;,
+ * elevator.help.&lt;adim&gt;, elevator.floor, elevator.retry, elevator.unavailable, mission.stop,
+ * mission.phase.&lt;evre&gt;, mission.map_switching, result.succeeded, result.canceled, result.failed,
+ * banner.offline, error.&lt;kod&gt;.
  */
 public final class Texts {
     public static final int GREEN = 0xFF2E7D32;
@@ -145,6 +147,9 @@ public final class Texts {
     public static String elevatorHelpText(String waitingFor, String floor) {
         String builtin;
         switch (waitingFor) {
+            case "door_timeout":
+                builtin = "Asansör kapısı açılmadı.\nTekrar deneyin ya da başka asansörü deneyin.";
+                break;
             case "door_open":
                 builtin = "Lütfen asansörü çağırın.\nAsansör kapısı açılınca haber verin.";
                 break;
@@ -166,6 +171,46 @@ public final class Texts {
         return pick("elevator.floor", "Asansörde basılacak kat: {floor}", "", floor);
     }
 
+    /** Asansor kapisi beklerken "tekrar dene" dugmesinin yazisi. */
+    public static String elevatorRetryText() {
+        return pick("elevator.retry", "TEKRAR DENE\nKapı beklemesi baştan başlar");
+    }
+
+    /** "Bu asansor kullanilamiyor" dugmesinin yazisi. */
+    public static String elevatorUnavailableText() {
+        return pick("elevator.unavailable", "BU ASANSÖR KULLANILAMIYOR\nBaşka asansör denensin");
+    }
+
+    /** Katin okunur adi; bulunulan kat isaretlenir. */
+    public static String floorName(String floor, boolean current) {
+        if (floor.isEmpty()) return "";
+        return "Kat " + floor + (current ? " · buradasınız" : "");
+    }
+
+    /** Gorev satiri: "Durak 2/3: Oda 401 (Kat 2)". */
+    public static String stopLine(int index, int total, String name, String floor) {
+        String where = floor.isEmpty() ? "" : " (Kat " + floor + ")";
+        return pick("mission.stop", "Durak {n}/{total}: {name}{where}")
+                .replace("{n}", String.valueOf(index + 1)).replace("{total}", String.valueOf(total))
+                .replace("{name}", name).replace("{where}", where);
+    }
+
+    /** Manager gorev evresinin kargocuya gorunen metni. */
+    public static String phaseText(String phase) {
+        String builtin;
+        switch (phase) {
+            case VehicleStatus.PHASE_WAITING: builtin = "Varıldı, kargo teslimi bekleniyor"; break;
+            case VehicleStatus.PHASE_RETURNING: builtin = "Terminale dönüyor"; break;
+            default: builtin = "Durağa gidiyor"; break;
+        }
+        return pick("mission.phase." + phase, builtin);
+    }
+
+    /** Harita degisirken gosterilen uyari. */
+    public static String mapSwitchingText() {
+        return pick("mission.map_switching", "Harita değişiyor, araç kısa süre bekliyor");
+    }
+
     /** Sunucu hata kodunu Turkce mesaja cevirir; bilinmeyen kodda sunucu mesajini kullanir. */
     public static String errorText(String code, String serverMessage) {
         if (code == null) return serverMessage;
@@ -184,6 +229,10 @@ public final class Texts {
             case "manager_unavailable": return "Araç yönetim yazılımı çalışmıyor";
             case "manager_timeout": return "Araç yönetim yazılımı cevap vermedi";
             case "elevator_changed": return "Asansör adımı değişti, ekrana tekrar bakın";
+            case "map_switching": return "Harita değişiyor, biraz bekleyip tekrar deneyin";
+            case "mission_active": return "Araç zaten bir görevde";
+            case "pickup_rejected": return "Teslim onayı kabul edilmedi: " + serverMessage;
+            case "elevator_switch_rejected": return "Başka asansör bulunamadı: " + serverMessage;
             case "elevator_rejected": return "Asansör onayı kabul edilmedi: " + serverMessage;
             default: return serverMessage;
         }
@@ -196,10 +245,11 @@ public final class Texts {
     public static String startBlockReason(boolean connected, VehicleStatus s, boolean hasSelection) {
         if (!connected) return "Sunucuya bağlı değil";
         if (!s.rosConnected) return "Araç sistemi (ROS) bağlı değil";
+        if (s.mapSwitching) return mapSwitchingText();
         if (s.modeCode != VehicleStatus.MODE_IDLE) {
             return "Araç henüz hazır değil: " + modeText(s.modeCode, s.modeName);
         }
-        if (!hasSelection) return "Listeden bir oda seçin";
+        if (!hasSelection) return "Listeden en az bir oda seçin";
         return null;
     }
 }

@@ -2,8 +2,8 @@ AGV Kargo tablet uygulamasi - projeye ekleme adimlari
 
 BLUF: Bu klasordeki dosyalari Android Studio projesine kopyala, manifest'e 4 satir ekle, derle.
 Disaridan hicbir kutuphane (Gradle bagimliligi) gerekmez: yalnizca Android'in kendi siniflari ve
-org.json kullanilir. 2026-12-04 degisiklikleri derlenmedi ve cihazda calistirilmadi: tablete
-yuklemeden once Android Studio'da derle; hata cikarsa hata satirini bana yapistir.
+org.json kullanilir. Cok kat surumu (K33) Android Studio'da derlendi ve tablette sahte sunucuyla
+denendi (senaryolar adim 6); gercek robotta denenmedi. Hata cikarsa hata satirini bana yapistir.
 
 1) DOSYALARI KOPYALA
    java/com/example/agv_tablet_ui/*.java  -> app/src/main/java/com/example/agv_tablet_ui/
@@ -39,10 +39,25 @@ yuklemeden once Android Studio'da derle; hata cikarsa hata satirini bana yapisti
 6) ILK CALISTIRMA
    Uygulama ilk acilista Gelistirici sayfasini acar: sunucu adresini yaz (ornek 192.168.1.14:8095),
    "Kaydet". Ana ekran acilir: ustte "Bagli" yesil olmali, liste dolmali.
-   Deneme akisi: "Oda 205" ara -> sec -> GOREVI BASLAT -> onay. Sahte arac 3 sn "gidiyor"
-   gosterir, sonra "Hedefe varildi" bandi cikar. Gorev sirasinda IPTAL ET denenebilir.
-   Sunucuyu kapatinca kirmizi "Sunucuya baglanilamiyor" bandi ve pasif dugmeler gorulmeli;
-   sunucu acilinca kendiliginden toparlanir.
+   Deneme akisi icin sunucuyu senaryo moduyla ac: cd ~/agv_ws/src/web/mobile_server && npm run
+   start:scenario (iki kat: test = kat 0, test2 = kat 1; sarj_1 terminal). Tek hedef: "Oda 205" ara ->
+   sec -> ARACI GONDER -> onay. Sahte arac 15 sn gider, varinca KARGOYU ALDIM cikar, onaydan sonra
+   terminale doner. Sunucuyu kapatinca kirmizi "Sunucuya baglanilamiyor" bandi ve pasif dugmeler
+   gorulmeli; sunucu acilinca kendiliginden toparlanir.
+   Sahte sunucuyla uctan uca senaryolar (hepsinde GOREVI IPTAL ET her adimda gorunur kalmali):
+     a) Liste: kat basliklari ince ve tiklanamaz; "401" ve "arsiv" aramasi diger kati da bulur.
+     b) Cok secim: 3 hedef sec (ornek oda_101, oda_401, arsiv): sira numaralari, "Secimi temizle",
+        buton "3 HEDEF", onay penceresinde duraklar katlariyla.
+     c) Durak akisi: her varista KARGOYU ALDIM ve "Sonraki durak: ..."; son onaydan sonra
+        "Terminale donuyor"; bitince liste ekrani, secim temiz.
+     d) Asansor: asansore gidis 10 sn; varinca yardim metni, "ASANSOR KAPISI ACIK" ve "BU ASANSOR
+        KULLANILAMIYOR" (tekrar dene yok). Onaydan sonra 6 sn kapi kontrolu; asansor1 acilmaz:
+        onay duser, yalniz "TEKRAR DENE" ve "KULLANILAMIYOR" kalir. Tekrar dene ikinci onay istemeden
+        kapiyi yeniden dener (mockta acilir); kullanilamiyor asansor2'ye gecirir (onay penceresi var).
+        Basilacak kat buyuk yazili satirda gorunur.
+     e) oda_102: engel, kurtarma ve yardim durumlari (~108 sn); yardimda ARACI KONTROL ETTIM.
+     f) Iptal: gorev ortasinda ve asansor beklerken; robot yerinde kalir, secim temizlenir.
+     g) Kopma: sunucuyu durdur, bant cikar; ac, ekran toparlanir.
 
 7) GERCEK ROBOT
    Sunucuyu ROS ile (MOCK olmadan) ac: README.txt "EN COK KULLANILAN CALISTIRMA KONFIGURASYONU".
@@ -74,15 +89,18 @@ yuklemeden once Android Studio'da derle; hata cikarsa hata satirini bana yapisti
    Ayarlar > Uygulamalar > varsayilan ana ekran uygulamasi.
 
 EKRANLAR
-   Ana ekran: durum seridi, oda ara/sec listesi, GOREVI BASLAT (onayli), gorev paneli (durum, kalan
-   mesafe, konum), GOREVI IPTAL ET, YARDIM ONAYI (yalniz Yardim/Ariza modunda), asansor onayi (yalniz
-   manager beklerken: yardim istegi yazisi ve "Kapi acik, gir", "Kata gelindi, cik").
+   Ana ekran: durum seridi, butun katlarin oda ara/sec listesi (kat basliklari, cok secim), ARACI
+   GONDER (onayli), gorev paneli ("Durak i/N", evre, kalan mesafe, konum), KARGOYU ALDIM (her
+   durakta), GOREVI IPTAL ET, YARDIM ONAYI (yalniz Yardim/Ariza modunda), asansor onayi (yalniz
+   manager beklerken: yardim istegi yazisi, "Kapi acik, gir", "Kata gelindi, cik", "Tekrar dene",
+   "Bu asansor kullanilamiyor").
    Ekran metinleri yerlesiktir; sunucu GET /ui/texts ile degistirebilir (config ui.texts, docs/API.md).
    Asansorde basilacak kat sayisi sunucudan gelir (state.elevator_target_floor); bossa satir gizlenir.
    Asansor sureci iki onaydir: (1) asansor gelip kapi acilinca binmek icin, (2) hedef katta kapi
    acilinca cikmak icin; ikinciden sonra asansorden ve odadan cikis ile yeni haritada ilerleme
-   kendiliginden surer. Tanimadigi onay turunde tablet genel "Onayla" gosterir. Asansor kullanma
-   karari ve secimi tablette yoktur; manager verir.
+   kendiliginden surer. Tanimadigi onay turunde tablet genel "Onayla" gosterir. Hangi asansore
+   binilecegini manager secer; tablet yalniz "bu asansor kullanilamiyor" der, yedek yoksa manager
+   reddeder ve mesaj gosterilir.
    Gelistirici (sag ustteki dugme): sunucu adresi, baglanti denemesi, elle iptal/onay, ham /status,
-   tum noktalar (uzun bas: git), canli olay gunlugu.
+   tum katlarin noktalari (uzun bas: tek duraklik gorev), canli olay gunlugu.
    Not: "durdur" ve "iptal" ayni islemdir; robot tarafinda ayri bir duraklatma API'si yok.

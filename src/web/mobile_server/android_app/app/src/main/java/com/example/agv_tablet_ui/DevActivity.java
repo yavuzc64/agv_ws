@@ -226,8 +226,8 @@ public class DevActivity extends Activity implements EventStream.Listener {
             return;
         }
         for (final Waypoint w : all) {
-            TextView row = rowText(String.format(Locale.US, "%s  [%s]  %s\n   x=%.2f  y=%.2f  yaw=%.2f",
-                    w.name, w.type, w.id, w.x, w.y, w.yaw));
+            TextView row = rowText(String.format(Locale.US, "%s  [%s]  %s  Kat %s\n   x=%.2f  y=%.2f  yaw=%.2f",
+                    w.name, w.type, w.id, w.floor.isEmpty() ? "?" : w.floor, w.x, w.y, w.yaw));
             row.setOnLongClickListener(v -> {
                 confirmGoto(w);
                 return true;
@@ -249,7 +249,7 @@ public class DevActivity extends Activity implements EventStream.Listener {
     private void confirmGoto(final Waypoint w) {
         new AlertDialog.Builder(this)
                 .setTitle("Bu noktaya git")
-                .setMessage(w.name + " (" + w.id + ") için araç hareket edecek. Güvenli alanda mısınız, e-stop elinizde mi?")
+                .setMessage(w.name + " (" + w.id + ") için tek duraklı görev başlayacak (teslimden sonra terminale döner). Güvenli alanda mısınız, e-stop elinizde mi?")
                 .setPositiveButton("Git", (d, which) -> api.startMission(w.id, simpleResult("Görev gönderildi")))
                 .setNegativeButton("Vazgeç", null)
                 .show();

@@ -70,10 +70,18 @@ public class ApiClient {
         request("GET", "/waypoints", null, cb);
     }
 
+    /** Tek duraklik gorev; gelistirici arayuzu kullanir. */
     public void startMission(String waypointId, Callback cb) {
+        startMission(java.util.Collections.singletonList(waypointId), cb);
+    }
+
+    /** Verilen sirayla duraklari olan gorev; son tesliminden sonra arac terminale doner. */
+    public void startMission(java.util.List<String> waypointIds, Callback cb) {
         JSONObject body = new JSONObject();
         try {
-            body.put("waypoint_id", waypointId);
+            org.json.JSONArray ids = new org.json.JSONArray();
+            for (String id : waypointIds) ids.put(id);
+            body.put("waypoint_ids", ids);
         } catch (org.json.JSONException e) {
             cb.onError("bad_request", e.getMessage());
             return;
@@ -103,6 +111,16 @@ public class ApiClient {
             return;
         }
         request("POST", "/mission/elevator_confirm", body, cb);
+    }
+
+    /** Asansor kapisi beklemesini ayni asansorde bastan baslatir. */
+    public void elevatorRetry(Callback cb) {
+        request("POST", "/mission/elevator_retry", null, cb);
+    }
+
+    /** "Bu asansor kullanilamiyor": manager baska asansor secer. */
+    public void elevatorUnavailable(Callback cb) {
+        request("POST", "/mission/elevator_unavailable", null, cb);
     }
 
     /** Thread havuzunu kapatir; Activity onDestroy'da cagrilir. */
