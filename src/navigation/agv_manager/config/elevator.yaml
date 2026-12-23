@@ -106,6 +106,7 @@ agv_elevator:
     guard_resume_side_margin_m: 0.02 # [m] devam karari icin serit her yana bu kadar genis (kenar titremesi)
     guard_resume_hold_s: 0.5         # [s] bosluk bu kadar kesintisiz kalinca devam
     block_wait_s: 15.0               # [s] engel kalkmazsa asama durur (onay bekler)
+    contact_wait_s: 3.0              # [s] TAHMIN; yan temas (cogunlukla kasa) surerse yeniden hizalan
     # Kabine giriste on dilimde stop_clearance_m kalinca ondeki yuzey dip duvar mi? Duvarsa
     # varilir, degilse (insan, esya) beklenir. Saha 2026-12-21 kabin dip duvari: duz 0.59-0.60 m,
     # aci 3-6 derece, sapma 0.4-0.8 cm; sahte iki bacak 0.37 m / 1.2 cm.

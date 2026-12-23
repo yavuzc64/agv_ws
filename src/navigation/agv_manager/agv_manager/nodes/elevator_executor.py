@@ -52,6 +52,7 @@ from sensor_msgs.msg import LaserScan
 from tf2_ros import Buffer, TransformListener
 
 PHASE_DELAY = 'DELAY'
+SIDE_CONTACT = 'govde yaninda temas'
 PHASE_START = 'START'
 PHASE_CHECK = 'CHECK'
 PHASE_PIVOT = 'PIVOT'
@@ -293,6 +294,8 @@ class ElevatorExecutor(Node):
         self._declare('guard_resume_hold_s', 0.5,
                       'Devam icin boslugun kesintisiz kalacagi sure [s]')
         self._declare('block_wait_s', 15.0, 'Engel kalkmazsa bu sure sonra asama durur [s]')
+        self._declare('contact_wait_s', 3.0,
+                      'Yan temas bu sure surerse yeniden hizalanilir [s]')
         self._declare('wall_min_length_m', 0.45, 'Dip duvar: duz kismin en kisa boyu [m]')
         self._declare('wall_max_rms_m', 0.015, 'Dip duvar: dogrudan en buyuk sapma [m]')
         self._declare('wall_max_angle_deg', 30.0, 'Dip duvar: dikten en buyuk aci [derece]')
@@ -1821,7 +1824,7 @@ class ElevatorExecutor(Node):
                 and not job.guard_override):
             self._cancel_gate(job, 'hold', f'govde onunde engel {guard_m:.2f} m')
         elif self._is_touching():
-            self._cancel_gate(job, 'hold', 'govde yaninda temas')
+            self._cancel_gate(job, 'hold', SIDE_CONTACT)
 
     def _cancel_gate(self, job: _Job, kind: str, reason: str = '') -> None:
         """Gecit manevrasini (GatePass) iptal eder; sonucta varis ya da bekleme islenir.
@@ -1887,7 +1890,11 @@ class ElevatorExecutor(Node):
             # Oda icinde beklemeden dogrudan deneme (kullanici, 2026-12-22).
             self._push_through(job, f'engel beklenmeden ({job.hold_reason})')
             return
-        if now_s - job.phase_started_s > self._number('block_wait_s'):
+        # Yan temas cogunlukla sabit kasadir; beklemek acmaz (saha 2026-12-23).
+        wait = ('contact_wait_s'
+                if job.hold_reason == SIDE_CONTACT and job.stage != route_math.STAGE_ENTER_CABIN
+                else 'block_wait_s')
+        if now_s - job.phase_started_s > self._number(wait):
             job.hold_clear_since_s = None
             job.hold_count += 1
             if job.stage == route_math.STAGE_ENTER_CABIN or job.guard_override:
