@@ -35,11 +35,18 @@ from launch_ros.actions import Node
 import yaml
 
 
-def body_box(robot: dict) -> dict:
+# Govde maskesinin on kenara eklenen payi [m]. 0.10 denendi (2026-12-22) ve geri alindi: duvar
+# maskenin icine girince gorunmez oldu, robot zeminde duvara surtunerek ilerledi (bag v2, 777-781 s).
+FRONT_EXTRA_M = 0.0
+
+
+def body_box(robot: dict, front_extra_m: float = 0.0) -> dict:
     """Govde dikdortgenini lidar cercevesine cevirir; boylece filtre TF beklemez.
 
     Args:
         robot: robot.yaml icerigi (geometry ve lidar).
+        front_extra_m: Kutunun on kenarina eklenen pay [m]; govde kenarindaki yansima ve kalinti
+            noktalari icin.
 
     Returns:
         LaserScanBoxFilter parametreleri.
@@ -57,7 +64,7 @@ def body_box(robot: dict) -> dict:
     center_y_m = -side * lidar['y']
     return {
         'box_frame': lidar['frame'],
-        'min_x': -half_length_m - lidar['x'], 'max_x': half_length_m - lidar['x'],
+        'min_x': -half_length_m - lidar['x'], 'max_x': half_length_m - lidar['x'] + front_extra_m,
         'min_y': center_y_m - half_width_m, 'max_y': center_y_m + half_width_m,
         'min_z': -1.0, 'max_z': 1.0,
     }
@@ -97,7 +104,7 @@ def generate_launch_description() -> LaunchDescription:
             name='scan_body_filter', output='screen',
             parameters=[{'filter1': {
                 'name': 'body', 'type': 'laser_filters/LaserScanBoxFilter',
-                'params': body_box(robot)}}],
+                'params': body_box(robot, FRONT_EXTRA_M)}}],
             remappings=[('scan', 'scan_raw'), ('scan_filtered', 'scan')],
             condition=IfCondition(use_filter),
         ),
