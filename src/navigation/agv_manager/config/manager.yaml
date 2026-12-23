@@ -201,10 +201,10 @@ agv_manager:
     stuck_classes: 5                           # 1 takilma + 4 lidarla olculen iki kosul
     stuck_confirm_s: 0.6                       # [s] TAHMIN; uzadikca odometri daha cok kayar
     stuck_confirm_window_s: 1.5                # [s] TAHMIN; takilma bu pencerede toplam stuck_confirm_s surmeli
-    stuck_slip_ratio: 0.6                      # TAHMIN
+    stuck_slip_ratio: 0.8                      # TAHMIN; 0.6 idi, robot ilerlerken recovery acilmasin (kullanici, 2026-12-22)
     stuck_slip_yaw_max: 0.2                    # [rad/s] TAHMIN; ustu tek teker imzasi
-    stuck_slip_confirm_s: 1.0                  # [s] TAHMIN
-    stuck_slip_window_s: 2.0                   # [s] TAHMIN
+    stuck_slip_confirm_s: 2.5                  # [s] TAHMIN; 1.0 idi
+    stuck_slip_window_s: 4.0                   # [s] TAHMIN; 2.0 idi
     stuck_noprogress_ratio: 0.9                # TAHMIN; 0.8 idi, tek teker hassasiyeti azaltildi (kullanici, 2026-12-22)
     stuck_noprogress_confirm_s: 4.0            # [s] TAHMIN; 2.5 idi
     stuck_noprogress_window_s: 6.0             # [s] TAHMIN; 4.0 idi
