@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { parseRules } = require('../../src/media/rules');
 const { RuleEngine } = require('../../src/media/ruleEngine');
-const { MediaCatalog } = require('../../src/media/catalog');
+const { MediaCatalog, floorFileKey } = require('../../src/media/catalog');
 const { MediaService } = require('../../src/media/mediaService');
 const { mp4Info } = require('../../src/media/probe');
 const { loadConfig, DEFAULTS } = require('../../src/config');
@@ -423,5 +423,70 @@ test('ornek icerik uyarisiz yuklenir', () => {
     mediaCfg(path.join(here, '..', '..', 'media')), log);
   catalog.refresh();
   assert.deepEqual(log.lines, []);
-  assert.equal(catalog.parsed.rules.length, 6);
+  assert.equal(catalog.parsed.rules.length, 13);
+});
+
+/** Asansor kurallarini ve motoru kurar; yayilan cue kimliklerini toplar. */
+function elevatorEngine(rules) {
+  const engine = new RuleEngine();
+  const fired = [];
+  engine.on('cue', (rule) => fired.push(rule.id));
+  engine.setRules(parseRules({ rules }, assert.fail).rules);
+  return { engine, fired };
+}
+
+test('asansor kosullari: bekleme adi ve asama ayri kurallari secer', () => {
+  const { engine, fired } = elevatorEngine([
+    { id: 'cagir', when: { mode: 'ELEVATOR', elevator_waiting: 'door_open' }, speech: 'a' },
+    { id: 'biniyor', when: { mode: 'ELEVATOR', elevator_stage: 'ENTER_CABIN', elevator_waiting: 'none' }, speech: 'b' },
+    { id: 'kapali', when: { mode: 'ELEVATOR', elevator_waiting: 'resume', elevator_stage: 'ENTER_CABIN' }, speech: 'c' },
+  ]);
+  engine.update({ mode: 'ELEVATOR', elevator_waiting: 'door_open' });
+  engine.update({ elevator_waiting: 'none', elevator_stage: 'ENTER_CABIN' });
+  engine.update({ elevator_waiting: 'resume' });
+  engine.update({ elevator_waiting: 'floor_ready', elevator_stage: 'NONE' });
+  assert.deepEqual(fired, ['cagir', 'biniyor', 'kapali']);
+  assert.equal(parseRules({ rules: [{ id: 'x', when: { elevator_waiting: 'bilinmeyen' } }] },
+    () => undefined).rules.length, 0);
+});
+
+test('hatirlatma kosul surerken tekrarlar, en cok repeat_max kez, onayda hemen susar', async () => {
+  const { engine, fired } = elevatorEngine([
+    { id: 'kapi', when: { mode: 'ELEVATOR', elevator_waiting: 'door_open' }, speech: 'a',
+      repeat_s: 0.02, repeat_max: 2, repeat_speech: 'b' },
+  ]);
+  engine.update({ mode: 'ELEVATOR', elevator_waiting: 'door_open' });
+  await sleep(90);
+  assert.deepEqual(fired, ['kapi', 'kapi_hatirlat', 'kapi_hatirlat']);
+  fired.length = 0;
+  engine.update({ elevator_waiting: 'none' });
+  engine.update({ elevator_waiting: 'door_open' });
+  engine.update({ elevator_waiting: 'floor_ready' });
+  await sleep(60);
+  assert.deepEqual(fired, ['kapi']);
+  engine.clearTimers();
+});
+
+test('kat dosya anahtari ve {floor} sablonu; dosya yoksa genel cumleye duser', () => {
+  assert.deepEqual(['-1', '0', '3', '101', '', null, 'B 2'].map(floorFileKey),
+    ['m1', '0', '3', '101', null, null, null]);
+  const dir = makeDir({ 'ses/kadin/kata/3.ogg': 400, 'ses/kadin/kata_genel.ogg': 410 });
+  const catalog = new MediaCatalog(mediaCfg(dir), quiet());
+  catalog.refresh();
+  const refs = ['ses/{voice}/kata/{floor}', 'ses/{voice}/kata_genel'];
+  assert.equal(catalog.resolve(refs, 'speech', null, '3').id, 'ses/kadin/kata/3');
+  assert.equal(catalog.resolve(refs, 'speech', null, '4').id, 'ses/kadin/kata_genel');
+  assert.equal(catalog.resolve(refs, 'speech', null, null).id, 'ses/kadin/kata_genel');
+});
+
+test('ManagerState asansor alanlari motor durumuna donusur', async () => {
+  const { media, stop } = await setup();
+  const base = { mode: 'ELEVATOR', task_state: 'ELEVATOR_WAIT' };
+  const ctx = (extra) => media.stateContext({ ...base, ...extra });
+  assert.deepEqual([ctx({ elevator_waiting_for: 'door_open' }).elevator_waiting,
+    ctx({ elevator_waiting_for: 'yeni_adim' }).elevator_waiting, ctx({}).elevator_waiting],
+  ['door_open', 'other', 'none']);
+  assert.deepEqual([0, 1, 2, 3, 9].map((code) => ctx({ elevator_stage: code }).elevator_stage),
+    ['NONE', 'ENTER_CABIN', 'EXIT_CABIN', 'TO_DOOR', 'NONE']);
+  await stop();
 });

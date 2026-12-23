@@ -5,6 +5,11 @@ const { MODE_NAMES, TASK_NAMES } = require('../ros/convert');
 /** PICKUP: robot IDLE ama teslim onayi bekleniyor (sunucunun urettigi ek mod). */
 const RULE_MODES = [...MODE_NAMES, 'PICKUP'];
 const RESULT_NAMES = ['SUCCEEDED', 'CANCELED', 'ABORTED', 'ERROR'];
+/** Asansor onayi adlari: none = onay beklenmiyor, other = bilinmeyen yeni adim (ruleEngine ayni adlari uretir). */
+const ELEVATOR_WAITING_NAMES = ['none', 'door_open', 'floor_ready', 'resume', 'other'];
+/** ElevatorRide.STAGE_* kodlarina karsilik gelen adlar; NONE = asama suren bir adim degil (kod 0). */
+const ELEVATOR_STAGE_NAMES = ['NONE', 'ENTER_CABIN', 'EXIT_CABIN', 'TO_DOOR'];
+const DEFAULT_REPEAT_MAX = 3;
 const LAYOUTS = ['corner', 'banner', 'panel', 'fullscreen', 'none'];
 const LOCAL_TRIGGERS = ['disconnected', 'reconnected', 'visual_tap'];
 const ROLES = ['sound', 'speech', 'music', 'visual'];
@@ -14,7 +19,8 @@ const DEFAULT_MUSIC_VOLUME = 0.5;
 /** Bir durumdan hangi durumlara gecilebilecegi; yalniz onceden indirme (prefetch) icin. */
 const DEFAULT_TRANSITIONS = Object.freeze({
   BOOT: ['IDLE'],
-  IDLE: ['NAVIGATING', 'MANUAL'],
+  IDLE: ['NAVIGATING', 'MANUAL', 'ELEVATOR'],
+  ELEVATOR: ['IDLE', 'HELP', 'FAULT'],
   MANUAL: ['IDLE'],
   NAVIGATING: ['BLOCKED', 'SUCCEEDED', 'PICKUP', 'RECOVERING', 'HELP'],
   BLOCKED: ['NAVIGATING', 'STUCK', 'HELP'],
@@ -57,6 +63,8 @@ function parseWhen(raw) {
     mode: asList(raw.mode),
     task_state: asList(raw.task_state),
     result: asList(raw.result),
+    elevator_waiting: asList(raw.elevator_waiting),
+    elevator_stage: asList(raw.elevator_stage),
     battery_below: asNumber(raw.battery_below, null),
     distance_below: asNumber(raw.distance_below, null),
   };
@@ -66,6 +74,8 @@ function parseWhen(raw) {
   check(when.mode, RULE_MODES, 'mode');
   check(when.task_state, TASK_NAMES, 'task_state');
   check(when.result, RESULT_NAMES, 'result');
+  check(when.elevator_waiting, ELEVATOR_WAITING_NAMES, 'elevator_waiting');
+  check(when.elevator_stage, ELEVATOR_STAGE_NAMES, 'elevator_stage');
   const given = Object.values(when).filter((v) => v !== null).length;
   if (given === 0) throw new Error('"when" kosulu bos');
   if (when.result && given > 1) throw new Error('result baska kosulla birlestirilemez');
@@ -77,7 +87,8 @@ function parseWhen(raw) {
  * @param {object} raw Ham kayit.
  * @param {function(string): void} warn Uyari fonksiyonu.
  * @returns {object} {sound, speech, music, music_volume, visual, display, priority, max_late_ms,
- *   speech_delay_ms, cooldown_ms}.
+ *   speech_delay_ms, cooldown_ms, repeat_ms, repeat_max, reminder}. reminder: kosul surerken her
+ *   repeat_ms'de yalniz konusmayi (repeat_speech) tekrarlayan icerik; yoksa null.
  */
 function parseContent(raw, warn) {
   const display = raw.display && typeof raw.display === 'object' ? { ...raw.display } : {};
@@ -86,9 +97,20 @@ function parseContent(raw, warn) {
   if (!LAYOUTS.includes(display.layout)) {
     warn(`${raw.id || 'local'}: bilinmeyen layout "${display.layout}" (tablet corner uygular)`);
   }
+  const speech = asList(raw.speech);
+  const repeatMs = asNumber(raw.repeat_s, 0) * 1000;
+  const reminderSpeech = asList(raw.repeat_speech) || speech;
   return {
+    reminder: repeatMs > 0 && reminderSpeech
+      ? { sound: null, speech: reminderSpeech, music: null, music_volume: DEFAULT_MUSIC_VOLUME,
+        visual: null, display: { layout: 'none' }, priority: asNumber(raw.priority, 0),
+        max_late_ms: asNumber(raw.max_late_ms, DEFAULT_MAX_LATE_MS), speech_delay_ms: 0,
+        cooldown_ms: 0 }
+      : null,
+    repeat_ms: repeatMs,
+    repeat_max: Math.floor(asNumber(raw.repeat_max, DEFAULT_REPEAT_MAX)),
     sound: asList(raw.sound),
-    speech: asList(raw.speech),
+    speech,
     music: asList(raw.music),
     music_volume: Math.min(asNumber(raw.music_volume, DEFAULT_MUSIC_VOLUME), 1),
     visual: asList(raw.visual),
@@ -114,6 +136,11 @@ function parseRule(raw, warn) {
   const kind = raw.kind === 'scene' ? 'scene' : 'cue';
   if (kind === 'scene' && when.result) throw new Error('result kosulu yalniz cue olabilir');
   const content = parseContent(raw, warn);
+  if (kind === 'scene' && content.repeat_ms > 0) {
+    warn(`${raw.id}: repeat_s yalniz cue kurallarinda gecerli, yok sayildi`);
+    content.repeat_ms = 0;
+    content.reminder = null;
+  }
   if (kind === 'cue' && content.music) {
     warn(`${raw.id}: music yalniz "kind: scene" kurallarinda calar, yok sayildi`);
     content.music = null;
@@ -170,4 +197,5 @@ function parseRules(doc, warn) {
 
 module.exports = {
   parseRules, DEFAULT_TRANSITIONS, LAYOUTS, LOCAL_TRIGGERS, RESULT_NAMES, ROLES,
+  ELEVATOR_WAITING_NAMES, ELEVATOR_STAGE_NAMES,
 };

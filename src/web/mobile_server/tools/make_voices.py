@@ -49,6 +49,46 @@ def number_to_turkish(n):
     return ' '.join(w for w in words if w)
 
 
+ORDINAL_ONES = ['', 'birinci', 'ikinci', 'üçüncü', 'dördüncü', 'beşinci', 'altıncı', 'yedinci',
+                'sekizinci', 'dokuzuncu']
+ORDINAL_TENS = ['', 'onuncu', 'yirminci', 'otuzuncu', 'kırkıncı', 'ellinci', 'altmışıncı',
+                'yetmişinci', 'sekseninci', 'doksanıncı']
+
+
+def ordinal_to_turkish(n: int) -> str:
+    """0-999 arasi sayiyi Turkce sira sayisina cevirir (3 -> ucuncu, 101 -> yuz birinci)."""
+    if n == 0:
+        return 'sıfırıncı'
+    hundreds, rest = divmod(n, 100)
+    tens, ones = divmod(rest, 10)
+    words = []
+    if hundreds:
+        words += ([ONES[hundreds]] if hundreds > 1 else []) + ['yüz']
+    if ones:
+        words += [TENS[tens]] if tens else []
+        words.append(ORDINAL_ONES[ones])
+    elif tens:
+        words.append(ORDINAL_TENS[tens])
+    else:
+        words[-1] += 'üncü'
+    return ' '.join(w for w in words if w)
+
+
+def floor_key(floor: str) -> str:
+    """Kat adini dosya anahtarina cevirir (-1 -> m1); src/media/catalog.js floorFileKey ile ayni."""
+    text = str(floor).strip().lower()
+    return 'm' + text[1:] if text.startswith('-') else text
+
+
+def floor_phrase(floor: str, names: dict) -> str:
+    """Kat icin "...kata" biciminde okunus verir; floor_names istisnasi once gelir."""
+    if str(floor) in names:
+        return str(names[str(floor)])
+    number = int(floor)
+    return (f'eksi {ordinal_to_turkish(-number)} kata' if number < 0
+            else f'{ordinal_to_turkish(number)} kata')
+
+
 def spoken(text):
     return re.sub(r'\d+', lambda m: number_to_turkish(int(m.group())), text)
 
@@ -70,10 +110,22 @@ def finish(x, rate):
     return x
 
 
+def collect_floors(doc: dict) -> dict:
+    """per_floor cumlelerinden {kat/<grup>/<anahtar>: metin} uretir; kat listesi phrases.yaml'dadir."""
+    names = doc.get('floor_names') or {}
+    texts = {}
+    for floor in doc.get('floors') or []:
+        for group, template in (doc.get('per_floor') or {}).items():
+            texts[f'{group}/{floor_key(floor)}'] = template.replace(
+                '{kat}', floor_phrase(floor, names))
+    return texts
+
+
 def collect(phrases_file, addresses_file):
     """{goreli dosya adi: okunacak metin} sozlugu."""
     doc = yaml.safe_load(phrases_file.read_text(encoding='utf-8'))
     texts = dict(doc.get('phrases') or {})
+    texts.update(collect_floors(doc))
     if addresses_file:
         for point in yaml.safe_load(addresses_file.read_text(encoding='utf-8'))['addresses']:
             if not re.fullmatch(r'[a-z0-9][a-z0-9_]{0,47}', str(point['id'])):

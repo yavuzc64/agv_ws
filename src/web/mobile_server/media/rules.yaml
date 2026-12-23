@@ -12,10 +12,16 @@
 #   when        mode, task_state (tek deger ya da liste), result, battery_below [%], distance_below [m], for_s [s]
 #               Birden cok kosul birlikte saglanmalidir; result tek basina kullanilir.
 #               mode: PICKUP = varildi, teslim onayi bekleniyor; IDLE kurallari onaydan sonra calisir.
+#               elevator_waiting: none | door_open | floor_ready | resume | other (ManagerState.elevator_waiting_for;
+#                 other = bilinmeyen yeni adim). elevator_stage: NONE | ENTER_CABIN | EXIT_CABIN | TO_DOOR
+#                 (ElevatorRide.STAGE_*; NONE = asama suren bir adim degil).
 #   kind        cue (varsayilan, kosul olusunca bir kez) | scene (kosul surdukce)
 #   sound       kisa efekt (birkac saniye)    speech  konusma    visual  png/jpg/mp4
 #               Her biri tek kimlik ya da aday listesi olabilir; "{waypoint_id}" hedef kimligi,
-#               "{voice}" secili ses (media.voice) olur. Konusmalar: tools/make_voices.py
+#               "{floor}" asansor hedef kati (-1 -> m1), "{voice}" secili ses (media.voice) olur.
+#               Konusmalar: tools/make_voices.py
+#   repeat_s    yalniz cue: kosul surerken her bu kadar saniyede konusma tekrarlanir; onay gelip kosul bitince susar
+#               repeat_max (varsayilan 3) en cok tekrar sayisi; repeat_speech tekrarda okunacak (yoksa speech)
 #   music       yalniz scene: dongude calan dosya     music_volume  0-1 (varsayilan 0.5)
 #   priority    buyuk sayi once gelir          cooldown_s  ayni cue en az bu kadar arayla
 #   max_late_ms dosya bu surede hazir olmazsa atlanir (varsayilan 2000)
@@ -62,9 +68,80 @@ rules:
     visual: gorsel/yardim
     display: { layout: banner, edge: top, duration_s: 10, text: "Yardıma ihtiyacım var" }
 
-  - id: asansor_yardim
-    when: { task_state: ELEVATOR_WAIT }
+  # Asansor: insandan her adimda ne istendigi ayri soylenir (cumleler tools/phrases.yaml).
+  - id: asansor_cagir
+    when: { mode: ELEVATOR, elevator_waiting: door_open }
     priority: 9
+    sound: efekt/uyari
+    speech: "ses/{voice}/asansor_cagir"
+    speech_delay_ms: 600
+    repeat_s: 20
+    repeat_max: 3
+    repeat_speech: "ses/{voice}/asansor_cagir_tekrar"
+    visual: gorsel/asansor_cagir
+    display: { layout: corner, position: top_right, size: medium, duration_s: 20, text: "Asansörü çağırın, kapıyı açık tutun" }
+
+  - id: asansor_biniyor
+    when: { mode: ELEVATOR, elevator_stage: ENTER_CABIN, elevator_waiting: none }
+    priority: 9
+    speech: "ses/{voice}/asansor_biniyor"
+    visual: gorsel/asansor_kapi_tut
+    display: { layout: corner, position: top_right, size: medium, duration_s: 10, text: "Lütfen kapıyı açık tutun" }
+
+  - id: asansor_kata_bas
+    when: { mode: ELEVATOR, elevator_waiting: floor_ready }
+    priority: 9
+    sound: efekt/uyari
+    speech: ["ses/{voice}/kata_bas/{floor}", "ses/{voice}/kata_bas_genel"]
+    speech_delay_ms: 600
+    repeat_s: 20
+    repeat_max: 3
+    repeat_speech: "ses/{voice}/kata_bas_tekrar"
+    visual: gorsel/asansor_kata_bas
+    display: { layout: corner, position: top_right, size: medium, duration_s: 20, text: "Gidilecek kata basın, kata gelince onaylayın" }
+
+  - id: asansor_cikiyor
+    when: { mode: ELEVATOR, elevator_stage: EXIT_CABIN, elevator_waiting: none }
+    priority: 9
+    speech: "ses/{voice}/asansor_cikiyor"
+    visual: gorsel/asansor_cik
+    display: { layout: corner, position: top_right, size: medium, duration_s: 10, text: "Lütfen kapıyı açık tutun" }
+
+  - id: asansor_kapi_kapali
+    when: { mode: ELEVATOR, elevator_waiting: resume, elevator_stage: ENTER_CABIN }
+    priority: 9
+    sound: efekt/uyari
+    speech: "ses/{voice}/kapi_kapali"
+    speech_delay_ms: 600
+    repeat_s: 20
+    repeat_max: 2
+    visual: gorsel/asansor_kapi_tut
+    display: { layout: corner, position: top_right, size: medium, duration_s: 20, text: "Kapıyı açık tutun, tekrar deneyin" }
+
+  - id: asansor_cikamadim
+    when: { mode: ELEVATOR, elevator_waiting: resume, elevator_stage: EXIT_CABIN }
+    priority: 9
+    sound: efekt/uyari
+    speech: "ses/{voice}/cikamadim"
+    speech_delay_ms: 600
+    repeat_s: 20
+    repeat_max: 2
+    visual: gorsel/asansor_cik
+    display: { layout: corner, position: top_right, size: medium, duration_s: 20, text: "Önümü açıp devam edin" }
+
+  # Yukaridaki ozel kurallarin kapsamadigi asansor beklemeleri (yeni adim adi ya da baska asama) icin genel yardim.
+  - id: asansor_yardim
+    when: { task_state: ELEVATOR_WAIT, elevator_waiting: other }
+    priority: 8
+    sound: efekt/uyari
+    speech: "ses/{voice}/yardim"
+    speech_delay_ms: 600
+    visual: gorsel/yardim
+    display: { layout: banner, edge: top, duration_s: 10, text: "Asansör için yardımınız gerekiyor" }
+
+  - id: asansor_yardim_devam
+    when: { task_state: ELEVATOR_WAIT, elevator_waiting: resume, elevator_stage: [NONE, TO_DOOR] }
+    priority: 8
     sound: efekt/uyari
     speech: "ses/{voice}/yardim"
     speech_delay_ms: 600

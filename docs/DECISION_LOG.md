@@ -563,3 +563,8 @@ K29 ek 2 (2026-12-07 akşam saha): hızlı bölgede normal alanla 0,9, 0,88 üst
 ### K34. Asansör ön odasında duvara çarpma düzeltmesi (2026-12-23)
 - **Karar (kullanıcı onayı):** kabin içi duvar hizalaması kapatıldı, lidar maskesinin 10 cm'lik ön payı kaldırıldı, kabin sonrası konum araması tam tura çıkarıldı ve sürüş için uyum eşiği %75 oldu. Odadan çıkışa onayla devam edilirken önce konum aranır. Sebepler, kayıtlar ve kalan riskler: `docs/ASANSOR_CARPMA_RAPORU.md`.
 - **Denenmedi:** robotta; yalnız birim testleri ve 21-22 Aralık kayıtları.
+
+### K35. Tablette asansör konuşmaları (`MultiFloorTablet`, 2026-12-23)
+- **Karar (kullanıcı):** asansör beklemesinde tek genel "yardım" yerine adıma özel konuşma ve küçük görsel: asansörü çağır, kapıyı açık tut, kata bas, kata gelince haber ver, çıkışta kapıyı açık tut; kapı kapalı kalırsa ve çıkış takılırsa ayrı cümleler. İnsan yanıt vermezse 20 s arayla en çok 3 hatırlatma (`repeat_s`).
+- **Yöntem:** yalnız sunucu tarafı (APK değişmez). Kural motoru `elevator_waiting` ve `elevator_stage` koşullarını bilir; kat numarası klip birleştirmeyle değil kat başına tam cümleyle (`kata_bas/<kat>`, kat listesi `tools/phrases.yaml`: -1, 0-4, 100, 101, 102 yedek) verilir, çünkü tablet tek konuşma dosyası oynatır ve birleştirme tonlamada dikiş bırakır. Ayrıntı: `src/web/mobile_server/docs/MEDYA.md`.
+- **Açık:** konuşma dosyaları henüz üretilmedi (`tools/make_voices.py`, TTS ortamı kullanıcıda); üretilene kadar `ornek icerik uyarisiz yuklenir` testi eksik dosya uyarısı verir. Tabletle ve robotta denenmedi; birim testleri geçti.

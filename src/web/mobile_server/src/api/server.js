@@ -127,7 +127,7 @@ function dispatchMedia(media, method, route, body) {
     if (typeof body.rule_id !== 'string') {
       throw new MissionError(400, 'bad_request', 'rule_id gerekli');
     }
-    return { status: 200, body: media.preview(body.rule_id, body.waypoint_id) };
+    return { status: 200, body: media.preview(body.rule_id, body.waypoint_id, body.floor_key) };
   }
   return null;
 }

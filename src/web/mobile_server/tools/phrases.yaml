@@ -13,8 +13,25 @@ phrases:
   onay_bekliyor: "Kargonuzu aldıktan sonra lütfen ekrandan onaylayın."
   iptal: "Görev iptal edildi."
   batarya_dusuk: "Bataryam azalıyor. Lütfen beni şarj edin."
+  # Asansor (kurallar: media/rules.yaml, asansor_*). Kati bilinmeyen cumle: kata_bas_genel.
+  asansor_cagir: "Merhaba! Asansöre binmem için yardımınız gerekiyor. Lütfen asansörü çağırın, kapı açılınca açık tutun ve ekrandan onaylayın."
+  asansor_cagir_tekrar: "Asansörü çağırıp kapıyı açık tutarsanız, lütfen ekrandan onaylayın."
+  asansor_biniyor: "Teşekkürler, asansöre giriyorum. Lütfen kapıyı açık tutun."
+  kata_bas_genel: "Asansördeyim. Lütfen gideceğim kata basın. Kata geldiğimizde kapıyı açık tutup ekrandan haber verin; onayınızla asansörden çıkacağım."
+  kata_bas_tekrar: "Kata geldiğimizde ekrandan haber verirseniz, asansörden çıkacağım."
+  asansor_cikiyor: "Teşekkürler! Asansörden çıkıyorum. Lütfen kapıyı açık tutun."
+  kapi_kapali: "Kapı kapalı kaldı. Lütfen açık tutun, ardından ekrandan 'Tekrar dene'ye basın. Açılmıyorsa başka asansörü seçebilirsiniz."
+  cikamadim: "Asansörden çıkamadım. Lütfen önümü açın ve ekrandan devam edin."
 # Her "goal" noktasi icin ayri dosya: files/ses/<ses>/<grup>/<nokta_kimligi>.ogg
 # {ad} noktanin adidir; rakamlar yaziyla okunur. Ek uyumu gerektirmeyen cumleler kullanin.
 per_destination:
   gidis: "Hedefim, {ad}. Yola çıkıyorum."
   varis: "{ad}, teslimat noktasına geldim. Lütfen kargonuzu alın."
+
+# Asansor hedef kati icin ayri dosya: files/ses/<ses>/<grup>/<kat anahtari>.ogg (-1 -> m1). {kat} "...kata" okunusudur
+# (ucuncu kata, eksi birinci kata). Kat eklemek icin floors listesine yazip betigi yeniden calistirin.
+floors: ['-1', '0', '1', '2', '3', '4', '100', '101', '102']   # 102 yedek
+floor_names:               # okunus istisnasi; yazilmayan kat sira sayisiyla okunur
+  '0': "zemin kata"
+per_floor:
+  kata_bas: "Asansördeyim. Lütfen {kat} basın. Kata geldiğimizde kapıyı açık tutup ekrandan haber verin; onayınızla asansörden çıkacağım."

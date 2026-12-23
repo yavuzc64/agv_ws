@@ -1,9 +1,9 @@
 'use strict';
 
 const { EventEmitter } = require('node:events');
-const { MediaCatalog } = require('./catalog');
+const { MediaCatalog, floorFileKey } = require('./catalog');
 const { RuleEngine } = require('./ruleEngine');
-const { ROLES } = require('./rules');
+const { ROLES, ELEVATOR_WAITING_NAMES, ELEVATOR_STAGE_NAMES } = require('./rules');
 const { MissionError } = require('../mission/missionService');
 
 const MB = 1024 * 1024;
@@ -90,7 +90,13 @@ class MediaService extends EventEmitter {
    */
   stateContext(state) {
     const waiting = state.mode === 'IDLE' && this.mission.awaitingPickup();
-    const patch = { mode: waiting ? 'PICKUP' : state.mode, task_state: state.task_state };
+    const asked = state.elevator_waiting_for || 'none';
+    const patch = {
+      mode: waiting ? 'PICKUP' : state.mode,
+      task_state: state.task_state,
+      elevator_waiting: ELEVATOR_WAITING_NAMES.includes(asked) ? asked : 'other',
+      elevator_stage: ELEVATOR_STAGE_NAMES[state.elevator_stage] || 'NONE',
+    };
     if (state.mode !== 'NAVIGATING') patch.distance = null;
     return patch;
   }
@@ -170,11 +176,12 @@ class MediaService extends EventEmitter {
    * @param {object} content Normalize icerik.
    * @param {string} key Tabletin tekrarlari ayirt ettigi anahtar.
    * @param {string|null} waypointId Hedef kimligi.
+   * @param {string|null} [floorKey] Asansor hedef kati dosya anahtari.
    * @returns {object|null} Govde; calinacak/gosterilecek hicbir sey yoksa null.
    */
-  build(id, content, key, waypointId) {
+  build(id, content, key, waypointId, floorKey = null) {
     const { sound, speech, music, visual } = Object.fromEntries(ROLES.map(
-      (role) => [role, this.catalog.resolve(content[role], role, waypointId)]));
+      (role) => [role, this.catalog.resolve(content[role], role, waypointId, floorKey)]));
     const shows = content.display.layout !== 'none';
     if (!sound && !speech && !music && !(shows && (visual || content.display.text))) return null;
     return {
@@ -193,6 +200,14 @@ class MediaService extends EventEmitter {
   }
 
   /**
+   * Asansorde basilacak katin dosya anahtari; gorev yoksa ya da kat bilinmiyorsa null.
+   * @returns {string|null} Anahtar.
+   */
+  elevatorFloorKey() {
+    return floorFileKey(this.ros.lastState?.elevator_target_floor);
+  }
+
+  /**
    * Motorun tek seferlik olayini yayinlar.
    * @param {object} rule Kural.
    * @param {number} seq Sira no.
@@ -202,7 +217,7 @@ class MediaService extends EventEmitter {
     if (!this.enabled) return;
     const finished = Boolean(rule.when.result || (rule.when.mode || []).includes('PICKUP'));
     const target = this.mission.targetId({ includeFinished: finished });
-    const cue = this.build(rule.id, rule, `${rule.id}#${seq}`, target);
+    const cue = this.build(rule.id, rule, `${rule.id}#${seq}`, target, this.elevatorFloorKey());
     if (cue) this.send('cue', cue);
   }
 
@@ -214,7 +229,7 @@ class MediaService extends EventEmitter {
    */
   onScene(rule, seq) {
     const cue = rule && this.build(rule.id, rule,
-      `${rule.id}#${seq}@${this.catalog.version}`, this.mission.targetId());
+      `${rule.id}#${seq}@${this.catalog.version}`, this.mission.targetId(), this.elevatorFloorKey());
     clearTimeout(this.previewTimer);
     this.scene = cue || { key: null };
     if (this.enabled) this.send('scene', this.scene);
@@ -251,7 +266,7 @@ class MediaService extends EventEmitter {
     for (const { rule, priority } of wanted) {
       for (const role of ROLES) {
         if (role === 'visual' && rule.display.layout === 'none') continue;
-        const asset = this.catalog.resolve(rule[role], role, target);
+        const asset = this.catalog.resolve(rule[role], role, target, this.elevatorFloorKey());
         if (!asset || asset.delivery !== 'cache' || seen.has(asset.sha256)) continue;
         if (asset.size > budget) continue;
         budget -= asset.size;
@@ -295,17 +310,19 @@ class MediaService extends EventEmitter {
    * yalniz sahnede calar) ve sure dolunca gercek sahne geri gelir; digerleri cue olur.
    * @param {string} ruleId Kural kimligi.
    * @param {string} [waypointId] Sablon icin hedef.
+   * @param {string} [floorKey] "{floor}" sablonu icin kat anahtari (ornek m1, 3); yoksa suren gorevin kati.
    * @returns {object} Yollanan cue.
    * @throws {MissionError} Medya kapali, kural yok ya da icerik bulunamadi.
    */
-  preview(ruleId, waypointId) {
+  preview(ruleId, waypointId, floorKey) {
     if (!this.enabled) throw new MissionError(409, 'media_disabled', 'medya kapali');
     const rule = this.catalog.parsed.rules.find((r) => r.id === ruleId);
     if (!rule) throw new MissionError(404, 'rule_not_found', `kural yok: ${ruleId}`);
     const display = rule.kind === 'scene'
       ? { duration_s: PREVIEW_DURATION_S, loop: true, ...rule.display } : rule.display;
     const target = waypointId || this.mission.targetId({ includeFinished: true });
-    const cue = this.build(rule.id, { ...rule, display }, `preview:${rule.id}#${Date.now()}`, target);
+    const cue = this.build(rule.id, { ...rule, display }, `preview:${rule.id}#${Date.now()}`, target,
+      floorKey || this.elevatorFloorKey());
     if (!cue) throw new MissionError(422, 'no_content', 'kuralin dosyalari bulunamadi');
     clearTimeout(this.previewTimer);
     if (!cue.music) {

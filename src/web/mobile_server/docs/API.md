@@ -37,7 +37,7 @@ Açık tutulan HTTP bağlantısı (`text/event-stream`). Her olay `event: <ad>` 
 | `GET /media/config` | `media_config` olayıyla aynı gövde | |
 | `GET /media/files/<sha256>` | dosya (`Range`, `ETag` destekli) | 404 (yok ya da medya kapalı) |
 | `POST /media/enabled` `{"enabled":false,"purge_cache":false}` | yeniden başlatmadan aç/kapat; kalıcı değil | 400 |
-| `POST /media/preview` `{"rule_id":"engel","waypoint_id":"db07"}` | kuralı araç sürmeden tablete oynat (`waypoint_id` isteğe bağlı) | 404 `rule_not_found`, 409 `media_disabled`, 422 `no_content` |
+| `POST /media/preview` `{"rule_id":"engel","waypoint_id":"db07","floor_key":"3"}` | kuralı araç sürmeden tablete oynat (`waypoint_id` ve asansör katı için `floor_key` isteğe bağlı) | 404 `rule_not_found`, 409 `media_disabled`, 422 `no_content` |
 
 ### SSE olayları
 Bağlanınca `snapshot` ardından `media_config`, `prefetch`, `scene` gelir.

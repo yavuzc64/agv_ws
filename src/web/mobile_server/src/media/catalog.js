@@ -282,17 +282,19 @@ class MediaCatalog {
 
   /**
    * Aday listesinden ilk bulunan uygun dosyayi secer; "{voice}" secili sese,
-   * "{waypoint_id}" hedefe donusur.
+   * "{waypoint_id}" hedefe, "{floor}" asansor hedef katinin dosya anahtarina donusur.
    * @param {string[]|null} refs Aday kimlikleri.
    * @param {string} role Rol.
    * @param {string|null} waypointId Hedef kimligi.
+   * @param {string|null} [floorKey] Kat anahtari (bkz. floorFileKey); yoksa "{floor}" adaylari atlanir.
    * @returns {object|null} Asset kaydi.
    */
-  resolve(refs, role, waypointId) {
+  resolve(refs, role, waypointId, floorKey = null) {
     for (const ref of refs || []) {
       if (ref.includes('{waypoint_id}') && !waypointId) continue;
-      const asset = this.assets.get(
-        ref.replace('{voice}', this.cfg.voice).replace('{waypoint_id}', waypointId));
+      if (ref.includes('{floor}') && !floorKey) continue;
+      const asset = this.assets.get(ref.replace('{voice}', this.cfg.voice)
+        .replace('{waypoint_id}', waypointId).replace('{floor}', floorKey));
       if (asset && this.fits(asset, role)) return asset;
     }
     return null;
@@ -308,4 +310,14 @@ class MediaCatalog {
   }
 }
 
-module.exports = { MediaCatalog };
+/**
+ * Kat adini konusma dosyasi anahtarina cevirir (-1 -> m1, 100 -> 100); tools/make_voices.py ile ayni.
+ * @param {*} floor ManagerState.elevator_target_floor.
+ * @returns {string|null} Anahtar; kat bos ya da dosya adina uygun degilse null.
+ */
+function floorFileKey(floor) {
+  const key = String(floor ?? '').trim().toLowerCase().replace(/^-/, 'm');
+  return /^[a-z0-9_]{1,16}$/.test(key) ? key : null;
+}
+
+module.exports = { MediaCatalog, floorFileKey };

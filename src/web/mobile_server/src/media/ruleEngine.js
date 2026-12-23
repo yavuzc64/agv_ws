@@ -5,13 +5,16 @@ const { EventEmitter } = require('node:events');
 /**
  * Durum kosullari saglaniyor mu (result kosullu kurallar burada eslesmez).
  * @param {object} when Kosul.
- * @param {{mode:?string,task_state:?string,battery:?number,distance:?number}} ctx Anlik durum.
+ * @param {{mode:?string,task_state:?string,battery:?number,distance:?number,
+ *   elevator_waiting:?string,elevator_stage:?string}} ctx Anlik durum.
  * @returns {boolean} Tum verilen kosullar dogruysa true.
  */
 function matches(when, ctx) {
   if (when.result) return false;
   if (when.mode && !when.mode.includes(ctx.mode)) return false;
   if (when.task_state && !when.task_state.includes(ctx.task_state)) return false;
+  if (when.elevator_waiting && !when.elevator_waiting.includes(ctx.elevator_waiting)) return false;
+  if (when.elevator_stage && !when.elevator_stage.includes(ctx.elevator_stage)) return false;
   if (when.battery_below !== null && !(ctx.battery !== null && ctx.battery < when.battery_below)) {
     return false;
   }
@@ -34,7 +37,10 @@ class RuleEngine extends EventEmitter {
   constructor({ now = Date.now } = {}) {
     super();
     this.now = now;
-    this.context = { mode: null, task_state: null, battery: null, distance: null };
+    this.context = {
+      mode: null, task_state: null, battery: null, distance: null,
+      elevator_waiting: 'none', elevator_stage: 'NONE',
+    };
     this.rules = [];
     this.slots = new Map();
     this.lastFired = new Map();
@@ -90,25 +96,47 @@ class RuleEngine extends EventEmitter {
       const slot = this.slots.get(rule.id);
       const now = matches(rule.when, this.context);
       if (now && !slot) {
-        const fresh = { active: false, timer: null, seq: 0 };
+        const fresh = { active: false, timer: null, repeatTimer: null, seq: 0 };
         this.slots.set(rule.id, fresh);
         if (rule.for_ms > 0) {
           fresh.timer = setTimeout(() => {
             this.activate(fresh);
             if (rule.kind !== 'cue') this.updateScene(false);
             else if (!silent) this.fire(rule);
+            this.startReminders(rule, fresh);
           }, rule.for_ms);
           fresh.timer.unref();
         } else {
           this.activate(fresh);
           if (rule.kind === 'cue' && !silent) fired.push(rule);
+          this.startReminders(rule, fresh);
         }
       } else if (!now && slot) {
         clearTimeout(slot.timer);
+        clearInterval(slot.repeatTimer);
         this.slots.delete(rule.id);
       }
     }
     fired.sort((a, b) => b.priority - a.priority).forEach((rule) => this.fire(rule));
+  }
+
+  /**
+   * Kosul surerken konusmayi repeat_ms arayla en cok repeat_max kez tekrarlar; kosul bitince
+   * evaluate zamanlayiciyi temizler, boylece onay gelince hatirlatma hemen susar.
+   * @param {object} rule Kural.
+   * @param {object} slot Kuralin yuvasi.
+   * @returns {void}
+   */
+  startReminders(rule, slot) {
+    if (!rule.reminder || rule.repeat_max <= 0) return;
+    let count = 0;
+    slot.repeatTimer = setInterval(() => {
+      count += 1;
+      if (count >= rule.repeat_max) clearInterval(slot.repeatTimer);
+      this.sequence += 1;
+      this.emit('cue', { ...rule, ...rule.reminder, id: `${rule.id}_hatirlat` }, this.sequence);
+    }, rule.repeat_ms);
+    slot.repeatTimer.unref();
   }
 
   /**
@@ -157,7 +185,10 @@ class RuleEngine extends EventEmitter {
    * @returns {void}
    */
   clearTimers() {
-    this.slots.forEach((slot) => clearTimeout(slot.timer));
+    this.slots.forEach((slot) => {
+      clearTimeout(slot.timer);
+      clearInterval(slot.repeatTimer);
+    });
   }
 }
 
