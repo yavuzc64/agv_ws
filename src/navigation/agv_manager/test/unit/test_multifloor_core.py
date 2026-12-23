@@ -16,9 +16,10 @@
 
 import math
 
+from agv_manager.core import cabin_exit
 from agv_manager.core.building import Building, ElevatorSettings, load
 from agv_manager.core.elevator_frame import plan_arrival, to_other_floor
-from agv_manager.core.elevator_network import find_routes, Ride
+from agv_manager.core.elevator_network import find_routes, floor_entry_points, Ride
 from agv_manager.core.elevator_route import (
     heading_to_rad, STAGE_ENTER_CABIN, STAGE_EXIT_CABIN, stage_route, STAGE_TO_DOOR,
     STAGE_TO_FRONT)
@@ -217,3 +218,28 @@ def test_broken_building_file_does_not_crash(tmp_path) -> None:
     (tmp_path / 'building.yaml').write_text('elevators: {a: {priority: yuksek}}\n')
     building = load(str(tmp_path))
     assert building.floors == {} and 'priority' in building.errors[0]
+
+
+def test_floor_entry_point_is_elevator_exit() -> None:
+    """Baska kata inilen yer asansor onudur; ayni kat ve yolsuz kat sonuca girmez."""
+    floors = {'0': [_elevator('e1')], '1': [_elevator('e1')], '5': []}
+    entries = floor_entry_points(_building(floors), '0', (0.0, -3.0),
+                                 {'0': (1.0, 1.0), '1': (4.0, 4.0), '5': (0.0, 0.0)})
+    assert entries == {'1': (0.0, -2.0)}
+
+
+def test_wall_heading_is_zero_when_parallel_and_signed_when_rotated() -> None:
+    """Paralel duvarlarda aci 0; duvarlar sola donukse pozitif; duvar yoksa None."""
+    def walls(angle: float) -> list:
+        """Robota gore angle kadar donuk, iki yanda 0.35 m'de duvar noktalari."""
+        points = []
+        for step in range(10):
+            along = -0.2 + 0.1 * step
+            for side in (0.35, -0.35):
+                points.append((along * math.cos(angle) - side * math.sin(angle),
+                               along * math.sin(angle) + side * math.cos(angle)))
+        return points
+    assert cabin_exit.wall_heading_rad(walls(0.0), 0.3, 0.8, 1.0, 5, 0.4) == pytest.approx(0.0)
+    angle = cabin_exit.wall_heading_rad(walls(0.2), 0.3, 0.8, 1.0, 5, 0.4)
+    assert angle == pytest.approx(0.2, abs=0.03)
+    assert cabin_exit.wall_heading_rad([(0.0, 0.3)], 0.3, 0.8, 1.0, 5, 0.4) is None

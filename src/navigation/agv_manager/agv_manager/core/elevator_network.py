@@ -22,7 +22,7 @@ yollar acilir.
 
 from dataclasses import dataclass
 import math
-from typing import AbstractSet, List, Optional, Tuple
+from typing import AbstractSet, Dict, List, Optional, Tuple
 
 from agv_manager.core.building import Building
 from navigation.core.map_bundle import Elevator
@@ -181,3 +181,30 @@ def find_routes(building: Building, start: str, goal: str, start_xy: Optional[Po
         priorities = [building.settings(ride.elevator_id).priority for ride in rides]
         ranked.append(((-min(priorities), -sum(priorities), distance_m), rides))
     return [rides for _, rides in sorted(ranked, key=lambda item: item[0])]
+
+
+def floor_entry_points(building: Building, start: str, start_xy: Optional[Point],
+                       goals: Dict[str, Point]) -> Dict[str, Point]:
+    """Her hedef kata asansorden inilen yeri verir; yolu olmayan kat sonuca girmez.
+
+    Args:
+        building: Bina.
+        start: Bulunulan kat.
+        start_xy: Robotun konumu.
+        goals: Kat -> o kattaki bir hedefin (x, y) konumu; kapi secimi ona gore yapilir.
+
+    Returns:
+        Kat -> inilen noktanin (x, y) [m] degeri.
+    """
+    entries = {}
+    for floor, goal_xy in goals.items():
+        if floor == start:
+            continue
+        routes = find_routes(building, start, floor, start_xy, goal_xy)
+        if not routes or not routes[0]:
+            continue
+        last = routes[0][-1]
+        arrival = building.elevator(floor, last.elevator_id)
+        if arrival is not None:
+            entries[floor] = approach_point(arrival, last.exit_door)
+    return entries

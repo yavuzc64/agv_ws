@@ -21,6 +21,7 @@ Nav2 ile, baska kat hedefi asansor yolculugu (ElevatorClient.start_trip) ile sur
 
 import time
 
+from agv_manager.core.elevator_network import floor_entry_points
 from agv_manager.core.mission import Action, choose_terminal, Mission, order_stops, Phase
 from agv_manager.core.nav_task_fsm import Event as NavEvent, TaskState
 from agv_nav_msgs.msg import ManagerState
@@ -82,7 +83,11 @@ class MissionClient:
             stops.append(address)
         pose = node._amcl_pose()
         position = None if pose is None else (pose[0], pose[1])
-        ordered = order_stops(stops, node.floor, position)
+        goals = {}
+        for item in stops:
+            goals.setdefault(item.floor, (item.x_m, item.y_m))
+        entries = floor_entry_points(node.building, node.floor, position, goals)
+        ordered = order_stops(stops, node.floor, position, entries)
         self._run(self.mission.start([item.global_id for item in ordered]))
         if self.mission.phase is Phase.IDLE:
             return f'reddedildi: {self.mission.message}'
@@ -135,7 +140,7 @@ class MissionClient:
         node = self.node
         pose = node._amcl_pose()
         terminal = choose_terminal(
-            node.building.addresses if node.building else [], node.floor,
+            node.building.addresses() if node.building else [], node.floor,
             None if pose is None else (pose[0], pose[1]),
             node.building.home_floor if node.building else '')
         if terminal is None:

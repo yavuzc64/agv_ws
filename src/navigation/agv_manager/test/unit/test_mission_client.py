@@ -34,12 +34,16 @@ class _Building:
     """Iki duraklik ve bir terminalli sahte bina."""
 
     home_floor = '0'
-    addresses = [_address('a', '0', 1.0), _address('b', '0', 5.0),
-                 _address('sarj', '0', 0.0, terminal=True)]
+    items = [_address('a', '0', 1.0), _address('b', '0', 5.0),
+             _address('sarj', '0', 0.0, terminal=True)]
+
+    def addresses(self):
+        """Butun adresler (gercek Building.addresses gibi metot)."""
+        return self.items
 
     def find_address(self, query, current_floor):
         """Genel kimlik ya da kisa kimlikle adres bulur."""
-        return next((item for item in self.addresses
+        return next((item for item in self.items
                      if query in (item.global_id, item.address_id)), None)
 
 
