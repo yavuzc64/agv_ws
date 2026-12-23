@@ -46,6 +46,8 @@ import yaml
 BUNDLE_VERSION = 1
 MANIFEST_NAME = 'manifest.yaml'
 MAP_YAML_NAME = 'map.yaml'
+# Bilinmeyen piksel (205) olasiligi 0.196; esik bundan buyukse map_server onu bos okur.
+MAX_FREE_THRESH = 0.196
 MAP_IMAGE_NAME = 'map.pgm'
 ZONES_NAME = 'zones.yaml'
 ADDRESSES_NAME = 'addresses.yaml'
@@ -1260,6 +1262,8 @@ def _write_bundle_files(revision_dir: Path, out_dir: Path, layers_by_role: Dict[
     """
     map_yaml = _load_yaml(revision_dir / MAP_YAML_NAME)
     map_yaml['image'] = MAP_IMAGE_NAME
+    map_yaml['free_thresh'] = min(float(map_yaml.get('free_thresh', MAX_FREE_THRESH)),
+                                  MAX_FREE_THRESH)
     width, height, pixels = read_pgm(revision_dir / MAP_IMAGE_NAME)
     write_pgm(out_dir / MAP_IMAGE_NAME, width, height, pixels)
     _write_yaml(out_dir / MAP_YAML_NAME, map_yaml)
