@@ -4,7 +4,7 @@ floor: '100'
 source:
   editor_map: lab100
   revision: r0006
-bundle_sha: 85141692603979e04dec2543fc6aadf705070bc6fe60b189cff5267e172804f0
+bundle_sha: 923b934c7b8bafc80cfd4675f048924ecd374bd0a92127509ea0c5435e8c3709
 files:
   addresses.yaml: 80d31b99e3c3ef1768a03461e60f4bd58aad79cdb5d09708f712ab07ae94a33d
   elevators.yaml: da576113a091bab4a1548e7ea881943afb21befec49f38c70b5e872e7306f592
@@ -12,7 +12,7 @@ files:
   keepout.pgm: e8a89dc1607d26bd7ffa92e67aae9f11db641344efe3103b35e8ff578c66c999
   keepout.yaml: 057faaefca116b549ec9b95cd582f913e0fdfd4cbc779d6a5886e4ef8781debe
   map.pgm: 80dcfab036891ca54015e3f0ac52b43d981e0e266e2c17fadbed4c4e7ee8fbf7
-  map.yaml: f4fdc7be8e5a811963604a8bfcd4fa44fcd98ea239fb118fc592383b041ebcca
+  map.yaml: b1dedc29ae45bd7065dae11c3604d0adcaf1a1ac95955178c71d826dc87660d4
   speed.pgm: e8a89dc1607d26bd7ffa92e67aae9f11db641344efe3103b35e8ff578c66c999
   speed.yaml: b905a151bfa2b8ac5f03755ae745ec6f741eca476a3d7d4120b67f4b92f87ec8
   zones.yaml: 7d2bf4ad21c118e1e2f3d38686ca41236f2d752e6e4e4ed470bba5fbb5fb4e08
