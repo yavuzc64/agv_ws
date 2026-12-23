@@ -50,7 +50,7 @@ from agv_manager.core.recovery_report import (
     health_text, reason_text, RecoveryNarrator, stuck_text)
 from agv_manager.core.scan_match import (
     find_better_pose, LidarMount, OccupancyMatcher, required_match, scan_points_in_base,
-    search_best_pose, SearchRules, SearchWindow)
+    search_around_centers, search_best_pose, SearchRules, SearchWindow)
 from agv_manager.core.supervisor import GroupConfig, GroupHealth, GroupState, Supervisor
 from agv_manager.core.system_fsm import (
     BLOCKING_MODES, Mode, SystemFsm, SystemInputs, TaskPolicy)
@@ -577,6 +577,10 @@ class ManagerNode(Node):
                       'Kat degisiminde harita ve ilk poz icin azami sure [s]')
         self._declare('elevator_loc_settle_s', 1.0,
                       'Cikistan sonra konum dogrulamadan once bekleme [s]')
+        self._declare('elevator_loc_min_match', 0.75,
+                      'Asansor odasinda surmeden once gereken en az tarama uyumu (0..1)')
+        self._declare('elevator_loc_range_m', 0.8,
+                      'Asansor odasinda poz aramasinin her yana mesafesi [m]')
         self._declare('elevator_plc_wait_s', 5.0,
                       'PLC pivot modu onayi icin azami sure; asilirsa uyarip devam eder [s]')
         self._declare('field_mode_enabled', True,
@@ -1908,10 +1912,6 @@ class ManagerNode(Node):
         ratio, _, estimate = measurement
         return ratio, self.matcher.can_stand_at(*estimate[:2])
 
-    def loc_min_match(self) -> float:
-        """Konum dogru sayilan en az uyum orani."""
-        return self._loc_min_match()
-
     def _set_map_refusal(self, map_id: str) -> str:
         """Haritanin su an degistirilememe nedenini verir.
 
@@ -2135,17 +2135,15 @@ class ManagerNode(Node):
             f'yaw={math.degrees(saved.yaw_rad):.0f} derece, {age_s:.0f} s once); '
             "RViz'de dogrulayin")
 
-    def relocalize_near(self, x_m: float, y_m: float, yaw_rad: float) -> Optional[float]:
-        """Beklenen poz cevresinde taramayi haritaya oturtur ve bulunan pozu AMCL'ye verir.
+    def relocalize_near(self, centers: list, fallback: Optional[tuple]) -> Optional[float]:
+        """Beklenen pozlarin cevresinde taramayi haritaya oturtur ve bulunan pozu AMCL'ye verir.
 
         Kabinden cikista kullanilir: kabinde AMCL bozulur, robotun asansor onunde oldugu
-        bilinir. Robot kabine bakiyor da olabilir (geri cikis), ters yon de aranir; belirgin
-        ustun degilse beklenen yon secilir.
+        bilinir ama yonu bilinmez (cikista oda kapisina donmus olabilir), bu yuzden tam tur aranir.
 
         Args:
-            x_m: Beklenen x [m] (map).
-            y_m: Beklenen y [m] (map).
-            yaw_rad: Beklenen yon [rad] (map).
+            centers: Beklenen (x [m], y [m], yaw [rad]) pozlar (map), en olasi once.
+            fallback: Arama tutmazsa genis payla verilecek poz; None ise AMCL pozu korunur.
 
         Returns:
             Bulunan pozun uyum orani; harita ya da tarama yoksa None.
@@ -2155,21 +2153,15 @@ class ManagerNode(Node):
         scan = self.last_scan
         points = scan_points_in_base(scan.ranges, scan.angle_min, scan.angle_increment,
                                      scan.range_min, scan.range_max, self.lidar_mount)
-        window = SearchWindow(xy_range_m=0.8, yaw_range_rad=math.radians(40.0))
-        best = search_best_pose(self.matcher, points, x_m, y_m, yaw_rad, window)
-        reverse = search_best_pose(self.matcher, points, x_m, y_m, yaw_rad + math.pi, window)
-        if reverse.ratio > best.ratio + 0.10:
-            best = reverse
+        best = search_around_centers(self.matcher, points, centers,
+                                     self._value('elevator_loc_range_m'))
         self.get_logger().info(
             f'kabin sonrasi poz aramasi: uyum %{best.ratio * 100:.0f} '
             f'(x={best.x_m:.2f}, y={best.y_m:.2f}, yaw={math.degrees(best.yaw_rad):.0f})')
-        if best.ratio >= self._value('verify_min_match'):
-            self._publish_initial_pose(best.x_m, best.y_m, best.yaw_rad,
-                                       self._value('pose_restore_xy_std'),
-                                       self._value('pose_restore_yaw_std'))
-        else:
-            # Arama tutmazsa AMCL kabindeki bozuk pozda kalmaz: beklenen poz genis payla verilir.
-            self._publish_initial_pose(x_m, y_m, yaw_rad, self._value('pose_restore_xy_std'),
+        pose = ((best.x_m, best.y_m, best.yaw_rad)
+                if best.ratio >= self._value('elevator_loc_min_match') else fallback)
+        if pose is not None:
+            self._publish_initial_pose(*pose, self._value('pose_restore_xy_std'),
                                        self._value('pose_restore_yaw_std'))
         return best.ratio
 

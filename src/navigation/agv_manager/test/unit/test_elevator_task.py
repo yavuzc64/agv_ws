@@ -125,6 +125,32 @@ def test_stage_failure_waits_for_resume_and_restarts_from_segment() -> None:
     assert task.waiting_for == WAIT_DOOR_OPEN and task.resume_segment == 0
 
 
+def test_room_exit_resume_locates_before_driving() -> None:
+    """Odadan cikis onayla surdurulurken once konum aranir; bulunamazsa robot surmez."""
+    task = ElevatorTask()
+    run_to_stage(task, route.STAGE_TO_DOOR)
+    task.handle(Event.STAGE_FAILED, reason='gate_failed', segment=1)
+    assert task.handle(Event.CONFIRM) == [Command(Action.LOC_CHECK)]
+    assert task.is_locating_for_resume
+    assert task.handle(Event.LOC_FAILED, reason='uyum %59') == []
+    assert task.waiting_for == WAIT_RESUME and task.resume_segment == 1
+    assert not task.is_locating_for_resume
+    assert task.handle(Event.CONFIRM) == [Command(Action.LOC_CHECK)]
+    assert task.handle(Event.LOC_OK) == [
+        Command(Action.SEND_STAGE, stage=route.STAGE_TO_DOOR, start_segment=1)]
+    assert task.is_stage_running and not task.is_locating_for_resume
+
+
+def test_cancel_while_locating_finishes() -> None:
+    """Konum aranirken iptal gorevi bitirir; gec gelen sonuc surus baslatmaz."""
+    task = ElevatorTask()
+    run_to_stage(task, route.STAGE_TO_DOOR)
+    task.handle(Event.STAGE_FAILED, reason='x', segment=1)
+    task.handle(Event.CONFIRM)
+    assert Action.FINISH in actions(task.handle(Event.CANCEL))
+    assert task.handle(Event.LOC_OK) == []
+
+
 def test_door_decision_covers_door_wait_and_stalled_cabin_entry_only() -> None:
     """Tekrar dene ve baska asansor yalniz kapi onayinda ve durmus kabine girisinde gecerlidir."""
     task = ElevatorTask()

@@ -734,14 +734,18 @@ class ElevatorClient:
         self._pending = None
         ratio, is_possible = measurement
         node.get_logger().info(f'asansor konum dogrulama: uyum %{ratio * 100:.0f}')
-        self._dispatch(Event.LOC_OK if is_possible and ratio >= node.loc_min_match()
-                       else Event.LOC_FAILED, f'uyum %{ratio * 100:.0f}')
+        is_match_ok = ratio >= node._value('elevator_loc_min_match')
+        reason = (f'uyum %{ratio * 100:.0f}' if is_possible
+                  else f'uyum %{ratio * 100:.0f} ama poz haritada durulamaz (duvara cok yakin)')
+        self._dispatch(Event.LOC_OK if is_possible and is_match_ok
+                       else Event.LOC_FAILED, reason if is_match_ok else f'{reason}; uyum dusuk')
 
     def _relocalize(self) -> bool:
         """Inilen kapinin asansor onu cevresinde pozu yeniden verir.
 
         Arama sonucu zayifsa beklenen poz (asansor onu, sirt kabine) verilir; son karari
-        ardindan gelen uyum olcumu verir.
+        ardindan gelen uyum olcumu verir. Kesilen odadan cikis surdurulurken robot odanin baska
+        yerinde olabilir: once AMCL pozunun cevresi aranir, zayif sonucta poza dokunulmaz.
 
         Returns:
             Tarama ya da harita henuz yoksa False (yeniden denenir).
@@ -756,7 +760,12 @@ class ElevatorClient:
             return True
         front, cabin = landing.front, elevator.cabin
         yaw_rad = math.atan2(front[1] - cabin[1], front[0] - cabin[0])
-        return node.relocalize_near(front[0], front[1], yaw_rad) is not None
+        centers = [(front[0], front[1], yaw_rad)]
+        is_resuming = self.task.is_locating_for_resume
+        pose = node._amcl_pose() if is_resuming else None
+        if pose is not None:
+            centers.insert(0, pose)
+        return node.relocalize_near(centers, None if is_resuming else centers[0]) is not None
 
     @property
     def needs_scan(self) -> bool:

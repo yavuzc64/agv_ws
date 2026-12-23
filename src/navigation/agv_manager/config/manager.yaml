@@ -173,6 +173,10 @@ agv_manager:
     progress_checker_id: "progress_checker"
     elevator_controller_id: "ElevatorApproach" # /agv_manager/elevator_goal icin profil
     elevator_goal_checker_id: "precise_goal_checker"
+    # Kabinden cikinca ve kesilen odadan cikis onayla surdurulunce poz tam turda aranir. Uyum bunun
+    # altindaysa robot surmez, operatore sorulur: sahada dogru poz %86-93, 76 derece yanlis poz %59.
+    elevator_loc_min_match: 0.75               # TAHMIN (saha 2026-12-22)
+    elevator_loc_range_m: 0.8                  # [m] kullanici (2026-12-21); asansor onu cevresi
     elevator_nav_goal_checker_id: "door_goal_checker" # asansor gorevinde door_out / front'a Nav2 varisi
     # Monitor STOPPED bildirirken beklenecek en uzun sure; dolarsa yeniden planlanir. controller_server
     # progress_checker movement_time_allowance (60 s) bundan uzun olmali.

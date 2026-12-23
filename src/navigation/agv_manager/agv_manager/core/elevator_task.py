@@ -176,6 +176,7 @@ class ElevatorTask:
         self._program: List[Item] = []
         self._index = 0
         self._resume_segment = 0
+        self._is_locating = False    # devam onayindan sonra, asamadan once konum araniyor
 
     @property
     def is_active(self) -> bool:
@@ -202,6 +203,11 @@ class ElevatorTask:
         item = self.item
         return (self.phase in (Phase.RUNNING, Phase.INTERRUPTING) and item is not None
                 and item.kind is ItemKind.STAGE)
+
+    @property
+    def is_locating_for_resume(self) -> bool:
+        """Kesilen odadan cikis surdurulmeden once konum araniyor mu."""
+        return self._is_locating
 
     @property
     def is_elevator_mode(self) -> bool:
@@ -290,6 +296,7 @@ class ElevatorTask:
         self._program = program
         self._index = 0
         self._resume_segment = 0
+        self._is_locating = False
         self.last_success = None
         self.waiting_for = ''
         return self._enter_item(f'asansor gorevi basladi: {elevator_id}')
@@ -460,6 +467,13 @@ class ElevatorTask:
         Returns:
             Komutlar.
         """
+        if self._is_locating and event in (Event.LOC_OK, Event.LOC_FAILED):
+            self._is_locating = False
+            if event is Event.LOC_FAILED:
+                return self._wait_resume(
+                    f'konum dogrulanamadi ({reason}); robotu asansor onune alip onaylayin',
+                    self._resume_segment)
+            return [self._restart_stage()]
         if event is Event.STAGE_OK:
             return self._advance('asama tamam')
         if event is Event.STAGE_FAILED:
@@ -499,6 +513,7 @@ class ElevatorTask:
             Bos liste.
         """
         self.phase = Phase.WAITING
+        self._is_locating = False
         self.waiting_for = WAIT_RESUME
         self._resume_segment = segment
         self.message = message
@@ -521,7 +536,17 @@ class ElevatorTask:
                 return self._enter_item('adim yeniden deneniyor')
             self.phase = Phase.RUNNING
             self.waiting_for = ''
-            self.message = 'asama kalinan segmentten yeniden basliyor'
-            return [Command(Action.SEND_STAGE, stage=item.stage,
-                            start_segment=self._resume_segment)]
+            if item.stage == STAGE_TO_DOOR:
+                # Bu asama harita konumuyla doner ve surer; kesinti sirasinda konum bozulmus ya da
+                # robot elle tasinmis olabilir (saha 2026-12-22: 99 derece hatayla duvara surdu).
+                self._is_locating = True
+                self.message = 'devam etmeden once konum yeniden araniyor'
+                return [Command(Action.LOC_CHECK)]
+            return [self._restart_stage()]
         return self._advance('onay verildi')
+
+    def _restart_stage(self) -> Command:
+        """Duran asamayi kaldigi segmentten baslatan komutu verir."""
+        self.message = 'asama kalinan segmentten yeniden basliyor'
+        return Command(Action.SEND_STAGE, stage=self._program[self._index].stage,
+                       start_segment=self._resume_segment)

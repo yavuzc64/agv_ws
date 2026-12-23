@@ -29,6 +29,7 @@ import math
 import numpy as np
 
 OCCUPIED_THRESHOLD = 65   # nav2 map_server occupied_thresh 0.65 -> 65
+CANDIDATE_COUNT = 6       # tam tur aramasinda ince aramaya giren ayri tepe sayisi
 
 
 @dataclass
@@ -300,6 +301,76 @@ def search_best_pose(matcher: OccupancyMatcher, points_base: np.ndarray, x_m: fl
         np.argmin(np.where(candidates, displacement, np.inf)), ratios.shape)
     return PoseMatch(float(ratios[yaw_index, xy_index]), x_m + float(offset_x[xy_index]),
                      y_m + float(offset_y[xy_index]), yaw_rad + float(yaw_offsets[yaw_index]))
+
+
+def _full_turn_candidates(matcher: OccupancyMatcher, points_base: np.ndarray, center: tuple,
+                          xy_range_m: float) -> list:
+    """Bir yerin cevresinde tam turda birbirinden ayri en iyi pozlari bulur.
+
+    Once 10 cm ve 4 derece adimla taranir, sonra her tepe ince aramayla iyilestirilir; tek ince
+    arama yonetici dongusunu saniyelerce durdururdu. Tek tepe alinmaz: oda bazi acilardan
+    kendine benzer ve kaba adimda yanlis tepe one gecebilir (kayit 2026-12-22 14:08).
+
+    Args:
+        matcher: Harita eslestiricisi.
+        points_base: (N, 2) tarama noktalari base_link cercevesinde [m].
+        center: Beklenen (x [m], y [m], yaw [rad]) poz (map).
+        xy_range_m: Her yana aranan mesafe [m].
+
+    Returns:
+        PoseMatch listesi (en fazla CANDIDATE_COUNT).
+    """
+    x_m, y_m, yaw_rad = center
+    points = points_base[::max(1, int(math.ceil(len(points_base) / 180)))]
+    count = int(round(xy_range_m / 0.10))
+    steps = np.arange(-count, count + 1) * 0.10
+    offset_x, offset_y = (grid.ravel() for grid in np.meshgrid(steps, steps))
+    yaw_offsets = np.radians(np.arange(-180.0, 180.0, 4.0))
+    allowed = matcher.can_stand(x_m + offset_x, y_m + offset_y)
+    ratios = np.empty((len(yaw_offsets), len(offset_x)))
+    for index, yaw_offset in enumerate(yaw_offsets):
+        c, s = math.cos(yaw_rad + yaw_offset), math.sin(yaw_rad + yaw_offset)
+        world_x = x_m + offset_x[:, None] + (c * points[:, 0] - s * points[:, 1])[None, :]
+        world_y = y_m + offset_y[:, None] + (s * points[:, 0] + c * points[:, 1])[None, :]
+        ratios[index] = np.where(allowed, matcher.hits(world_x, world_y).mean(axis=1), 0.0)
+    fine = SearchWindow(xy_range_m=0.15, yaw_range_rad=math.radians(6.0))
+    candidates = []
+    while len(candidates) < CANDIDATE_COUNT and ratios.max() > 0.0:
+        row, col = np.unravel_index(ratios.argmax(), ratios.shape)
+        candidates.append(search_best_pose(
+            matcher, points_base, x_m + float(offset_x[col]), y_m + float(offset_y[col]),
+            yaw_rad + float(yaw_offsets[row]), fine))
+        # Ayni tepenin komsulari ikinci aday sayilmasin.
+        turn = np.abs((yaw_offsets - yaw_offsets[row] + math.pi) % (2.0 * math.pi) - math.pi)
+        is_near = np.hypot(offset_x - offset_x[col], offset_y - offset_y[col]) < 0.45
+        ratios[np.ix_(turn < math.radians(22.0), is_near)] = 0.0
+    return candidates
+
+
+def search_around_centers(matcher: OccupancyMatcher, points_base: np.ndarray, centers: list,
+                          xy_range_m: float, tie_tolerance: float = 0.05) -> PoseMatch:
+    """Beklenen yerlerin cevresinde tam turda poz arar.
+
+    Args:
+        matcher: Harita eslestiricisi.
+        points_base: (N, 2) tarama noktalari base_link cercevesinde [m].
+        centers: Beklenen (x [m], y [m], yaw [rad]) pozlar, en olasi once; bos olamaz.
+        xy_range_m: Her yana aranan mesafe [m].
+        tie_tolerance: En iyiye bu kadar yakin adaylar esit sayilir, ilk beklenen poza en yakin
+            olani secilir.
+
+    Returns:
+        En iyi poz; nokta ya da durulabilir yer yoksa ilk beklenen poz ve oran 0.
+    """
+    x_m, y_m, yaw_rad = centers[0]
+    candidates = [match for center in centers if len(points_base) > 0
+                  for match in _full_turn_candidates(matcher, points_base, center, xy_range_m)]
+    if not candidates:
+        return PoseMatch(0.0, x_m, y_m, yaw_rad)
+    limit = max(match.ratio for match in candidates) - tie_tolerance
+    return min((match for match in candidates if match.ratio >= limit), key=lambda match: (
+        (match.x_m - x_m) ** 2 + (match.y_m - y_m) ** 2
+        + math.remainder(match.yaw_rad - yaw_rad, 2.0 * math.pi) ** 2))
 
 
 def required_match(distance_m: float, min_match: float, jump_m: float,

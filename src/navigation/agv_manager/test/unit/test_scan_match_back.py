@@ -14,8 +14,11 @@
 
 """Yon boyunca geri poz aramasinin birim testi."""
 
+import math
+
 from agv_manager.core.scan_match import (
-    find_better_pose, OccupancyMatcher, search_best_pose, SearchRules, SearchWindow)
+    find_better_pose, OccupancyMatcher, search_around_centers, search_best_pose, SearchRules,
+    SearchWindow)
 import numpy as np
 
 
@@ -86,3 +89,35 @@ def test_pose_inside_wall_is_replaced_without_gain():
     best, is_better = find_better_pose(matcher, points, (2.5, 3.0, 0.0), 1.0, [window], rules)
     assert is_better
     assert matcher.can_stand_at(best.x_m, best.y_m)
+
+
+def test_full_turn_search_finds_pose_far_from_expected_heading() -> None:
+    """Beklenen yonden 65 derece ve yarim metre uzaktaki poz bulunur (saha 2026-12-22)."""
+    grid = np.zeros((80, 100), dtype=np.int16)
+    grid[10, 10:90] = grid[70, 10:60] = 100
+    grid[10:70, 10] = grid[10:50, 90] = 100
+    matcher = OccupancyMatcher(grid.ravel(), 100, 80, 0.05, 0.0, 0.0, 0.05)
+    rows, cols = np.nonzero(grid)
+    world = np.column_stack(((cols + 0.5) * 0.05, (rows + 0.5) * 0.05))
+    x_m, y_m, yaw_rad = 2.6, 1.7, math.radians(-40.0)
+    c, s = math.cos(yaw_rad), math.sin(yaw_rad)
+    points = (world - (x_m, y_m)) @ np.array([[c, -s], [s, c]])
+    best = search_around_centers(
+        matcher, points, [(2.2, 2.0, math.radians(25.0))], 0.8)
+    assert best.ratio > 0.9
+    assert math.hypot(best.x_m - x_m, best.y_m - y_m) < 0.1
+    assert abs(math.remainder(best.yaw_rad - yaw_rad, 2.0 * math.pi)) < math.radians(4.0)
+
+
+def test_symmetric_room_keeps_the_expected_heading() -> None:
+    """Oda ters yonden ayni gorunuyorsa beklenen yone yakin olan poz secilir."""
+    grid = np.zeros((60, 80), dtype=np.int16)
+    grid[10, 10:71] = grid[50, 10:71] = 100
+    grid[10:51, 10] = grid[10:51, 70] = 100
+    matcher = OccupancyMatcher(grid.ravel(), 80, 60, 0.05, 0.0, 0.0, 0.05)
+    rows, cols = np.nonzero(grid)
+    points = np.column_stack(((cols + 0.5) * 0.05, (rows + 0.5) * 0.05)) - (2.025, 1.525)
+    for expected in (0.2, math.pi - 0.2):
+        best = search_around_centers(matcher, points, [(2.1, 1.5, expected)], 0.8)
+        assert best.ratio > 0.9
+        assert abs(math.remainder(best.yaw_rad - expected, 2.0 * math.pi)) < 0.4
