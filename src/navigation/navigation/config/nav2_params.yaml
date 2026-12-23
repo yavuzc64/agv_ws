@@ -84,6 +84,10 @@ global_costmap:
       footprint: "[[0.35, 0.35], [0.35, -0.35], [-0.35, -0.35], [-0.35, 0.35]]"
       resolution: 0.05
       track_unknown_space: true
+      # Filtreler (keepout, yavas bolge) maskedeki "bos" degeri bilinmeyen hucrenin ustune yazar ve
+      # allow_unknown etkisiz kalir (saha 2026-12-23). 254: haritadaki -1 bilinmeyen sayilmaz, dolu
+      # sayilir ve filtreler onu silemez. Duvar payi bilinmeyen alana da uygulanir.
+      unknown_cost_value: 254
       plugins: ["static_layer", "inflation_layer"]
       filters: ["keepout_filter", "keepout_inflation", "slow_cost_filter", "speed_filter"]
       static_layer:
