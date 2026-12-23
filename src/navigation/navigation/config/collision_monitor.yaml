@@ -33,7 +33,7 @@ agv_collision_monitor:
     actuation_delay: 0.15         # [s] TAHMIN; islem + twist_mux + surucu, olculecek
     assumed_obstacle_speed: 0.0   # [m/s] 0 = statik engel varsayimi (tasarim 5.6)
     sigma_horizon: 5.0            # [s]
-    min_points: 3                 # tek hatali lidar noktasi robotu durdurmasin
+    min_points: 5                 # tek hatali lidar noktasi robotu durdurmasin (3 idi, kullanici 2026-12-22)
     # Pay bandina girmis engelden kacis: bant noktasina yaklasan komut durdurulur; yaklastirmayan
     # komut (yerinde donus, uzaklasma) gercek govde + escape_margin ile denetlenir. Bu olmadan donuste
     # on paya giren bir masa kosesi robotu tamamen kilitler (saha, 2026-11-18).
