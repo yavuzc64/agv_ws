@@ -138,6 +138,7 @@ agv_manager:
     navigation_lifecycle_manager: "lifecycle_manager_navigation"
     localization_lifecycle_manager: "lifecycle_manager_localization"
     startup_retry_s: 5.0                       # [s]
+    startup_nomotion_s: 2.0                    # [s] poz verildi, AMCL yayinlamadiysa durgun guncelleme istenir (robot duruyorsa AMCL kendiliginden yayinlamaz)
     # Kayitli poz once lidar taramasiyla haritaya oturtulur: noktalarin pose_restore_min_match orani
     # pose_match_tolerance_m icinde duvara dusmezse poz verilmez, RViz'den beklenir (AMCL dururken
     # guncellenmedigi icin kovaryansi dogrulugu gostermez).

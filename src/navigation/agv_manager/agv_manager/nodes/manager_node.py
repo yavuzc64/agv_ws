@@ -288,6 +288,7 @@ class ManagerNode(Node):
         self.is_localized = False
         self.last_peripheral = None
         self.last_peripheral_s = float('-inf')
+        self.last_startup_nomotion_s = float('-inf')
         self.startup = NavStartup(StartupConfig(retry_s=self._value('startup_retry_s')))
         self.amcl_pose_seen = False
         self.last_pose_save_s = float('-inf')
@@ -389,7 +390,7 @@ class ManagerNode(Node):
         self._declare('slip_yaw_min', 0.08, 'Anlamli donme artigi [rad/s]; motion_health nu')
         self._declare('stuck_confirm_window_s', 1.5,
                       'Takilma alarm suresinin toplandigi kayan pencere [s]')
-        self._declare('stuck_slip_ratio', 0.6, 'Iki teker patinaji: r_slip / teker hizi en az')
+        self._declare('stuck_slip_ratio', 0.8, 'Iki teker patinaji: r_slip / teker hizi en az')
         self._declare('stuck_slip_yaw_max', 0.2,
                       'Iki teker sayilan en buyuk teker - jiroskop donme farki [rad/s]')
         self._declare('pivot_slip_hold_s', 0.0,
@@ -397,8 +398,8 @@ class ManagerNode(Node):
         self._declare('pivot_slip_ratio', 0.4, 'Jiroskop donusu / teker donusu bunun altinda')
         self._declare('pivot_slip_window_s', 1.0, 'Donus acilarinin toplandigi pencere [s]')
         self._declare('pivot_slip_min_turn_rad', 0.2, 'Pencerede en az teker donusu [rad]')
-        self._declare('stuck_slip_confirm_s', 1.0, 'Patinajin toplanmasi gereken suresi [s]')
-        self._declare('stuck_slip_window_s', 2.0, 'Patinaj penceresi [s]')
+        self._declare('stuck_slip_confirm_s', 2.5, 'Patinajin toplanmasi gereken suresi [s]')
+        self._declare('stuck_slip_window_s', 4.0, 'Patinaj penceresi [s]')
         self._declare('stuck_noprogress_ratio', 0.8, 'Ilerleme yok: r_slip / teker hizi en az')
         self._declare('stuck_noprogress_confirm_s', 2.5,
                       'Ilerlemesizligin toplanmasi gereken suresi [s]')
@@ -516,6 +517,8 @@ class ManagerNode(Node):
         self._declare('localization_lifecycle_manager', 'lifecycle_manager_localization',
                       'AMCL ve map_server yoneticisi')
         self._declare('startup_retry_s', 5.0, 'Basarisiz navigasyon acilisindan sonra bekleme [s]')
+        self._declare('startup_nomotion_s', 2.0,
+                      'Poz verildi, AMCL yayinlamadiysa durgun guncelleme oncesi bekleme [s]')
         self._declare('pose_file', '~/.ros/agv_manager/last_pose.json', 'Son AMCL pozu dosyasi')
         self._declare('pose_save_period_s', 2.0, 'Poz kayit araligi [s]')
         self._declare('map_id', 'deneme_4_temiz', 'Yayinlanmis harita paketinin kimligi')
@@ -2009,6 +2012,8 @@ class ManagerNode(Node):
                 self.get_logger().warning(
                     f'kayitli poz kullanilmiyor: {note}', throttle_duration_sec=10.0)
             self.last_pose_note = note
+        if self.map_switch.is_busy:
+            return  # AMCL sifirlaniyor; verilen poz kaybolur ve yayin hakki bosa harcanir
         action = self.startup.step(now_s, StartupInputs(
             localization_ready=ekf_running and self._is_manager_active(
                 self._value('localization_lifecycle_manager'), now_s),
@@ -2019,6 +2024,13 @@ class ManagerNode(Node):
                 self._value('navigation_lifecycle_manager'), now_s)))
         if action is StartupAction.PUBLISH_POSE:
             self._publish_saved_pose(saved, now_s)
+        elif (not self.amcl_pose_seen and self.startup.pose_publishes > 0
+              and now_s - self.startup.last_pose_publish_s >= self._value('startup_nomotion_s')
+              and now_s - self.last_startup_nomotion_s >= self._value('startup_nomotion_s')
+              and self.nomotion_client.service_is_ready()):
+            # Durgun robotta AMCL verilen pozu yayinlamaz; navigasyon pozu bekleyip takilir.
+            self.last_startup_nomotion_s = now_s
+            self.nomotion_client.call_async(Empty.Request())
         elif action in (StartupAction.STARTUP, StartupAction.RESUME):
             command = (ManageLifecycleNodes.Request.STARTUP if action is StartupAction.STARTUP
                        else ManageLifecycleNodes.Request.RESUME)
