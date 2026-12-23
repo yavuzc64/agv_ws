@@ -1,0 +1,10 @@
+image: keepout.pgm
+resolution: 0.05
+origin:
+- -1.5895201723421681
+- -1.2313201312518234
+- 0.0
+mode: scale
+occupied_thresh: 1.0
+free_thresh: 0.0
+negate: 0

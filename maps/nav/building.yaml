@@ -17,6 +17,10 @@ floors:
     map_id: lab100
     terminals:
     - istasyon
+  '101':
+    map_id: lab101
+    terminals:
+    - istasyon2
   '2':
     map_id: kat2
     terminals: []

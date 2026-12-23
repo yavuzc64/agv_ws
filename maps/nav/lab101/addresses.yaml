@@ -1,0 +1,17 @@
+addresses:
+- id: istasyon2
+  name: istasyon2
+  room: ''
+  x: 2.581
+  y: 1.416
+  yaw: 1.6091932451360778
+  map_id: lab101
+  floor: '101'
+- id: kapi_onu2
+  name: kapı önü2
+  room: ''
+  x: -0.08
+  y: -0.367
+  yaw: 1.5847588317919052
+  map_id: lab101
+  floor: '101'
