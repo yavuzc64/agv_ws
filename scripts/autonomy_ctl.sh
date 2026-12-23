@@ -6,6 +6,8 @@
 #           autonomy_ctl.sh exit-start   (on odadan cikis senaryosu; 'elevator' oturumu, MOTOR SURER)
 #           autonomy_ctl.sh roundtrip-start   (oda kapisindan gir, yerinde don, cik; navigasyonsuz; MOTOR SURER)
 #           autonomy_ctl.sh console-start [port=8090] | console-stop | console-status | console-attach | console-logs
+#           autonomy_ctl.sh record-start [ad] | record-stop | record-status | record-attach | record-logs
+#             (bag kaydi, tum asansor gorevi; yalniz kayit yapar, robotu surmez; 'record' oturumu)
 # Konsol: tarayicidan http://<robot-ip>:<port>/ ; komutlari robotu SURER (e-stop elde).
 # Senaryo MOTOR SURER: robotu izleyen biri ve e-stop elde olmali; once otonomi IDLE olmali.
 set -u
@@ -18,6 +20,16 @@ AUTONOMY_SESSION=autonomy
 ELEVATOR_SESSION=elevator
 CONSOLE_SESSION=console
 CONSOLE_PORT=8090
+RECORD_SESSION=record
+# Tum asansor gorevini kapsayan kayit: record_route varsayilanlari + asansor yurutucusu, PLC alani,
+# harita ve maske konulari. Servis cagrilari (set_map, mission, elevator) bag'e girmez; /rosout'tan okunur.
+RECORD_TOPICS="/scan /odometry/filtered /wheel_odom /imu/yaw_rate /camera/camera/imu /tf /tf_static \
+/cmd_vel_nav /cmd_vel_recovery /cmd_vel_auto /cmd_vel_teleop /cmd_vel /cmd_vel_gate /plan \
+/agv_manager/active_path /diagnostics /initialpose /amcl_pose /speed_limit /agv_collision_monitor/state \
+/motion_health /agv_local_planner/debug /agv_manager/state /plc/field_mode /plc/field_mode_state \
+/agv_elevator/ride/_action/feedback /agv_elevator/ride/_action/status /rosout /map \
+/keepout_filter_mask /keepout_costmap_filter_info /speed_filter_mask /speed_costmap_filter_info \
+/slow_cost_filter_info"
 
 has_session() { tmux has-session -t "$1" 2>/dev/null; }
 
@@ -79,5 +91,11 @@ case "${1:-}" in
   console-status) show_status "$CONSOLE_SESSION" ;;
   console-attach) tmux attach -t "$CONSOLE_SESSION" ;;
   console-logs) show_logs "$CONSOLE_SESSION" ;;
-  *) echo "kullanim: $0 start|stop|status|attach|logs | elevator-start|stop|status|attach|logs | console-start [port=N]|stop|status|attach|logs"; exit 2 ;;
+  record-start)
+    start_session "$RECORD_SESSION" "ros2 launch navigation record_route.launch.py route_name:=${2:-asansor_tam} topics:='$RECORD_TOPICS'" ;;
+  record-stop) stop_session "$RECORD_SESSION" ;;
+  record-status) show_status "$RECORD_SESSION" ;;
+  record-attach) tmux attach -t "$RECORD_SESSION" ;;
+  record-logs) show_logs "$RECORD_SESSION" ;;
+  *) echo "kullanim: $0 start|stop|status|attach|logs | elevator-start|stop|status|attach|logs | console-start [port=N]|stop|status|attach|logs | record-start [ad]|stop|status|attach|logs"; exit 2 ;;
 esac
