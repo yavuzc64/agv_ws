@@ -47,6 +47,18 @@ agv_elevator:
     exit_drive_max_m: 2.5            # [m] TAHMIN; sonra GatePass
     exit_clear_hold_s: 0.5           # [s]
     hold_tries_before_push: 0        # oda icinde engel beklemesi (block_wait_s) bu kadar dolunca onu engel yok sayilip denenir; 0 = hic beklemeden hemen dene (kullanici 2026-12-22)
+    # Duvar hizalamasi KAPALI (90 derece): kapi kasasi ve koseler duvar sayiliyor, robot dondukce aci
+    # kuculmuyordu (-23.8, -20.6, -19.1; saha 2026-12-22). docs/ASANSOR_CARPMA_RAPORU.md
+    exit_approach_max_deg: 90.0      # [derece] 8 idi; kapiya duvarlara gore en fazla bu aciyla gidilir
+    exit_drive_angle_max_deg: 90.0   # [derece] 12 idi; surerken bu aci asilirsa geri cekilip hizalanir
+    exit_align_max_count: 2          # hizalama ve geri cekilme hakki; dolunca operatordan izin ister
+    exit_align_check_max_m: 0.5      # [m] TAHMIN; surerken aci denetimi yalniz ilk bu kadar yolda (kapi esiginde duvar degisir)
+    exit_align_back_m: 0.30          # [m] hizalama icin azami geri cekilme (az once surulen yolda duz geri)
+    exit_recover_max: 3              # esikte/engelde takilinca kendi kendine geri cekilip yeniden deneme hakki; dolunca kabin icine donulur ve operatore sorulur (kullanici 2026-12-22)
+    exit_recover_back_m: 0.5         # [m] TAHMIN; takilma sonrasi azami geri cekilme (az once surulen yolda)
+    exit_wall_min_points: 5          # duvar dogrusu icin bir yanda en az nokta
+    exit_wall_min_span_m: 0.4        # [m] duvar noktalarinin ileri yayilimi en az
+    exit_obstacle_ask_s: 5.0         # [s] kabin cikisinda govde onunde engel bu kadar kalirsa operatordan izin istenir (kullanici 2026-12-22)
     exit_blocked_wait_s: 120.0       # [s] kapinin onu kapaliyken donmeden bekleme
     exit_drive_timeout_s: 40.0       # [s]
     stall_time_s: 3.0                # [s]

@@ -145,6 +145,42 @@ def is_narrow(points: Sequence[Tuple[float, float]], back_m: float, front_m: flo
     return left >= rank or right >= rank
 
 
+def wall_heading_rad(points: Sequence[Tuple[float, float]], back_m: float, front_m: float,
+                     side_max_m: float, min_points: int, min_span_m: float) -> Optional[float]:
+    """Kabin yan duvarlarinin robot eksenine gore yonunu verir (kapiya yaklasma acisi).
+
+    Her yanin noktalarina y = a x + b dogrusu uydurulur; duvarlar robot eksenine paralelse 0.
+    Iki yan da varsa egimlerin ortalamasi alinir.
+
+    Args:
+        points: base_link'te (x, y) lidar noktalari [m].
+        back_m: Pencere: base_link'in arkasi [m].
+        front_m: Pencere: base_link'in onu [m].
+        side_max_m: Bundan uzak yan noktalar yok sayilir [m].
+        min_points: Bir yanin dogrusu icin en az nokta sayisi.
+        min_span_m: Bir yanin noktalari x yonunde en az bu kadar yayilmali [m].
+
+    Returns:
+        Duvar yonu [rad], robotun soluna donmesi gereken aci; yeterli duvar yoksa None.
+    """
+    slopes: List[float] = []
+    for is_left in (True, False):
+        side = [(x_m, y_m) for x_m, y_m in points
+                if -back_m <= x_m <= front_m and abs(y_m) <= side_max_m
+                and (y_m > 0.0) == is_left]
+        if len(side) < min_points:
+            continue
+        mean_x = sum(x_m for x_m, _ in side) / len(side)
+        mean_y = sum(y_m for _, y_m in side) / len(side)
+        spread = sum((x_m - mean_x) ** 2 for x_m, _ in side)
+        if max(x_m for x_m, _ in side) - min(x_m for x_m, _ in side) < min_span_m or spread <= 0.0:
+            continue
+        slopes.append(sum((x_m - mean_x) * (y_m - mean_y) for x_m, y_m in side) / spread)
+    if not slopes:
+        return None
+    return math.atan(sum(slopes) / len(slopes))
+
+
 def steer_rad_s(left_m: Optional[float], right_m: Optional[float], bearing_rad: float,
                 k_bearing: float, k_lateral: float, max_rad_s: float,
                 shift_rate_m_s: float = 0.0, kd_lateral: float = 0.0) -> float:

@@ -114,6 +114,14 @@ class _Job:
         self.align_last_yaw_rad = 0.0
         self.align_from = (0.0, 0.0)
         self.lidar_state = 'turn'
+        self.lidar_aligns = 0
+        self.lidar_backs = 0
+        self.lidar_back_from = (0.0, 0.0)
+        self.lidar_back_m = 0.0
+        self.lidar_recoveries = 0    # takilinca geri cekilip yeniden deneme sayisi
+        self.lidar_retarget = False  # hizalamadan sonra kapi acikligi yeniden aranir
+        self.lidar_give_up = False   # son geri cekilme: bitince asama basarisiz biter
+        self.lidar_cause = ''
         self.blocked_since_s: Optional[float] = None
         self.lidar_target_yaw: Optional[float] = None
         self.lidar_locks = 0
@@ -306,6 +314,22 @@ class ElevatorExecutor(Node):
         self._declare('exit_clear_hold_s', 0.5, 'Iki yan duvar bu sure yoksa kapi gecildi [s]')
         self._declare('exit_blocked_wait_s', 120.0,
                       'Kabin cikisinda kapinin onu kapaliyken azami bekleme [s]')
+        self._declare('exit_obstacle_ask_s', 5.0,
+                      'Kabin cikisinda onde engel bu sure kalirsa izin istenir [s]')
+        self._declare('exit_approach_max_deg', 90.0,
+                      'Kapiya duvarlara gore en fazla bu aciyla gidilir; 90 kapatir [derece]')
+        self._declare('exit_drive_angle_max_deg', 90.0,
+                      'Surerken duvar acisi bunu asarsa geri cekilip hizalanir; 90 kapatir')
+        self._declare('exit_align_max_count', 2, 'Kabin ici hizalama/geri cekilme hakki')
+        self._declare('exit_align_check_max_m', 0.5,
+                      'Surerken aci denetimi yalniz kabin icinde, ilk bu kadar yolda [m]')
+        self._declare('exit_align_back_m', 0.30, 'Hizalama icin azami geri cekilme [m]')
+        self._declare('exit_recover_max', 3,
+                      'Kabin cikisi takilinca kendi kendine geri cekilip yeniden deneme hakki')
+        self._declare('exit_recover_back_m', 0.5,
+                      'Takilma sonrasi azami geri cekilme [m] (az once surulen yolda)')
+        self._declare('exit_wall_min_points', 5, 'Duvar dogrusu icin bir yanda en az nokta')
+        self._declare('exit_wall_min_span_m', 0.4, 'Duvar noktalarinin ileri yayilimi en az [m]')
         self._declare('hold_tries_before_push', 2,
                       'Oda icinde engel beklemesi bu kadar dolunca onu engel yok sayilip denenir')
         self._declare('exit_drive_timeout_s', 40.0, 'Lidar cikis surusunun azami suresi [s]')
@@ -847,9 +871,7 @@ class ElevatorExecutor(Node):
                              'lidar cikisi: tarama yok')
             return
         if now_s - job.phase_started_s > self._number('exit_drive_timeout_s'):
-            self.cmd_pub.publish(Twist())
-            self._finish(job, False, ElevatorRide.Result.REASON_TIMEOUT,
-                         'lidar cikisi suresi doldu')
+            self._recover_exit(job, 'lidar cikisi suresi doldu')
             return
         hint_rad = 0.0
         if job.lidar_state == 'turn' and job.lidar_locks == 0 and job.exit_heading_rad is not None:
@@ -860,8 +882,178 @@ class ElevatorExecutor(Node):
             math.radians(self._number('exit_min_open_deg'))), hint_rad)
         if job.lidar_state == 'turn':
             self._lidar_turn(job, sector, pose)
+        elif job.lidar_state in ('align', 'align_turn', 'back'):
+            self._lidar_align(job)
+        else:
+            self._lidar_drive(job, scan, sector, now_s)
+
+    def _wall_heading_rad(self) -> Optional[float]:
+        """Kabin yan duvarlarinin robot eksenine gore yonu [rad]; olculemezse None."""
+        points = self._scan_points()
+        if points is None:
+            return None
+        return cabin_exit.wall_heading_rad(
+            points, self._number('exit_side_window_back_m'),
+            self._number('exit_side_window_front_m'), self._number('exit_side_max_m'),
+            int(self.get_parameter('exit_wall_min_points').value),
+            self._number('exit_wall_min_span_m'))
+
+    def _begin_lidar_drive(self, job: _Job) -> None:
+        """Kapiya surusu baslatir; yol sayaclari ve takilma izleyicisi sifirlanir."""
+        job.lidar_state = 'drive'
+        job.lidar_drive_m = 0.0
+        job.lidar_cycle_s = self._now_s()
+        job.lidar_clear_since_s = None
+        job.stall_from = self._odom_xy() or (0.0, 0.0)
+        job.lidar_start_xy = self.cabin_odom_xy or self._odom_xy()
+        job.stall_since_s = self._now_s()
+        job.shift_prev = None
+        job.phase_started_s = self._now_s()   # hizalama suresi surus suresinden sayilmaz
+
+    def _lidar_align(self, job: _Job) -> None:
+        """Kapiya gitmeden once robotu kabin duvarlarina paralel hizalar; gerekirse geri cekilir.
+
+        Duvar yonu exit_approach_max_deg'den buyukse yerinde doner ve yeniden olcer; hak
+        (exit_align_max_count) biterse operatordan izin ister. Geri cekilme, az once surulen
+        yolda duz geridir (arka lidar kor; kabinin dibine gidilmez).
+
+        Args:
+            job: Suren asama.
+        """
+        position, yaw_rad = self._odom_xy(), self._odom_yaw_rad()
+        if job.lidar_state == 'back':
+            back_m = job.lidar_back_m
+            if (position is not None and math.dist(position, job.lidar_back_from) < back_m
+                    and self._now_s() - job.phase_started_s < 2.0 * back_m / self._number(
+                        'escape_speed_mps') + 2.0):
+                command = Twist()
+                command.linear.x = -self._number('escape_speed_mps')
+                self.cmd_pub.publish(command)
+                return
+            self.cmd_pub.publish(Twist())
+            if position is not None:
+                job.lidar_drive_m = max(
+                    0.0, job.lidar_drive_m - math.dist(position, job.lidar_back_from))
+            if job.lidar_give_up:
+                self._finish(
+                    job, False, ElevatorRide.Result.REASON_GATE_FAILED,
+                    f'kabin cikisi: {job.lidar_cause}; '
+                    f'{int(self.get_parameter("exit_recover_max").value)} geri cekilip deneme '
+                    'sonuc vermedi, robot kabin icinde durdu')
+                return
+            job.lidar_state = 'align'
             return
-        self._lidar_drive(job, scan, sector, now_s)
+        if job.lidar_state == 'align_turn':
+            error_rad = (route_math.wrap_angle_rad(job.lidar_target_yaw - yaw_rad)
+                         if yaw_rad is not None and job.lidar_target_yaw is not None else 0.0)
+            if self._is_touching():
+                self._recover_exit(job, 'kabin ici hizalamada donerken temas')
+                return
+            if abs(error_rad) <= self._number('pivot_tolerance_rad'):
+                self.cmd_pub.publish(Twist())
+                job.lidar_state = 'align'
+                return
+            command = Twist()
+            command.angular.z = route_math.pivot_rate_rad_s(
+                error_rad, self._number('pivot_min_rad_s'), self._number('pivot_max_rad_s'))
+            self.cmd_pub.publish(command)
+            return
+        self.cmd_pub.publish(Twist())
+        heading_rad = self._wall_heading_rad()
+        if heading_rad is None or yaw_rad is None:
+            self._start_or_retarget(job)
+            return
+        if abs(heading_rad) <= math.radians(self._number('exit_approach_max_deg')):
+            self.get_logger().info(
+                f'duvar acisi {math.degrees(heading_rad):+.1f} derece; kapiya gidiliyor')
+            self._start_or_retarget(job)
+            return
+        if job.lidar_aligns >= int(self.get_parameter('exit_align_max_count').value):
+            # Donulse de aci kuculmuyorsa olcum guvenilmezdir; surulurse robot kapidan capraz cikar
+            # (saha 2026-12-22: 58 derece dondu, sonraki asama duvara surdu).
+            self._finish(job, False, ElevatorRide.Result.REASON_GATE_FAILED,
+                         f'kabin ici hizalanamadi: duvar acisi {math.degrees(heading_rad):+.1f} '
+                         'derece')
+            return
+        job.lidar_aligns += 1
+        job.lidar_target_yaw = route_math.wrap_angle_rad(yaw_rad + heading_rad)
+        job.lidar_state = 'align_turn'
+        self.get_logger().info(
+            f'kabin ici hizalama ({job.lidar_aligns}): duvar acisi '
+            f'{math.degrees(heading_rad):+.1f} derece')
+
+    def _start_or_retarget(self, job: _Job) -> None:
+        """Hizalama bitince surusu baslatir; geri cekilme sonrasi once kapiyi yeniden arar.
+
+        Args:
+            job: Suren asama.
+        """
+        if not job.lidar_retarget:
+            self._begin_lidar_drive(job)
+            return
+        job.lidar_retarget = False
+        job.lidar_state = 'turn'
+        job.lidar_target_yaw = None
+        job.lidar_locks = 0
+        job.phase_started_s = self._now_s()
+
+    def _recover_exit(self, job: _Job, cause: str) -> None:
+        """Kabin cikisi takilinca operatore donmeden geri cekilir, hizalanir ve yeniden dener.
+
+        Geri cekilme az once surulen yolda duz geridir (arka lidar kor), en fazla
+        exit_recover_back_m. Sonra duvarlara gore hizalanir, kapi acikligi yeniden aranir ve surus
+        yeniden baslar. exit_recover_max dolunca son bir geri cekilmeyle kabin icine donulur ve
+        asama basarisiz biter; robot esikte birakilmaz.
+
+        Args:
+            job: Suren asama.
+            cause: Takilma nedeni (gunluk ve sonuc mesaji icin).
+        """
+        self.cmd_pub.publish(Twist())
+        now_s = self._now_s()
+        position = self._odom_xy()
+        limit = int(self.get_parameter('exit_recover_max').value)
+        is_last = job.lidar_recoveries >= limit
+        job.lidar_cause = cause
+        job.phase_started_s = now_s
+        back_m = min(self._number('exit_recover_back_m'), max(job.lidar_drive_m, 0.0))
+        if position is None or back_m < 0.05:
+            if is_last:
+                self._finish(job, False, ElevatorRide.Result.REASON_GATE_FAILED,
+                             f'kabin cikisi: {cause}; {limit} deneme sonuc vermedi')
+                return
+            job.lidar_state = 'align'
+        else:
+            job.lidar_back_from = position
+            job.lidar_back_m = back_m
+            job.lidar_state = 'back'
+        if is_last:
+            job.lidar_give_up = True
+            self.get_logger().warn(f'kabin cikisi: {cause}; hak bitti, kabin icine geri cekiliyor')
+            return
+        job.lidar_recoveries += 1
+        job.lidar_aligns = 0
+        job.lidar_backs = 0
+        job.lidar_retarget = True
+        self.get_logger().warn(
+            f'kabin cikisi: {cause}; geri cekilip yeniden hizalanacak '
+            f'({job.lidar_recoveries}/{limit})')
+
+    def _is_drive_misaligned(self, job: _Job) -> bool:
+        """Surerken duvar acisi siniri asti ve geri cekilecek yol var mi.
+
+        Args:
+            job: Suren asama.
+
+        Returns:
+            Geri cekilip hizalanmasi gerekiyorsa True.
+        """
+        if (job.lidar_backs >= int(self.get_parameter('exit_align_max_count').value)
+                or not 0.05 <= job.lidar_drive_m <= self._number('exit_align_check_max_m')):
+            return False
+        heading_rad = self._wall_heading_rad()
+        return (heading_rad is not None
+                and abs(heading_rad) > math.radians(self._number('exit_drive_angle_max_deg')))
 
     def _lidar_turn(self, job: _Job, sector, pose: route_math.Pose) -> None:
         """Kapi acikligini bir kez olcup kilitler ve oraya doner.
@@ -900,13 +1092,7 @@ class ElevatorExecutor(Node):
                     or job.lidar_locks >= 2):
                 self.get_logger().info(
                     f'kapi acikligi onde: genislik {math.degrees(sector[1]):.0f} derece')
-                job.lidar_state = 'drive'
-                job.lidar_drive_m = 0.0
-                job.lidar_cycle_s = self._now_s()
-                job.lidar_clear_since_s = None
-                job.stall_from = self._odom_xy() or (0.0, 0.0)
-                job.lidar_start_xy = self.cabin_odom_xy or self._odom_xy()
-                job.stall_since_s = self._now_s()
+                job.lidar_state = 'align'
                 return
             job.lidar_locks += 1
             job.lidar_target_yaw = route_math.wrap_angle_rad(yaw_rad + sector[0])
@@ -996,7 +1182,7 @@ class ElevatorExecutor(Node):
                 job.lidar_hold_since_s = now_s
                 self.get_logger().warn(
                     f'kabin cikisi: govde onunde engel {guard_m:.2f} m; durup bekleniyor')
-            elif now_s - job.lidar_hold_since_s > self._number('exit_blocked_wait_s'):
+            elif now_s - job.lidar_hold_since_s > self._number('exit_obstacle_ask_s'):
                 self._finish(job, False, ElevatorRide.Result.REASON_GATE_FAILED,
                              f'kabin cikisi: onde engel kalkmadi ({guard_m:.2f} m)')
             job.phase_started_s = now_s   # bekleme, surus suresinden sayilmaz
@@ -1007,6 +1193,17 @@ class ElevatorExecutor(Node):
         position = self._odom_xy()
         if position is not None and job.lidar_start_xy is not None:
             job.lidar_drive_m = math.dist(position, job.lidar_start_xy)
+        if self._is_drive_misaligned(job):
+            self.cmd_pub.publish(Twist())
+            job.lidar_backs += 1
+            job.lidar_back_from = position or job.lidar_back_from
+            job.lidar_back_m = min(self._number('exit_align_back_m'), job.lidar_drive_m)
+            job.phase_started_s = now_s
+            job.lidar_state = 'back'
+            self.get_logger().warn(
+                'kapiya yaklasma acisi buyuk: geri cekilip kabin icinde hizalanacak '
+                f'({job.lidar_backs})')
+            return
         else:
             job.lidar_drive_m += speed_mps * dt_s
         _, exit_length_m = self._exit_progress_m(job, (0.0, 0.0, 0.0))
@@ -1018,16 +1215,6 @@ class ElevatorExecutor(Node):
             self.get_logger().info(
                 f'lidar cikisi bitti: {job.lidar_drive_m:.2f} m gidildi (kabin -> asansor onu '
                 f'{exit_length_m:.2f} m); kabinden cikildi')
-            job.is_lidar_exit_done = True
-            self._finish(job, True, ElevatorRide.Result.REASON_OK, 'kabinden cikildi')
-            return
-        # Karsidaki oda duvarina yaklasildiysa cikilmistir: duvara dayanmadan asama biter.
-        if (exit_length_m > 0.0 and job.lidar_drive_m >= 0.6 * exit_length_m
-                and guard_m is not None and guard_m <= self._number('exit_wall_stop_m')):
-            self.cmd_pub.publish(Twist())
-            self.get_logger().info(
-                f'lidar cikisi bitti: {job.lidar_drive_m:.2f} m gidildi, onde duvar '
-                f'{guard_m:.2f} m; kabinden cikildi')
             job.is_lidar_exit_done = True
             self._finish(job, True, ElevatorRide.Result.REASON_OK, 'kabinden cikildi')
             return
@@ -1044,13 +1231,24 @@ class ElevatorExecutor(Node):
         is_clear = (job.lidar_clear_since_s is not None
                     and now_s - job.lidar_clear_since_s >= self._number('exit_clear_hold_s')
                     and job.lidar_drive_m >= self._number('exit_min_drive_m'))
+        # Karsidaki oda duvarina yaklasildiysa cikilmistir: duvara dayanmadan asama biter. Govde
+        # kapi cizgisini gecmeden bitmez (iki yan duvar penceresi bos): yoksa robot yari kabinde
+        # kalir (saha 2026-12-22: 1.07 m, onde duvar 0.29 m, konum dogrulanamadi).
+        is_door_passed = job.lidar_clear_since_s is not None
+        if (is_door_passed and exit_length_m > 0.0 and job.lidar_drive_m >= 0.6 * exit_length_m
+                and guard_m is not None and guard_m <= self._number('exit_wall_stop_m')):
+            self.cmd_pub.publish(Twist())
+            self.get_logger().info(
+                f'lidar cikisi bitti: {job.lidar_drive_m:.2f} m gidildi, onde duvar '
+                f'{guard_m:.2f} m; kabinden cikildi')
+            job.is_lidar_exit_done = True
+            self._finish(job, True, ElevatorRide.Result.REASON_OK, 'kabinden cikildi')
+            return
         if position is not None:
             if math.dist(position, job.stall_from) >= self._number('stall_progress_m'):
                 job.stall_from, job.stall_since_s = position, now_s
             elif now_s - job.stall_since_s > self._number('stall_time_s'):
-                self.cmd_pub.publish(Twist())
-                self._finish(job, False, ElevatorRide.Result.REASON_GATE_FAILED,
-                             'lidar cikisi: robot ilerlemiyor (takildi)')
+                self._recover_exit(job, 'robot ilerlemiyor (esikte ya da engelde takildi)')
                 return
         if is_clear or job.lidar_drive_m >= self._number('exit_drive_max_m'):
             self.cmd_pub.publish(Twist())
@@ -1367,6 +1565,7 @@ class ElevatorExecutor(Node):
             job.lidar_state = 'turn'
             job.lidar_target_yaw = None
             job.lidar_locks = 0
+            job.lidar_aligns = job.lidar_backs = 0
             self._set_phase(job, PHASE_LIDAR, 'LIDAR_EXIT_TURN')
             return
         self._set_phase(job, PHASE_PIVOT, 'PIVOT')
