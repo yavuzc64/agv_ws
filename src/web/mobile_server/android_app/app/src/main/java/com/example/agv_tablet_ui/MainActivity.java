@@ -700,7 +700,10 @@ public class MainActivity extends Activity implements EventStream.Listener {
         // Kapi onayindan sonra kapi acilmadiysa onay dugmesi kalkar; yalniz tekrar dene ve baska asansor kalir.
         btnElevator.setVisibility(status.awaitsElevator() && !doorTimedOut ? View.VISIBLE : View.GONE);
         btnElevatorRetry.setVisibility(doorTimedOut ? View.VISIBLE : View.GONE);
-        btnElevator.setText(Texts.elevatorConfirmText(status.elevatorWaiting, status.elevatorTargetFloor));
+        btnElevator.setText(status.isCabinExitStalled()
+                ? Texts.pick("elevator.confirm.resume_exit",
+                        "KABİNDEN ÇIKIŞI YENİDEN DENE\nAraç kabin içinden yeniden başlasın")
+                : Texts.elevatorConfirmText(status.elevatorWaiting, status.elevatorTargetFloor));
         // Yardim modunda manager asansor onayini reddeder; once yardim onayi verilir.
         setEnabledLook(btnElevator, connected && !status.needsHelp());
         // Kapi acilmiyorsa kullanici bastan denetebilir ya da baska asansore gecirebilir.
@@ -750,6 +753,12 @@ public class MainActivity extends Activity implements EventStream.Listener {
         if (status.awaitsElevator() && !status.needsHelp()) {
             tvTaskState.setText(Texts.elevatorHelpText(doorTimedOut ? "door_timeout" : status.elevatorWaiting,
                     status.elevatorTargetFloor));
+            tvTaskState.setTextColor(Texts.ORANGE);
+        } else if (status.awaitsElevator() && status.isCabinExitStalled()) {
+            // Yardim modunda yalniz iptal gorunuyordu: gorev iptal edilmeden yeniden denenebilir.
+            tvTaskState.setText(Texts.pick("elevator.help.resume_exit_help",
+                    "Kabinden çıkış durdu, görev iptal edilmedi.\nÖnce 'ARACI KONTROL ETTİM'e basın,"
+                    + " sonra 'KABİNDEN ÇIKIŞI YENİDEN DENE'ye basın."));
             tvTaskState.setTextColor(Texts.ORANGE);
         } else if (returning) {
             tvTaskState.setText(Texts.phaseText(VehicleStatus.PHASE_RETURNING));
